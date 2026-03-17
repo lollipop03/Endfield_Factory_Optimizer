@@ -1,0 +1,16 @@
+[
+  {"id": "furnace",        "displayName": "Furnace",           "powerConsumption": 5,  "tier": 1, "gridW": 3, "gridH": 3},
+  {"id": "grinder",        "displayName": "Grinder",           "powerConsumption": 5,  "tier": 1, "gridW": 2, "gridH": 2},
+  {"id": "shaper",         "displayName": "Shaper",           "powerConsumption": 10, "tier": 2, "gridW": 3, "gridH": 3},
+  {"id": "winder",         "displayName": "Winder",           "powerConsumption": 10, "tier": 1, "gridW": 3, "gridH": 2},
+  {"id": "component_mc",   "displayName": "Component MC",     "powerConsumption": 20, "tier": 2, "gridW": 3, "gridH": 3},
+  {"id": "seed_collector", "displayName": "Seed Collector",   "powerConsumption": 10, "tier": 3, "gridW": 3, "gridH": 3},
+  {"id": "planter",        "displayName": "Planter",          "powerConsumption": 20, "tier": 3, "gridW": 4, "gridH": 4},
+  {"id": "filling_pd_mc",  "displayName": "Filling PD MC",    "powerConsumption": 20, "tier": 3, "gridW": 3, "gridH": 3},
+  {"id": "tools_asm_mc",   "displayName": "Tools ASM MC",     "powerConsumption": 20, "tier": 3, "gridW": 4, "gridH": 3},
+  {"id": "dismantler",     "displayName": "Dismantler",       "powerConsumption": 20, "tier": 4, "gridW": 3, "gridH": 3},
+  {"id": "liquid_cleaner", "displayName": "Liquid Cleaner",   "powerConsumption": 50, "tier": 3, "gridW": 4, "gridH": 4},
+  {"id": "mix_pool",       "displayName": "Mix Pool",         "powerConsumption": 50, "tier": 3, "gridW": 4, "gridH": 4},
+  {"id": "thickener",      "displayName": "Thickener",        "powerConsumption": 50, "tier": 4, "gridW": 4, "gridH": 4},
+  {"id": "xiranite_oven",  "displayName": "Xiranite Oven",    "powerConsumption": 50, "tier": 4, "gridW": 4, "gridH": 4}
+]

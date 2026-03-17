@@ -1,0 +1,62 @@
+[
+  {"id": "furnace_iron_ore",       "inputs": [{"itemId": "iron_ore", "amount": 1}],          "outputs": [{"itemId": "iron_nugget", "amount": 1}],         "facilityTypeId": "furnace", "craftingTime": 2},
+  {"id": "furnace_copper_ore",     "inputs": [{"itemId": "copper_ore", "amount": 1}],        "outputs": [{"itemId": "copper_nugget", "amount": 1}],       "facilityTypeId": "furnace", "craftingTime": 2},
+  {"id": "furnace_quartz_sand",    "inputs": [{"itemId": "quartz_sand", "amount": 1}],       "outputs": [{"itemId": "quartz_glass", "amount": 1}],        "facilityTypeId": "furnace", "craftingTime": 2},
+  {"id": "furnace_originium",      "inputs": [{"itemId": "originium_ore", "amount": 1}],     "outputs": [{"itemId": "carbon_mtl", "amount": 1}],          "facilityTypeId": "furnace", "craftingTime": 2},
+  {"id": "furnace_tundra_wood",    "inputs": [{"itemId": "tundra_wood", "amount": 2}],       "outputs": [{"itemId": "carbon_mtl", "amount": 1}],          "facilityTypeId": "furnace", "craftingTime": 4},
+  {"id": "furnace_crystal_shell",  "inputs": [{"itemId": "quartz_sand", "amount": 2}],       "outputs": [{"itemId": "crystal_shell", "amount": 1}],       "facilityTypeId": "furnace", "craftingTime": 4},
+
+  {"id": "grinder_originium",      "inputs": [{"itemId": "originium_ore", "amount": 1}],     "outputs": [{"itemId": "originium_powder", "amount": 2}],    "facilityTypeId": "grinder", "craftingTime": 2},
+  {"id": "grinder_carbon",         "inputs": [{"itemId": "carbon_mtl", "amount": 1}],        "outputs": [{"itemId": "carbon_powder", "amount": 2}],       "facilityTypeId": "grinder", "craftingTime": 2},
+  {"id": "grinder_crystal",        "inputs": [{"itemId": "crystal_shell", "amount": 1}],     "outputs": [{"itemId": "crystal_powder", "amount": 2}],      "facilityTypeId": "grinder", "craftingTime": 2},
+  {"id": "grinder_quartz",         "inputs": [{"itemId": "quartz_glass", "amount": 1}],      "outputs": [{"itemId": "quartz_powder", "amount": 2}],       "facilityTypeId": "grinder", "craftingTime": 2},
+  {"id": "grinder_iron",           "inputs": [{"itemId": "iron_nugget", "amount": 1}],       "outputs": [{"itemId": "iron_powder", "amount": 2}],         "facilityTypeId": "grinder", "craftingTime": 2},
+  {"id": "grinder_copper",         "inputs": [{"itemId": "copper_nugget", "amount": 1}],     "outputs": [{"itemId": "copper_powder", "amount": 2}],       "facilityTypeId": "grinder", "craftingTime": 2},
+
+  {"id": "shaper_iron_enr",        "inputs": [{"itemId": "iron_nugget", "amount": 1}, {"itemId": "originium_powder", "amount": 1}],
+                                                               "outputs": [{"itemId": "iron_enr", "amount": 1}],            "facilityTypeId": "shaper", "craftingTime": 4},
+  {"id": "shaper_carbon_enr",      "inputs": [{"itemId": "carbon_mtl", "amount": 1}, {"itemId": "originium_powder", "amount": 1}],
+                                                               "outputs": [{"itemId": "carbon_enr", "amount": 1}],          "facilityTypeId": "shaper", "craftingTime": 4},
+  {"id": "shaper_crystal_enr",     "inputs": [{"itemId": "crystal_shell", "amount": 1}, {"itemId": "originium_powder", "amount": 1}],
+                                                               "outputs": [{"itemId": "crystal_enr", "amount": 1}],         "facilityTypeId": "shaper", "craftingTime": 4},
+  {"id": "shaper_quartz_enr",      "inputs": [{"itemId": "quartz_glass", "amount": 1}, {"itemId": "originium_powder", "amount": 1}],
+                                                               "outputs": [{"itemId": "quartz_enr", "amount": 1}],          "facilityTypeId": "shaper", "craftingTime": 4},
+
+  {"id": "component_iron",         "inputs": [{"itemId": "iron_nugget", "amount": 1}],       "outputs": [{"itemId": "iron_cmpt", "amount": 1}],           "facilityTypeId": "component_mc", "craftingTime": 2},
+  {"id": "component_copper",       "inputs": [{"itemId": "copper_nugget", "amount": 1}],     "outputs": [{"itemId": "copper_cmpt", "amount": 1}],         "facilityTypeId": "component_mc", "craftingTime": 2},
+  {"id": "component_glass",        "inputs": [{"itemId": "quartz_glass", "amount": 1}],      "outputs": [{"itemId": "glass_cmpt", "amount": 1}],          "facilityTypeId": "component_mc", "craftingTime": 2},
+  {"id": "component_iron_enr",     "inputs": [{"itemId": "iron_enr", "amount": 1}],          "outputs": [{"itemId": "iron_enr_cmpt", "amount": 1}],       "facilityTypeId": "component_mc", "craftingTime": 2},
+  {"id": "component_glass_enr",    "inputs": [{"itemId": "quartz_enr", "amount": 1}],        "outputs": [{"itemId": "glass_enr_cmpt", "amount": 1}],      "facilityTypeId": "component_mc", "craftingTime": 2},
+
+  {"id": "winder_glass_bottle",    "inputs": [{"itemId": "quartz_glass", "amount": 1}],      "outputs": [{"itemId": "glass_bottle", "amount": 1}],        "facilityTypeId": "winder", "craftingTime": 2},
+  {"id": "winder_iron_bottle",     "inputs": [{"itemId": "iron_nugget", "amount": 1}],       "outputs": [{"itemId": "iron_bottle", "amount": 1}],         "facilityTypeId": "winder", "craftingTime": 2},
+  {"id": "winder_glass_enr_bottle","inputs": [{"itemId": "quartz_enr", "amount": 1}],        "outputs": [{"itemId": "glass_enr_bottle", "amount": 1}],    "facilityTypeId": "winder", "craftingTime": 2},
+  {"id": "winder_iron_enr_bottle", "inputs": [{"itemId": "iron_enr", "amount": 1}],          "outputs": [{"itemId": "iron_enr_bottle", "amount": 1}],     "facilityTypeId": "winder", "craftingTime": 2},
+
+  {"id": "filling_glass_water",    "inputs": [{"itemId": "glass_bottle", "amount": 1}, {"itemId": "liquid_water", "amount": 1}],
+                                                               "outputs": [{"itemId": "bottled_food_1", "amount": 1}],      "facilityTypeId": "filling_pd_mc", "craftingTime": 2},
+  {"id": "filling_iron_water",     "inputs": [{"itemId": "iron_bottle", "amount": 1}, {"itemId": "liquid_water", "amount": 1}],
+                                                               "outputs": [{"itemId": "bottled_rec_hp_1", "amount": 1}],    "facilityTypeId": "filling_pd_mc", "craftingTime": 2},
+
+  {"id": "tools_equip_script_1",   "inputs": [{"itemId": "iron_cmpt", "amount": 1}, {"itemId": "copper_cmpt", "amount": 1}],
+                                                               "outputs": [{"itemId": "equip_script_1", "amount": 1}],      "facilityTypeId": "tools_asm_mc", "craftingTime": 4},
+  {"id": "tools_equip_script_2",   "inputs": [{"itemId": "iron_enr_cmpt", "amount": 1}, {"itemId": "glass_enr_cmpt", "amount": 1}],
+                                                               "outputs": [{"itemId": "equip_script_2", "amount": 1}],      "facilityTypeId": "tools_asm_mc", "craftingTime": 4},
+
+  {"id": "seed_collector_moss",    "inputs": [{"itemId": "plant_moss_1", "amount": 2}],      "outputs": [{"itemId": "plant_moss_seed_1", "amount": 1}],   "facilityTypeId": "seed_collector", "craftingTime": 4},
+  {"id": "seed_collector_grass",   "inputs": [{"itemId": "plant_grass_1", "amount": 2}],     "outputs": [{"itemId": "plant_grass_seed_1", "amount": 1}],  "facilityTypeId": "seed_collector", "craftingTime": 4},
+
+  {"id": "planter_moss",           "inputs": [{"itemId": "plant_moss_seed_1", "amount": 1}], "outputs": [{"itemId": "plant_moss_1", "amount": 4}],        "facilityTypeId": "planter", "craftingTime": 8},
+  {"id": "planter_grass",          "inputs": [{"itemId": "plant_grass_seed_1", "amount": 1}],"outputs": [{"itemId": "plant_grass_1", "amount": 4}],        "facilityTypeId": "planter", "craftingTime": 8},
+
+  {"id": "liquid_cleaner_sewage",  "inputs": [{"itemId": "liquid_sewage", "amount": 2}],     "outputs": [{"itemId": "liquid_water", "amount": 1}],        "facilityTypeId": "liquid_cleaner", "craftingTime": 4},
+
+  {"id": "mix_pool_xiranite",      "inputs": [{"itemId": "originium_powder", "amount": 2}, {"itemId": "liquid_water", "amount": 1}],
+                                                               "outputs": [{"itemId": "liquid_xiranite", "amount": 1}],     "facilityTypeId": "mix_pool", "craftingTime": 4},
+
+  {"id": "thickener_xiranite_lowpoly", "inputs": [{"itemId": "liquid_xiranite", "amount": 2}],
+                                                               "outputs": [{"itemId": "liquid_xiranite_lowpoly", "amount": 1}, {"itemId": "liquid_sewage", "amount": 1}], "facilityTypeId": "thickener", "craftingTime": 4},
+
+  {"id": "xiranite_oven_muck",     "inputs": [{"itemId": "liquid_xiranite", "amount": 1}, {"itemId": "iron_powder", "amount": 1}],
+                                                               "outputs": [{"itemId": "muck_xiranite_1", "amount": 1}],     "facilityTypeId": "xiranite_oven", "craftingTime": 4}
+]

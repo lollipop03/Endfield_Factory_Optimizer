@@ -1,0 +1,141 @@
+#include "AppWindow.h"
+#include <unordered_map>
+#include <cmath>
+
+void AppWindow::init() {
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT);
+    InitWindow(SCREEN_W, SCREEN_H, "Endfield Factory Optimizer");
+    SetTargetFPS(60);
+
+    camera.target = {0.0f, 0.0f};
+    camera.offset = {SCREEN_W / 2.0f, SCREEN_H / 2.0f};
+    camera.rotation = 0.0f;
+    camera.zoom = 1.0f;
+}
+
+void AppWindow::shutdown() {
+    CloseWindow();
+}
+
+bool AppWindow::shouldClose() const {
+    return WindowShouldClose();
+}
+
+void AppWindow::beginFrame() {
+    BeginDrawing();
+    ClearBackground({25, 25, 30, 255}); // dark background
+}
+
+void AppWindow::endFrame() {
+    EndDrawing();
+}
+
+void AppWindow::handleCameraInput() {
+    // Zoom with scroll wheel
+    float wheel = GetMouseWheelMove();
+    if (wheel != 0) {
+        // Zoom toward mouse position
+        Vector2 mouseWorldPos = GetScreenToWorld2D(GetMousePosition(), camera);
+        camera.zoom += wheel * 0.1f * camera.zoom;
+        if (camera.zoom < 0.1f) camera.zoom = 0.1f;
+        if (camera.zoom > 10.0f) camera.zoom = 10.0f;
+        // Adjust offset to zoom toward mouse
+        Vector2 mouseWorldPosAfter = GetScreenToWorld2D(GetMousePosition(), camera);
+        camera.target.x += mouseWorldPos.x - mouseWorldPosAfter.x;
+        camera.target.y += mouseWorldPos.y - mouseWorldPosAfter.y;
+    }
+
+    // Pan with middle mouse button or right mouse button
+    if (IsMouseButtonDown(MOUSE_BUTTON_MIDDLE) || IsMouseButtonDown(MOUSE_BUTTON_RIGHT)) {
+        Vector2 delta = GetMouseDelta();
+        camera.target.x -= delta.x / camera.zoom;
+        camera.target.y -= delta.y / camera.zoom;
+    }
+}
+
+Vector2 AppWindow::gridToScreen(float gx, float gy) const {
+    return {gx * CELL_SIZE, gy * CELL_SIZE};
+}
+
+void AppWindow::drawGrid(const FixedOutlineGrid& grid) {
+    // Draw subtle grid lines
+    Color gridLineColor = {50, 50, 60, 100};
+    for (int x = 0; x <= grid.width; x++) {
+        Vector2 start = gridToScreen((float)x, 0);
+        Vector2 end = gridToScreen((float)x, (float)grid.height);
+        DrawLineV(start, end, gridLineColor);
+    }
+    for (int y = 0; y <= grid.height; y++) {
+        Vector2 start = gridToScreen(0, (float)y);
+        Vector2 end = gridToScreen((float)grid.width, (float)y);
+        DrawLineV(start, end, gridLineColor);
+    }
+
+    // Draw bounding box outline (thick)
+    Vector2 tl = gridToScreen(0, 0);
+    Vector2 br = gridToScreen((float)grid.width, (float)grid.height);
+    DrawRectangleLinesEx({tl.x, tl.y, br.x - tl.x, br.y - tl.y}, 2.0f, {80, 160, 255, 200});
+}
+
+void AppWindow::drawFacilities(const std::vector<FacilityNode>& nodes) {
+    for (const auto& n : nodes) {
+        Vector2 pos = gridToScreen((float)n.x, (float)n.y);
+        float w = n.getW() * CELL_SIZE;
+        float h = n.getH() * CELL_SIZE;
+
+        Color col = getFacilityColor(n.typeId);
+
+        // Filled rectangle with slight transparency
+        Color fillCol = col;
+        fillCol.a = 180;
+        DrawRectangleV(pos, {w, h}, fillCol);
+
+        // Border
+        DrawRectangleLinesEx({pos.x, pos.y, w, h}, 1.5f, col);
+
+        // ID label
+        const char* label = TextFormat("%d", n.id);
+        int fontSize = 10;
+        int textW = MeasureText(label, fontSize);
+        DrawText(label, (int)(pos.x + w/2 - textW/2), (int)(pos.y + h/2 - fontSize/2), fontSize, WHITE);
+    }
+}
+
+void AppWindow::drawConnections(const std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets) {
+    for (const auto& net : nets) {
+        if (net.srcId < 0 || net.srcId >= (int)nodes.size()) continue;
+        if (net.dstId < 0 || net.dstId >= (int)nodes.size()) continue;
+
+        const auto& a = nodes[net.srcId];
+        const auto& b = nodes[net.dstId];
+
+        Vector2 start = gridToScreen(a.centerX(), a.centerY());
+        Vector2 end = gridToScreen(b.centerX(), b.centerY());
+
+        DrawLineEx(start, end, 1.0f, {255, 255, 100, 60});
+    }
+}
+
+Color AppWindow::getFacilityColor(const std::string& typeId) const {
+    // Map facility types to distinct colors via HSV hue
+    static const std::unordered_map<std::string, Color> colorMap = {
+        {"furnace",        {255, 100, 50, 255}},   // orange-red
+        {"grinder",        {100, 200, 100, 255}},   // green
+        {"shaper",         {100, 150, 255, 255}},   // blue
+        {"winder",         {200, 100, 255, 255}},   // purple
+        {"component_mc",   {255, 200, 50, 255}},    // gold
+        {"seed_collector", {50, 200, 50, 255}},     // bright green
+        {"planter",        {100, 255, 150, 255}},   // mint
+        {"filling_pd_mc",  {255, 150, 200, 255}},   // pink
+        {"tools_asm_mc",   {200, 200, 100, 255}},   // yellow-green
+        {"dismantler",     {255, 80, 80, 255}},     // red
+        {"liquid_cleaner", {80, 200, 255, 255}},    // cyan
+        {"mix_pool",       {150, 100, 200, 255}},   // lavender
+        {"thickener",      {200, 150, 100, 255}},   // tan
+        {"xiranite_oven",  {255, 50, 150, 255}},    // magenta
+    };
+
+    auto it = colorMap.find(typeId);
+    if (it != colorMap.end()) return it->second;
+    return {180, 180, 180, 255}; // gray fallback
+}
