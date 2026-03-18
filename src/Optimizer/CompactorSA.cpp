@@ -128,18 +128,7 @@ float CompactorSA::calcEnergy() const {
 void CompactorSA::runBatch(int stepsPerFrame) {
     if (!isRunning || !nodes || !nets || !grid) return;
     if (temperature < minTemperature) {
-        if (!bestValidState.empty()) {
-            *nodes = bestValidState;
-            if (grid && bestValidGridWidth > 0 && bestValidGridHeight > 0) {
-                grid->width = bestValidGridWidth;
-                grid->height = bestValidGridHeight;
-            }
-            currentEnergy = bestValidEnergy;
-        } else {
-            *nodes = bestState;
-            currentEnergy = bestEnergy;
-        }
-        isRunning = false;
+        stopAndRestoreBest();
         return;
     }
 
@@ -152,18 +141,7 @@ void CompactorSA::runBatch(int stepsPerFrame) {
         iterationCount++;
 
         if (temperature < minTemperature) {
-            if (!bestValidState.empty()) {
-                *nodes = bestValidState;
-                if (grid && bestValidGridWidth > 0 && bestValidGridHeight > 0) {
-                    grid->width = bestValidGridWidth;
-                    grid->height = bestValidGridHeight;
-                }
-                currentEnergy = bestValidEnergy;
-            } else {
-                *nodes = bestState;
-                currentEnergy = bestEnergy;
-            }
-            isRunning = false;
+            stopAndRestoreBest();
             break;
         }
     }
@@ -176,22 +154,15 @@ void CompactorSA::runHeadless(int totalSteps) {
         temperature *= coolingRate;
         iterationCount++;
         if (temperature < minTemperature) {
-            if (!bestValidState.empty()) {
-                *nodes = bestValidState;
-                if (grid && bestValidGridWidth > 0 && bestValidGridHeight > 0) {
-                    grid->width = bestValidGridWidth;
-                    grid->height = bestValidGridHeight;
-                }
-                currentEnergy = bestValidEnergy;
-            } else {
-                *nodes = bestState;
-                currentEnergy = bestEnergy;
-            }
-            isRunning = false;
+            stopAndRestoreBest();
             return;
         }
     }
 
+    stopAndRestoreBest();
+}
+
+void CompactorSA::stopAndRestoreBest() {
     if (!bestValidState.empty()) {
         *nodes = bestValidState;
         if (grid && bestValidGridWidth > 0 && bestValidGridHeight > 0) {
@@ -203,6 +174,7 @@ void CompactorSA::runHeadless(int totalSteps) {
         *nodes = bestState;
         currentEnergy = bestEnergy;
     }
+    isRunning = false;
 }
 
 void CompactorSA::perturbRandom() {

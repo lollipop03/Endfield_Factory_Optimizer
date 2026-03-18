@@ -55,6 +55,7 @@ private:
     std::mt19937 rng_;
     std::vector<FacilityNode> initialState_;
 
+    void stopAndRestoreBest();
     void perturbRandom();
     void undoPerturb(int nodeIdx, int oldX, int oldY, int oldRot);
 };
