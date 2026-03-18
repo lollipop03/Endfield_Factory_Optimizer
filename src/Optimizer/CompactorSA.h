@@ -16,6 +16,7 @@ public:
     float alpha = 1.0f;   // wire length weight
     float beta = 100.0f;  // overlap penalty weight
     float gamma = 50.0f;  // out-of-bounds penalty weight
+    float delta = 30.0f;  // connection spacing penalty weight
 
     // State
     std::vector<FacilityNode>* nodes = nullptr;
@@ -27,6 +28,10 @@ public:
     float currentEnergy = 0.0f;
     float bestEnergy = 1e18f;
     std::vector<FacilityNode> bestState;
+    float bestValidEnergy = 1e18f;
+    std::vector<FacilityNode> bestValidState;
+    int bestValidGridWidth = -1;
+    int bestValidGridHeight = -1;
     std::vector<FacilityNode> snapshotState;
 
     CompactorSA() : rng_(std::random_device{}()) {}
@@ -39,11 +44,13 @@ public:
 
     // Run a batch of SA iterations (call per frame for animation)
     void runBatch(int stepsPerFrame);
+    void runHeadless(int totalSteps);
 
     // Energy function
     float calcEnergy() const;
     float calcWireLength() const;
     float calcOverlapArea() const;
+    float calcConnectionPenalty() const;
 
 private:
     std::mt19937 rng_;

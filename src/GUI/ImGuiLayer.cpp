@@ -20,6 +20,7 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
     // --- Layout Generator ---
     ImGui::SeparatorText("Layout Generator");
     ImGui::SliderInt("Node Count", &nodeCount, 5, 40);
+    ImGui::Checkbox("Pre-Optimize", &preOptimize);
     if (ImGui::Button("Generate Layout", ImVec2(-1, 0))) {
         requestGenerate = true;
     }
@@ -35,22 +36,25 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
 
     // --- Grid Settings ---
     ImGui::SeparatorText("Target Box");
-    if (ImGui::SliderInt("Width", &gridWidth, 10, 80)) isStale = true;
-    if (ImGui::SliderInt("Height", &gridHeight, 10, 80)) isStale = true;
+    if (ImGui::SliderInt("Width", &gridWidth, 10, 50)) { isStale = true; boundsChanged = true; }
+    if (ImGui::SliderInt("Height", &gridHeight, 10, 50)) { isStale = true; boundsChanged = true; }
 
     // --- SA Parameters ---
     ImGui::SeparatorText("SA Parameters");
     if (ImGui::SliderFloat("Init Temp", &initialTemp, 100.0f, 5000.0f, "%.0f")) isStale = true;
     if (ImGui::SliderFloat("Cooling Rate", &coolingRate, 0.990f, 0.9999f, "%.4f")) isStale = true;
-    ImGui::SliderInt("Steps/Frame", &stepsPerFrame, 100, 5000);
+    ImGui::SliderInt("Steps/Frame", &stepsPerFrame, 1, 5000);
 
     ImGui::SeparatorText("Energy Weights");
     if (ImGui::SliderFloat("Wire (alpha)", &alpha, 0.1f, 10.0f, "%.1f")) isStale = true;
     if (ImGui::SliderFloat("Overlap (beta)", &beta, 10.0f, 500.0f, "%.0f")) isStale = true;
     if (ImGui::SliderFloat("OOB (gamma)", &gamma, 10.0f, 500.0f, "%.0f")) isStale = true;
+    if (ImGui::SliderFloat("Spacing (delta)", &delta, 0.0f, 200.0f, "%.0f")) isStale = true;
 
     // --- Controls ---
     ImGui::SeparatorText("Controls");
+    ImGui::Checkbox("Auto-Shrink Box", &autoShrink);
+    ImGui::Checkbox("Enable LP Compaction", &enableLP);
 
     if (!sa.isRunning) {
         if (ImGui::Button("Start Compaction", ImVec2(-1, 0))) {
@@ -91,8 +95,9 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
     } else {
         float overlap = sa.calcOverlapArea();
         float oob = sa.grid ? sa.grid->calcOutOfBoundsPenalty(*sa.nodes) : 0.0f;
+        float conn = sa.calcConnectionPenalty();
 
-        if (overlap > 0 || oob > 0) {
+        if (overlap > 0 || oob > 0 || conn > 0) {
             ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "FAIL"); // red
         } else {
             ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.3f, 1.0f), "SUCCESS"); // green
@@ -105,6 +110,7 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
         ImGui::Text("  Wire Length: %.1f", sa.calcWireLength());
         ImGui::Text("  Overlap Area: %.0f", sa.calcOverlapArea());
         ImGui::Text("  OOB Penalty: %.0f", grid.calcOutOfBoundsPenalty(nodes));
+        ImGui::Text("  Conn. Violations: %.0f", sa.calcConnectionPenalty());
     }
 
     ImGui::Separator();

@@ -2,6 +2,7 @@
 #include "Core/BlueprintParser.h"
 #include "Optimizer/FixedOutlineGrid.h"
 #include "Optimizer/CompactorSA.h"
+#include "Optimizer/CompactorLP.h"
 #include "GUI/AppWindow.h"
 #include "GUI/ImGuiLayer.h"
 
@@ -19,6 +20,7 @@ int main() {
 
     // Setup ImGui
     rlImGuiSetup(true); // true = dark theme
+    ImGui::GetIO().IniFilename = nullptr; // Disable imgui.ini generation
 
     // State
     std::vector<FacilityNode> nodes;
@@ -33,7 +35,32 @@ int main() {
         nodes = std::move(layout.nodes);
         nets = std::move(layout.nets);
         sa.init(nodes, nets, grid);
+        sa.runHeadless(5000);
     }
+    auto applyLPAndShrink = [&]() {
+        if (!gui.enableLP) return;
+        float overlap = sa.calcOverlapArea();
+        float oob = grid.calcOutOfBoundsPenalty(nodes);
+        float conn = sa.calcConnectionPenalty();
+        
+        if (overlap == 0 && oob == 0 && conn == 0) {
+            CompactorLP::compact(nodes, nets);
+            
+            if (gui.autoShrink) {
+                int maxX = 0, maxY = 0;
+                for (const auto& n : nodes) {
+                    maxX = std::max(maxX, n.x + n.getW());
+                    maxY = std::max(maxY, n.y + n.getH());
+                }
+                if (maxX > 0) grid.width = maxX;
+                if (maxY > 0) grid.height = maxY;
+            }
+            
+            sa.currentEnergy = sa.calcEnergy();
+            sa.bestValidState = nodes;
+            sa.bestState = nodes;
+        }
+    };
 
     // Main loop
     while (!appWindow.shouldClose()) {
@@ -50,7 +77,16 @@ int main() {
             sa.alpha = gui.alpha;
             sa.beta = gui.beta;
             sa.gamma = gui.gamma;
+            sa.delta = gui.delta;
             sa.init(nodes, nets, grid);
+
+            if (gui.preOptimize) {
+                sa.runHeadless(5000);
+            }
+            applyLPAndShrink();
+            gui.requestGenerate = false;
+            gui.gridWidth = grid.width;
+            gui.gridHeight = grid.height;
         }
         if (gui.requestStart) {
             grid.width = gui.gridWidth;
@@ -60,22 +96,28 @@ int main() {
             sa.alpha = gui.alpha;
             sa.beta = gui.beta;
             sa.gamma = gui.gamma;
+            sa.delta = gui.delta;
             sa.start();
+            gui.requestStart = false;
         }
         if (gui.requestStop) {
             sa.stop();
+            gui.requestStop = false;
         }
         if (gui.requestReset) {
             sa.reset();
+            gui.requestReset = false;
         }
         if (gui.requestApplyBest) {
             if (!sa.bestState.empty()) {
                 nodes = sa.bestState;
                 sa.currentEnergy = sa.bestEnergy;
             }
+            gui.requestApplyBest = false;
         }
         if (gui.requestSave) {
             BlueprintParser::saveLayout({nodes, nets}, gui.filename);
+            gui.requestSave = false;
         }
         if (gui.requestLoad) {
             BlueprintParser::Layout layout;
@@ -85,11 +127,47 @@ int main() {
                 nets = std::move(layout.nets);
                 sa.init(nodes, nets, grid);
             }
+            gui.requestLoad = false;
         }
 
         // --- Run SA batch (non-blocking, per frame) ---
+        static bool wasRunning = false;
         if (sa.isRunning) {
+            wasRunning = true;
             sa.runBatch(gui.stepsPerFrame);
+
+            // Auto-Shrink logic: If perfectly valid, shrink the box
+            if (gui.autoShrink && (sa.iterationCount % 100 == 0)) {
+                float overlap = sa.calcOverlapArea();
+                float oob = grid.calcOutOfBoundsPenalty(nodes);
+                float spacing = sa.calcConnectionPenalty();
+
+                if (overlap == 0 && oob == 0 && spacing == 0) {
+                    // Try to shrink width or height
+                    if (grid.width > 5 && grid.height > 5) {
+                        if (sa.iterationCount % 200 == 0) grid.width--;
+                        else grid.height--;
+                        
+                        gui.gridWidth = grid.width;
+                        gui.gridHeight = grid.height;
+                        sa.currentEnergy = sa.calcEnergy(); // Recalculate with new grid
+                    }
+                }
+            }
+        }
+        
+        if (gui.boundsChanged) {
+            grid.width = gui.gridWidth;
+            grid.height = gui.gridHeight;
+            gui.boundsChanged = false;
+        } else if (!sa.isRunning) {
+            if (wasRunning) {
+                wasRunning = false;
+                // SA just finished. Run LP compaction if valid
+                applyLPAndShrink();
+            }
+            gui.gridWidth = grid.width;
+            gui.gridHeight = grid.height;
         }
 
         if (gui.requestUndo) {

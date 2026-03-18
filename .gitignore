@@ -30,6 +30,7 @@ cmake-build-*/
 *.swp
 *.swo
 .DS_Store
+.cache/
 
 # --- External Libraries ---
 vendor/

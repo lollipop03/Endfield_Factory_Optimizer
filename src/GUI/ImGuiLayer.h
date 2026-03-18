@@ -14,6 +14,7 @@ public:
     float alpha = 1.0f;
     float beta = 100.0f;
     float gamma = 50.0f;
+    float delta = 30.0f;
     int stepsPerFrame = 500;
 
     // Grid parameters
@@ -35,6 +36,10 @@ public:
 
     // Track if current result is stale
     bool isStale = true;
+    bool boundsChanged = false;
+    bool autoShrink = false;
+    bool preOptimize = true;
+    bool enableLP = true;
 
     char filename[128] = "layout.json";
 

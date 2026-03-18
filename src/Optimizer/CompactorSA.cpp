@@ -9,12 +9,32 @@ void CompactorSA::init(std::vector<FacilityNode>& n, const std::vector<LogicNet>
     currentEnergy = calcEnergy();
     bestEnergy = currentEnergy;
     bestState = n;
+    bestValidEnergy = 1e18f;
+    bestValidState.clear();
+    bestValidGridWidth = -1;
+    bestValidGridHeight = -1;
     iterationCount = 0;
 }
 
 void CompactorSA::start() {
     isRunning = true;
     iterationCount = 0;
+    bestValidEnergy = 1e18f;
+    bestValidState.clear();
+    bestValidGridWidth = grid ? grid->width : -1;
+    bestValidGridHeight = grid ? grid->height : -1;
+
+    // If initial is already valid, save it
+    float overlap = calcOverlapArea();
+    float oob = grid ? grid->calcOutOfBoundsPenalty(*nodes) : 0.0f;
+    float conn = calcConnectionPenalty();
+    if (overlap == 0 && oob == 0 && conn == 0) {
+        bestValidEnergy = calcEnergy();
+        bestValidState = *nodes;
+        bestValidGridWidth = grid ? grid->width : -1;
+        bestValidGridHeight = grid ? grid->height : -1;
+    }
+
     if (nodes) snapshotState = *nodes;
 }
 
@@ -30,6 +50,10 @@ void CompactorSA::reset() {
     currentEnergy = calcEnergy();
     bestEnergy = currentEnergy;
     bestState = initialState_;
+    bestValidEnergy = 1e18f;
+    bestValidState.clear();
+    bestValidGridWidth = -1;
+    bestValidGridHeight = -1;
     snapshotState.clear();
 }
 
@@ -66,19 +90,56 @@ float CompactorSA::calcOverlapArea() const {
     return total;
 }
 
+float CompactorSA::calcConnectionPenalty() const {
+    float violations = 0.0f;
+    for (const auto& net : *nets) {
+        if (net.srcId < 0 || net.srcId >= (int)nodes->size()) continue;
+        if (net.dstId < 0 || net.dstId >= (int)nodes->size()) continue;
+
+        const auto& a = (*nodes)[net.srcId];
+        const auto& b = (*nodes)[net.dstId];
+
+        int ax1 = a.x, ax2 = a.x + a.getW();
+        int ay1 = a.y, ay2 = a.y + a.getH();
+        int bx1 = b.x, bx2 = b.x + b.getW();
+        int by1 = b.y, by2 = b.y + b.getH();
+
+        // Check horizontal overlap and vertical gap
+        int overlapX = std::max(0, std::min(ax2, bx2) - std::max(ax1, bx1));
+        int gapY = std::max(0, std::max(ay1 - by2, by1 - ay2));
+        if (overlapX > 0 && gapY < 1) violations += 1.0f;
+
+        // Check vertical overlap and horizontal gap
+        int overlapY = std::max(0, std::min(ay2, by2) - std::max(ay1, by1));
+        int gapX = std::max(0, std::max(ax1 - bx2, bx1 - ax2));
+        if (overlapY > 0 && gapX < 1) violations += 1.0f;
+    }
+    return violations;
+}
+
 float CompactorSA::calcEnergy() const {
     float wireLen = calcWireLength();
     float overlap = calcOverlapArea();
     float oob = grid->calcOutOfBoundsPenalty(*nodes);
-    return alpha * wireLen + beta * overlap + gamma * oob;
+    float conn = calcConnectionPenalty();
+    return alpha * wireLen + beta * overlap + gamma * oob + delta * conn;
 }
 
 void CompactorSA::runBatch(int stepsPerFrame) {
     if (!isRunning || !nodes || !nets || !grid) return;
     if (temperature < minTemperature) {
-        *nodes = bestState;
+        if (!bestValidState.empty()) {
+            *nodes = bestValidState;
+            if (grid && bestValidGridWidth > 0 && bestValidGridHeight > 0) {
+                grid->width = bestValidGridWidth;
+                grid->height = bestValidGridHeight;
+            }
+            currentEnergy = bestValidEnergy;
+        } else {
+            *nodes = bestState;
+            currentEnergy = bestEnergy;
+        }
         isRunning = false;
-        currentEnergy = bestEnergy;
         return;
     }
 
@@ -91,11 +152,56 @@ void CompactorSA::runBatch(int stepsPerFrame) {
         iterationCount++;
 
         if (temperature < minTemperature) {
-            *nodes = bestState;
+            if (!bestValidState.empty()) {
+                *nodes = bestValidState;
+                if (grid && bestValidGridWidth > 0 && bestValidGridHeight > 0) {
+                    grid->width = bestValidGridWidth;
+                    grid->height = bestValidGridHeight;
+                }
+                currentEnergy = bestValidEnergy;
+            } else {
+                *nodes = bestState;
+                currentEnergy = bestEnergy;
+            }
             isRunning = false;
-            currentEnergy = bestEnergy;
             break;
         }
+    }
+}
+
+void CompactorSA::runHeadless(int totalSteps) {
+    if (!nodes || !nets || !grid) return;
+    for (int i = 0; i < totalSteps; i++) {
+        perturbRandom();
+        temperature *= coolingRate;
+        iterationCount++;
+        if (temperature < minTemperature) {
+            if (!bestValidState.empty()) {
+                *nodes = bestValidState;
+                if (grid && bestValidGridWidth > 0 && bestValidGridHeight > 0) {
+                    grid->width = bestValidGridWidth;
+                    grid->height = bestValidGridHeight;
+                }
+                currentEnergy = bestValidEnergy;
+            } else {
+                *nodes = bestState;
+                currentEnergy = bestEnergy;
+            }
+            isRunning = false;
+            return;
+        }
+    }
+
+    if (!bestValidState.empty()) {
+        *nodes = bestValidState;
+        if (grid && bestValidGridWidth > 0 && bestValidGridHeight > 0) {
+            grid->width = bestValidGridWidth;
+            grid->height = bestValidGridHeight;
+        }
+        currentEnergy = bestValidEnergy;
+    } else {
+        *nodes = bestState;
+        currentEnergy = bestEnergy;
     }
 }
 
@@ -151,6 +257,22 @@ void CompactorSA::perturbRandom() {
         if (newEnergy < bestEnergy) {
             bestEnergy = newEnergy;
             bestState = *nodes;
+        }
+
+        // Check for validity and update bestValidState
+        float overlap = calcOverlapArea();
+        float oob = grid ? grid->calcOutOfBoundsPenalty(*nodes) : 0.0f;
+        float conn = calcConnectionPenalty();
+        if (overlap == 0 && oob == 0 && conn == 0) {
+            int currentArea = grid ? (grid->width * grid->height) : 0;
+            int bestArea = (bestValidGridWidth > 0 && bestValidGridHeight > 0) ? (bestValidGridWidth * bestValidGridHeight) : 1000000;
+
+            if (currentArea < bestArea || (currentArea == bestArea && newEnergy <= bestValidEnergy)) {
+                bestValidEnergy = newEnergy;
+                bestValidState = *nodes;
+                bestValidGridWidth = grid ? grid->width : -1;
+                bestValidGridHeight = grid ? grid->height : -1;
+            }
         }
     } else {
         // Reject — restore backup
