@@ -5,7 +5,6 @@
 #include <vector>
 #include <random>
 #include <cmath>
-#include <functional>
 
 class CompactorSA {
 public:
