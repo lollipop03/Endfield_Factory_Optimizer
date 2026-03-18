@@ -92,8 +92,8 @@ int main() {
             sa.runBatch(gui.stepsPerFrame);
         }
 
-        // --- Camera controls ---
-        appWindow.handleCameraInput();
+        // --- Interactive mouse controls ---
+        appWindow.handleInteraction(nodes);
 
         // --- Render ---
         appWindow.beginFrame();

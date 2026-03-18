@@ -1,4 +1,5 @@
 #include "AppWindow.h"
+#include "imgui.h"
 #include <unordered_map>
 #include <cmath>
 
@@ -30,7 +31,9 @@ void AppWindow::endFrame() {
     EndDrawing();
 }
 
-void AppWindow::handleCameraInput() {
+void AppWindow::handleInteraction(std::vector<FacilityNode>& nodes) {
+    if (ImGui::GetIO().WantCaptureMouse) return;
+
     // Zoom with scroll wheel
     float wheel = GetMouseWheelMove();
     if (wheel != 0) {
@@ -45,11 +48,47 @@ void AppWindow::handleCameraInput() {
         camera.target.y += mouseWorldPos.y - mouseWorldPosAfter.y;
     }
 
-    // Pan with middle mouse button or right mouse button
+    // Standard Pan with middle/right mouse button
     if (IsMouseButtonDown(MOUSE_BUTTON_MIDDLE) || IsMouseButtonDown(MOUSE_BUTTON_RIGHT)) {
         Vector2 delta = GetMouseDelta();
         camera.target.x -= delta.x / camera.zoom;
         camera.target.y -= delta.y / camera.zoom;
+    }
+
+    // Left-click Interaction: Dragging nodes or Background Panning
+    Vector2 mouseWorldPos = GetScreenToWorld2D(GetMousePosition(), camera);
+    float gx = mouseWorldPos.x / CELL_SIZE;
+    float gy = mouseWorldPos.y / CELL_SIZE;
+
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        // Find if a node was clicked
+        draggedNodeId = -1;
+        for (int i = (int)nodes.size() - 1; i >= 0; i--) { // Reverse order for top-most selection
+            const auto& n = nodes[i];
+            if (gx >= n.x && gx <= n.x + n.getW() &&
+                gy >= n.y && gy <= n.y + n.getH()) {
+                draggedNodeId = i;
+                dragOffset = {gx - n.x, gy - n.y};
+                break;
+            }
+        }
+    }
+
+    if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+        if (draggedNodeId != -1) {
+            // Drag node with grid snapping
+            nodes[draggedNodeId].x = (int)round(gx - dragOffset.x);
+            nodes[draggedNodeId].y = (int)round(gy - dragOffset.y);
+        } else {
+            // Background Panning (Map-like)
+            Vector2 delta = GetMouseDelta();
+            camera.target.x -= delta.x / camera.zoom;
+            camera.target.y -= delta.y / camera.zoom;
+        }
+    }
+
+    if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
+        draggedNodeId = -1;
     }
 }
 

@@ -20,7 +20,11 @@ public:
     void beginFrame();
     void endFrame();
 
-    void handleCameraInput();
+    void handleInteraction(std::vector<FacilityNode>& nodes);
+
+    // Interaction state
+    int draggedNodeId = -1;
+    Vector2 dragOffset = {0, 0};
 
     // Drawing
     void drawGrid(const FixedOutlineGrid& grid);
