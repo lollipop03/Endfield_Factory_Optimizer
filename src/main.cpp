@@ -92,8 +92,25 @@ int main() {
             sa.runBatch(gui.stepsPerFrame);
         }
 
+        if (gui.requestUndo) {
+            sa.restoreSnapshot();
+            gui.requestUndo = false;
+        }
+
         // --- Interactive mouse controls ---
+        int oldX = -1, oldY = -1;
+        if (appWindow.draggedNodeId != -1) {
+            oldX = nodes[appWindow.draggedNodeId].x;
+            oldY = nodes[appWindow.draggedNodeId].y;
+        }
+
         appWindow.handleInteraction(nodes);
+
+        if (appWindow.draggedNodeId != -1) {
+            if (nodes[appWindow.draggedNodeId].x != oldX || nodes[appWindow.draggedNodeId].y != oldY) {
+                gui.isStale = true;
+            }
+        }
 
         // --- Render ---
         appWindow.beginFrame();

@@ -27,6 +27,7 @@ public:
     float currentEnergy = 0.0f;
     float bestEnergy = 1e18f;
     std::vector<FacilityNode> bestState;
+    std::vector<FacilityNode> snapshotState;
 
     CompactorSA() : rng_(std::random_device{}()) {}
 
@@ -34,6 +35,7 @@ public:
     void start();
     void stop();
     void reset();
+    void restoreSnapshot();
 
     // Run a batch of SA iterations (call per frame for animation)
     void runBatch(int stepsPerFrame);

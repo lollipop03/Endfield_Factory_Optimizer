@@ -11,9 +11,11 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
     requestApplyBest = false;
 
     ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(320, 520), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(320, 600), ImGuiCond_Always); // Force width to 320
 
-    ImGui::Begin("Endfield Factory Optimizer", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
+    ImGui::Begin("Endfield Factory Optimizer", nullptr, ImGuiWindowFlags_NoResize); // Fix width by disabling manual resize
+
+    ImGui::PushItemWidth(ImGui::GetWindowWidth() * 0.6f); // Limit items to 60% of window width
 
     // --- Layout Generator ---
     ImGui::SeparatorText("Layout Generator");
@@ -33,19 +35,19 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
 
     // --- Grid Settings ---
     ImGui::SeparatorText("Target Box");
-    ImGui::SliderInt("Width", &gridWidth, 10, 80);
-    ImGui::SliderInt("Height", &gridHeight, 10, 80);
+    if (ImGui::SliderInt("Width", &gridWidth, 10, 80)) isStale = true;
+    if (ImGui::SliderInt("Height", &gridHeight, 10, 80)) isStale = true;
 
     // --- SA Parameters ---
     ImGui::SeparatorText("SA Parameters");
-    ImGui::SliderFloat("Init Temp", &initialTemp, 100.0f, 5000.0f, "%.0f");
-    ImGui::SliderFloat("Cooling Rate", &coolingRate, 0.990f, 0.9999f, "%.4f");
+    if (ImGui::SliderFloat("Init Temp", &initialTemp, 100.0f, 5000.0f, "%.0f")) isStale = true;
+    if (ImGui::SliderFloat("Cooling Rate", &coolingRate, 0.990f, 0.9999f, "%.4f")) isStale = true;
     ImGui::SliderInt("Steps/Frame", &stepsPerFrame, 100, 5000);
 
     ImGui::SeparatorText("Energy Weights");
-    ImGui::SliderFloat("Wire (alpha)", &alpha, 0.1f, 10.0f, "%.1f");
-    ImGui::SliderFloat("Overlap (beta)", &beta, 10.0f, 500.0f, "%.0f");
-    ImGui::SliderFloat("OOB (gamma)", &gamma, 10.0f, 500.0f, "%.0f");
+    if (ImGui::SliderFloat("Wire (alpha)", &alpha, 0.1f, 10.0f, "%.1f")) isStale = true;
+    if (ImGui::SliderFloat("Overlap (beta)", &beta, 10.0f, 500.0f, "%.0f")) isStale = true;
+    if (ImGui::SliderFloat("OOB (gamma)", &gamma, 10.0f, 500.0f, "%.0f")) isStale = true;
 
     // --- Controls ---
     ImGui::SeparatorText("Controls");
@@ -53,6 +55,14 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
     if (!sa.isRunning) {
         if (ImGui::Button("Start Compaction", ImVec2(-1, 0))) {
             requestStart = true;
+            isStale = false;
+        }
+
+        if (!sa.snapshotState.empty()) {
+            if (ImGui::Button("Undo Optimization", ImVec2(-1, 0))) {
+                requestUndo = true;
+                isStale = true;
+            }
         }
     } else {
         if (ImGui::Button("Stop", ImVec2(-1, 0))) {
@@ -60,20 +70,34 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
         }
     }
 
-    if (ImGui::Button("Reset", ImVec2(150, 0))) {
-        requestReset = true;
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Apply Best", ImVec2(-1, 0))) {
-        requestApplyBest = true;
+    if (sa.bestEnergy < 1e17f) {
+        if (ImGui::Button("Apply Best Result", ImVec2(-1, 0))) {
+            requestApplyBest = true;
+        }
     }
 
-    // --- Status ---
-    ImGui::SeparatorText("Status");
-    ImGui::Text("Running: %s", sa.isRunning ? "YES" : "NO");
-    ImGui::Text("Iteration: %d", sa.iterationCount);
-    ImGui::Text("Temperature: %.4f", sa.temperature);
-    ImGui::Text("Current Energy: %.1f", sa.currentEnergy);
+    // --- Stats ---
+    ImGui::SeparatorText("Stats");
+    ImGui::Text("Temperature: %.2f", sa.temperature);
+    ImGui::Text("Iteration:   %d", sa.iterationCount);
+    ImGui::Text("Energy:      %.2f", sa.currentEnergy);
+
+    ImGui::Text("Status:      ");
+    ImGui::SameLine();
+    if (sa.isRunning) {
+        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.0f, 1.0f), "OPTIMIZING"); // yellow
+    } else if (isStale) {
+        ImGui::TextColored(ImVec4(0.7f, 0.7f, 0.7f, 1.0f), "NO"); // gray
+    } else {
+        float overlap = sa.calcOverlapArea();
+        float oob = sa.grid ? sa.grid->calcOutOfBoundsPenalty(*sa.nodes) : 0.0f;
+
+        if (overlap > 0 || oob > 0) {
+            ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "FAIL"); // red
+        } else {
+            ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.3f, 1.0f), "SUCCESS"); // green
+        }
+    }
     ImGui::Text("Best Energy: %.1f", sa.bestEnergy);
 
     // Breakdown
@@ -87,5 +111,6 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
     ImGui::Text("Nodes: %d | Nets: %d", (int)nodes.size(), (int)nets.size());
     ImGui::Text("FPS: %.0f", ImGui::GetIO().Framerate);
 
+    ImGui::PopItemWidth();
     ImGui::End();
 }

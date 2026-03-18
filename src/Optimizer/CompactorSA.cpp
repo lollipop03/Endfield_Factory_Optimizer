@@ -14,6 +14,8 @@ void CompactorSA::init(std::vector<FacilityNode>& n, const std::vector<LogicNet>
 
 void CompactorSA::start() {
     isRunning = true;
+    iterationCount = 0;
+    if (nodes) snapshotState = *nodes;
 }
 
 void CompactorSA::stop() {
@@ -28,6 +30,18 @@ void CompactorSA::reset() {
     currentEnergy = calcEnergy();
     bestEnergy = currentEnergy;
     bestState = initialState_;
+    snapshotState.clear();
+}
+
+void CompactorSA::restoreSnapshot() {
+    isRunning = false;
+    if (nodes && !snapshotState.empty()) {
+        *nodes = snapshotState;
+        currentEnergy = calcEnergy();
+        bestEnergy = currentEnergy;
+        bestState = snapshotState;
+        iterationCount = 0;
+    }
 }
 
 float CompactorSA::calcWireLength() const {

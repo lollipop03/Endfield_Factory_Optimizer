@@ -31,6 +31,10 @@ public:
     bool requestApplyBest = false;
     bool requestSave = false;
     bool requestLoad = false;
+    bool requestUndo = false;
+
+    // Track if current result is stale
+    bool isStale = true;
 
     char filename[128] = "layout.json";
 
