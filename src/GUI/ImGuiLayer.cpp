@@ -43,7 +43,7 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
     // --- SA Parameters ---
     ImGui::SeparatorText("SA Parameters");
     if (ImGui::SliderFloat("Init Temp", &initialTemp, 100.0f, 5000.0f, "%.0f")) isStale = true;
-    if (ImGui::SliderFloat("Cooling Rate", &coolingRate, 0.990f, 0.9999f, "%.4f")) isStale = true;
+    if (ImGui::SliderFloat("Cooling Rate", &coolingRate, 0.9980f, 0.9999f, "%.4f")) isStale = true;
     ImGui::SliderInt("Steps/Frame", &stepsPerFrame, 1, 500);
 
     ImGui::SeparatorText("Energy Weights");

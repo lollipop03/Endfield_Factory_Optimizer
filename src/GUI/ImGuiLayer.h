@@ -11,12 +11,12 @@ public:
     // SA parameters (exposed for sliders)
     float initialTemp = 1000.0f;
     float coolingRate = 0.9995f;
-    float alpha = 1.0f;
+    float alpha = 2.0f;
     float beta = 100.0f;
     float gamma = 50.0f;
     float delta = 30.0f;
     float epsilon = 500.0f;
-    int stepsPerFrame = 500;
+    int stepsPerFrame = 50;
 
     // Grid parameters
     int gridWidth = 30;
