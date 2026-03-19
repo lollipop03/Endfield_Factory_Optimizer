@@ -26,10 +26,10 @@ const Recipe* GameData::getRecipe(const std::string& id) const {
     return nullptr;
 }
 
-std::vector<const Recipe*> GameData::getRecipesForFacility(const std::string& facilityTypeId) const {
+std::vector<const Recipe*> GameData::getRecipesForFacility(const std::string& facilityId) const {
     std::vector<const Recipe*> result;
     for (auto& r : recipes_) {
-        if (r.facilityTypeId == facilityTypeId) result.push_back(&r);
+        if (r.facilityId == facilityId) result.push_back(&r);
     }
     return result;
 }
@@ -59,9 +59,9 @@ void GameData::loadData() {
             json j = json::parse(f_items);
             for (auto& item : j) {
                 ItemDef it;
-                it.id = item["id"];
-                it.tier = item["tier"];
-                it.isLiquid = item["isLiquid"];
+                it.id = item.value("id", "");
+                it.tier = item.value("tier", 1);
+                it.isLiquid = item.value("isLiquid", false);
                 items_.push_back(it);
             }
         }
@@ -72,14 +72,18 @@ void GameData::loadData() {
             json j = json::parse(f_recipes);
             for (auto& item : j) {
                 Recipe r;
-                r.id = item["id"];
-                r.facilityTypeId = item["facilityTypeId"];
-                r.craftingTime = item["craftingTime"];
-                for (auto& in : item["inputs"]) {
-                    r.inputs.push_back({in["itemId"], in["amount"]});
+                r.id = item.value("id", "");
+                r.facilityId = item.value("facilityId", "");
+                r.craftingTime = item.value("craftingTime", 2);
+                if (item.contains("inputs")) {
+                    for (auto& in : item["inputs"]) {
+                        r.inputs.push_back({in.value("itemId", ""), in.value("amount", 1)});
+                    }
                 }
-                for (auto& out : item["outputs"]) {
-                    r.outputs.push_back({out["itemId"], out["amount"]});
+                if (item.contains("outputs")) {
+                    for (auto& out : item["outputs"]) {
+                        r.outputs.push_back({out.value("itemId", ""), out.value("amount", 1)});
+                    }
                 }
                 recipeIndex_[r.id] = recipes_.size();
                 recipes_.push_back(r);

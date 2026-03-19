@@ -52,7 +52,7 @@ BlueprintParser::Layout BlueprintParser::generateMockLayout(int nodeCount, int s
 
     // First, try to create logical connections based on recipe matching
     for (int i = 0; i < nodeCount; i++) {
-        if (outputCount[i] >= 2) continue;
+        if (outputCount[i] >= 3) continue;
         const auto* recipe = gd.getRecipe(layout.nodes[i].recipeId);
         if (!recipe) continue;
 
@@ -60,7 +60,7 @@ BlueprintParser::Layout BlueprintParser::generateMockLayout(int nodeCount, int s
             // Find a node that consumes this output
             for (int j = 0; j < nodeCount; j++) {
                 if (i == j) continue;
-                if (inputCount[j] >= 2) continue;
+                if (inputCount[j] >= 3) continue;
                 
                 const auto* otherRecipe = gd.getRecipe(layout.nodes[j].recipeId);
                 if (!otherRecipe) continue;
@@ -91,7 +91,7 @@ BlueprintParser::Layout BlueprintParser::generateMockLayout(int nodeCount, int s
         int a = nodeDist(rng);
         int b = nodeDist(rng);
         if (a == b) continue;
-        if (outputCount[a] >= 2 || inputCount[b] >= 2) continue;
+        if (outputCount[a] >= 3 || inputCount[b] >= 3) continue;
 
         LogicNet net;
         net.srcId = a;

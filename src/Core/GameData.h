@@ -33,7 +33,7 @@ struct Recipe {
     std::string id;
     std::vector<RecipeItem> inputs;
     std::vector<RecipeItem> outputs;
-    std::string facilityTypeId;
+    std::string facilityId;
     int craftingTime = 2;
 };
 
@@ -53,7 +53,7 @@ public:
 
     const FacilityType* getFacilityType(const std::string& id) const;
     const Recipe* getRecipe(const std::string& id) const;
-    std::vector<const Recipe*> getRecipesForFacility(const std::string& facilityTypeId) const;
+    std::vector<const Recipe*> getRecipesForFacility(const std::string& facilityId) const;
 
 private:
     GameData();

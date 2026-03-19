@@ -9,6 +9,7 @@ _deps/
 *.dylib
 *.exe
 *.out
+*.debug
 
 # --- CMake ---
 CMakeCache.txt
@@ -31,6 +32,7 @@ cmake-build-*/
 *.swo
 .DS_Store
 .cache/
+docs/
 
 # --- External Libraries ---
 vendor/

@@ -173,20 +173,20 @@ void AppWindow::drawRoutes(const std::vector<RoutedNet>& routedNets) {
 Color AppWindow::getFacilityColor(const std::string& typeId) const {
     // Map facility types to distinct colors via HSV hue
     static const std::unordered_map<std::string, Color> colorMap = {
-        {"furnace",        {255, 100, 50, 255}},   // orange-red
-        {"grinder",        {100, 200, 100, 255}},   // green
-        {"shaper",         {100, 150, 255, 255}},   // blue
-        {"winder",         {200, 100, 255, 255}},   // purple
-        {"component_mc",   {255, 200, 50, 255}},    // gold
-        {"seed_collector", {50, 200, 50, 255}},     // bright green
-        {"planter",        {100, 255, 150, 255}},   // mint
-        {"filling_pd_mc",  {255, 150, 200, 255}},   // pink
-        {"tools_asm_mc",   {200, 200, 100, 255}},   // yellow-green
-        {"dismantler",     {255, 80, 80, 255}},     // red
-        {"liquid_cleaner", {80, 200, 255, 255}},    // cyan
-        {"mix_pool",       {150, 100, 200, 255}},   // lavender
-        {"thickener",      {200, 150, 100, 255}},   // tan
-        {"xiranite_oven",  {255, 50, 150, 255}},    // magenta
+        {"ITEM_PORT_FURNANCE_1",        {255, 100, 50, 255}},   // orange-red
+        {"ITEM_PORT_GRINDER_1",        {100, 200, 100, 255}},   // green
+        {"ITEM_PORT_SHAPER_1",         {100, 150, 255, 255}},   // blue
+        {"ITEM_PORT_WINDER_1",         {200, 100, 255, 255}},   // purple
+        {"ITEM_PORT_CMPT_MC_1",   {255, 200, 50, 255}},    // gold
+        {"ITEM_PORT_SEEDCOL_1", {50, 200, 50, 255}},     // bright green
+        {"ITEM_PORT_PLANTER_1",        {100, 255, 150, 255}},   // mint
+        {"ITEM_PORT_FILLING_PD_MC_1",  {255, 150, 200, 255}},   // pink
+        {"ITEM_PORT_TOOLS_ASM_MC_1",   {200, 200, 100, 255}},   // yellow-green
+        {"ITEM_PORT_DISMANTLER_1",     {255, 80, 80, 255}},     // red
+        {"ITEM_PORT_LIQUID_CLEANER_1", {80, 200, 255, 255}},    // cyan
+        {"ITEM_PORT_MIX_POOL_1",       {150, 100, 200, 255}},   // lavender
+        {"ITEM_PORT_THICKENER_1",      {200, 150, 100, 255}},   // tan
+        {"ITEM_PORT_XIRANITE_OVEN_1",  {255, 50, 150, 255}},    // magenta
     };
 
     auto it = colorMap.find(typeId);
