@@ -52,6 +52,8 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
     if (ImGui::SliderFloat("OOB (Gamma)", &gamma, 0.0f, 500.0f, "%.0f")) isStale = true;
     if (ImGui::SliderFloat("Spacing (Delta)", &delta, 0.0f, 200.0f, "%.0f")) isStale = true;
     if (ImGui::SliderFloat("Routing (Epsilon)", &epsilon, 0.0f, 2000.0f, "%.0f")) isStale = true;
+    if (ImGui::SliderFloat("Bends (Zeta)", &zeta, 0.0f, 100.0f, "%.1f")) isStale = true;
+    if (ImGui::SliderFloat("Intersects (Eta)", &eta, 0.0f, 200.0f, "%.1f")) isStale = true;
 
     // --- Controls ---
     ImGui::SeparatorText("Controls");
@@ -113,6 +115,8 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
         ImGui::Text("  Overlap Area: %.0f", sa.calcOverlapArea());
         ImGui::Text("  OOB Penalty: %.0f", grid.calcOutOfBoundsPenalty(nodes));
         ImGui::Text("  Conn. Violations: %.0f", sa.calcConnectionPenalty());
+        ImGui::Text("  Bends Count: %.0f", sa.curBends);
+        ImGui::Text("  Intersects Count: %.0f", sa.curIntersections);
     }
 
     ImGui::Separator();

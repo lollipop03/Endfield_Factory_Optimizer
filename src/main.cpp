@@ -68,7 +68,7 @@ int main() {
         } // End of gui.enableLP
 
         // ALWAYS recalculate routing to match the updated nodes!
-        routedNets = Router::routeAll(nodes, nets, grid.width, grid.height);
+        routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.zeta, gui.eta);
     };
 
     // Main loop
@@ -89,6 +89,8 @@ int main() {
             sa.gamma = gui.gamma;
             sa.delta = gui.delta;
             sa.epsilon = gui.epsilon;
+            sa.zeta = gui.zeta;
+            sa.eta = gui.eta;
             sa.init(nodes, nets, grid);
 
             if (gui.preOptimize) {
@@ -108,6 +110,9 @@ int main() {
             sa.beta = gui.beta;
             sa.gamma = gui.gamma;
             sa.delta = gui.delta;
+            sa.epsilon = gui.epsilon;
+            sa.zeta = gui.zeta;
+            sa.eta = gui.eta;
             sa.start();
             gui.requestStart = false;
         }
@@ -147,7 +152,7 @@ int main() {
             wasRunning = true;
             sa.runBatch(gui.stepsPerFrame);
             gui.isStale = true;
-            routedNets = Router::routeAll(nodes, nets, grid.width, grid.height);
+            routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.zeta, gui.eta);
 
             // Auto-Shrink logic: If perfectly valid, shrink the box
             if (gui.autoShrink && (sa.iterationCount % 100 == 0)) {
@@ -200,7 +205,7 @@ int main() {
         if (appWindow.draggedNodeId != -1) {
             if (nodes[appWindow.draggedNodeId].x != oldX || nodes[appWindow.draggedNodeId].y != oldY) {
                 gui.isStale = true;
-                routedNets = Router::routeAll(nodes, nets, grid.width, grid.height);
+                routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.zeta, gui.eta);
             }
         }
 

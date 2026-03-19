@@ -8,6 +8,8 @@ struct RoutedNet {
     int netIdx;
     std::vector<Port> path;
     bool success;
+    int bends = 0;
+    int intersections = 0;
 };
 
 /** @brief Global A* pathfinder for orthogonal conveyor belt routing. */
@@ -16,5 +18,7 @@ public:
     /** @brief Routes all connections in the layout, avoiding buildings. */
     static std::vector<RoutedNet> routeAll(const std::vector<FacilityNode>& nodes, 
                                            const std::vector<LogicNet>& nets, 
-                                           int gridW, int gridH);
+                                           int gridW, int gridH,
+                                           float bendWeight = 10.0f,
+                                           float intersectWeight = 20.0f);
 };

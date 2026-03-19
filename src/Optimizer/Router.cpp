@@ -17,13 +17,14 @@ struct CellState {
 struct AState {
     int x, y;
     int dir; // 0=None, 1=Horz, 2=Vert
-    int g, f;
+    float g, f;
     bool operator>(const AState& o) const { return f > o.f; }
 };
 
 std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes, 
                                         const std::vector<LogicNet>& nets, 
-                                        int gridW, int gridH) {
+                                        int gridW, int gridH,
+                                        float bendWeight, float intersectWeight) {
     std::vector<RoutedNet> results;
     
     int maxW = gridW, maxH = gridH;
@@ -102,13 +103,13 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         if (gridMap[startY][startX].hasBuilding || gridMap[endY][endX].hasBuilding) continue;
 
         std::priority_queue<AState, std::vector<AState>, std::greater<AState>> open;
-        std::vector<std::vector<std::vector<int>>> costSoFar(maxH, std::vector<std::vector<int>>(maxW, std::vector<int>(3, 1e9)));
+        std::vector<std::vector<std::vector<float>>> costSoFar(maxH, std::vector<std::vector<float>>(maxW, std::vector<float>(3, 1e9f)));
         std::map<std::tuple<int,int,int>, std::tuple<int,int,int>> cameFrom;
 
         int startDir = (bestSrc.dx != 0) ? 1 : 2;
-        int minD = std::abs(startX - endX) + std::abs(startY - endY);
-        open.push({startX, startY, startDir, 0, minD});
-        costSoFar[startY][startX][startDir] = 0;
+        float minD = (float)(std::abs(startX - endX) + std::abs(startY - endY));
+        open.push({startX, startY, startDir, 0.0f, minD});
+        costSoFar[startY][startX][startDir] = 0.0f;
 
         int dx[4] = {1, -1, 0, 0};
         int dy[4] = {0, 0, 1, -1};
@@ -144,13 +145,16 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                 if (nextDir == 1 && gridMap[ny][nx].hasHorzBelt) continue; 
                 if (nextDir == 2 && gridMap[ny][nx].hasVertBelt) continue; 
 
-                int bendCost = (current.dir != 0 && current.dir != nextDir) ? 2 : 0; 
-                int crossCost = (gridMap[ny][nx].hasHorzBelt || gridMap[ny][nx].hasVertBelt) ? 4 : 0;
-                int newCost = current.g + 1 + bendCost + crossCost;
+                float addedCost = 1.0f;
+                if (current.dir != 0 && current.dir != nextDir) addedCost += bendWeight;
+                if (nextDir == 1 && gridMap[ny][nx].hasVertBelt) addedCost += intersectWeight;
+                if (nextDir == 2 && gridMap[ny][nx].hasHorzBelt) addedCost += intersectWeight;
+                
+                float newCost = current.g + addedCost;
 
                 if (newCost < costSoFar[ny][nx][nextDir]) {
                     costSoFar[ny][nx][nextDir] = newCost;
-                    int h = std::abs(nx - bestDst.x) + std::abs(ny - bestDst.y);
+                    float h = (float)(std::abs(nx - bestDst.x) + std::abs(ny - bestDst.y));
                     open.push({nx, ny, nextDir, newCost, newCost + h});
                     cameFrom[std::make_tuple(nx, ny, nextDir)] = std::make_tuple(current.x, current.y, current.dir);
                 }
@@ -175,10 +179,33 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
             std::reverse(path.begin(), path.end());
             rNet.path = path;
 
+            // Calculate metrics for this path
+            int bends = 0;
+            int intersections = 0;
+            if (path.size() >= 3) {
+                for (size_t i = 1; i < path.size() - 1; i++) {
+                    int px = path[i - 1].x, py = path[i - 1].y;
+                    int cx = path[i].x, cy = path[i].y;
+                    int nx = path[i + 1].x, ny = path[i + 1].y;
+                    
+                    // Bend: direction changes between (p->c) and (c->n)
+                    if ((cx - px) * (ny - cy) - (cy - py) * (nx - cx) != 0) {
+                        bends++;
+                    }
+
+                    // Intersection: current cell already has a perpendicular belt
+                    int nextDir = (nx != cx) ? 1 : 2; // 1=Horz, 2=Vert
+                    if (nextDir == 1 && gridMap[cy][cx].hasVertBelt) intersections++;
+                    if (nextDir == 2 && gridMap[cy][cx].hasHorzBelt) intersections++;
+                }
+            }
+            rNet.bends = bends;
+            rNet.intersections = intersections;
+
             for (size_t i = 1; i < path.size() - 1; i++) {
                 int curX = path[i].x;
                 int curY = path[i].y;
-                int pX = path[i-1].x;
+                int pX = path[i - 1].x;
                 
                 int dir = (curX != pX) ? 1 : 2;
                 if (dir == 1) gridMap[curY][curX].hasHorzBelt = true;

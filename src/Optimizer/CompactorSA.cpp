@@ -167,11 +167,19 @@ void CompactorSA::refreshState() {
     curOOB = grid ? grid->calcOutOfBoundsPenalty(*nodes) : 0.0f;
     curConn = calcConnectionPenalty();
     curUnrouted = 0;
+    curBends = 0;
+    curIntersections = 0;
     if (grid && epsilon > 0) {
-        auto routes = Router::routeAll(*nodes, *nets, grid->width, grid->height);
-        for (const auto& r : routes) if (!r.success) curUnrouted++;
+        auto routes = Router::routeAll(*nodes, *nets, grid->width, grid->height, zeta, eta);
+        for (const auto& r : routes) {
+            if (!r.success) curUnrouted++;
+            else {
+                curBends += r.bends;
+                curIntersections += r.intersections;
+            }
+        }
     }
-    currentEnergy = alpha * curWireLen + beta * curOverlap + gamma * curOOB + delta * curConn + epsilon * curUnrouted;
+    currentEnergy = alpha * curWireLen + beta * curOverlap + gamma * curOOB + delta * curConn + epsilon * curUnrouted + zeta * curBends + eta * curIntersections;
 }
 
 void CompactorSA::runBatch(int stepsPerFrame) {
@@ -300,12 +308,20 @@ void CompactorSA::perturbRandom() {
     float newConnInfo = calcConnectionPenalty(); // O(N)
     
     int newUnroutedCount = 0;
+    int newBends = 0;
+    int newIntersections = 0;
     if (grid && epsilon > 0) {
-        auto routes = Router::routeAll(*nodes, *nets, grid->width, grid->height);
-        for (const auto& r : routes) if (!r.success) newUnroutedCount++;
+        auto routes = Router::routeAll(*nodes, *nets, grid->width, grid->height, zeta, eta);
+        for (const auto& r : routes) {
+            if (!r.success) newUnroutedCount++;
+            else {
+                newBends += r.bends;
+                newIntersections += r.intersections;
+            }
+        }
     }
 
-    float newEnergy = alpha * newWireLength + beta * newOverlap + gamma * newOOB + delta * newConnInfo + epsilon * newUnroutedCount;
+    float newEnergy = alpha * newWireLength + beta * newOverlap + gamma * newOOB + delta * newConnInfo + epsilon * newUnroutedCount + zeta * newBends + eta * newIntersections;
     float deltaE = newEnergy - currentEnergy;
 
     std::uniform_real_distribution<float> prob(0.0f, 1.0f);
@@ -318,6 +334,8 @@ void CompactorSA::perturbRandom() {
         curWireLen = newWireLength;
         curConn = newConnInfo;
         curUnrouted = newUnroutedCount;
+        curBends = newBends;
+        curIntersections = newIntersections;
         if (newEnergy < bestEnergy) {
             bestEnergy = newEnergy;
             bestState = *nodes;

@@ -17,6 +17,8 @@ public:
     float gamma = 50.0f;  // out-of-bounds penalty weight
     float delta = 30.0f;  // connection spacing penalty weight
     float epsilon = 500.0f; // unrouted net penalty weight
+    float zeta = 10.0f;     // bend count penalty weight
+    float eta = 20.0f;      // intersection count penalty weight
 
     // State
     std::vector<FacilityNode>* nodes = nullptr;
@@ -33,6 +35,8 @@ public:
     int bestValidGridWidth = -1;
     int bestValidGridHeight = -1;
     std::vector<FacilityNode> snapshotState;
+    float curBends = 0.0f;
+    float curIntersections = 0.0f;
 
     CompactorSA() : rng_(std::random_device{}()) {}
 
