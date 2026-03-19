@@ -50,18 +50,28 @@ public:
     void runHeadless(int totalSteps);
 
     // --- Energy Components ---
-    /** @return Weighted sum of all cost terms ($E = \alpha L + \beta O + \gamma B ...$). */
-    float calcEnergy() const;
+    /** @brief Recomputes all energy components fully and refreshes tracked state ($E = \alpha L + \beta O + \gamma B ...$). */
+    void refreshState();
     /** @return Total estimated wirelength across all nets. */
     float calcWireLength() const;
     /** @return Total area of all building overlaps. */
     float calcOverlapArea() const;
+    /** @return Area of overlap for a single building against all others. */
+    float calcOverlapAreaForNode(const FacilityNode& node, int skipIdx) const;
     /** @return Penalty for ports being inside buildings or disconnected. */
     float calcConnectionPenalty() const;
 
 private:
     std::mt19937 rng_;
+
     std::vector<FacilityNode> initialState_;
+
+    // Component tracking for O(N) delta updates
+    float curWireLen = 0.0f;
+    float curOverlap = 0.0f;
+    float curOOB = 0.0f;
+    float curConn = 0.0f;
+    int curUnrouted = 0;
 
     void stopAndRestoreBest();
     void perturbRandom();

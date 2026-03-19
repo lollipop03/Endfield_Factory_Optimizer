@@ -12,7 +12,7 @@ void CompactorSA::init(std::vector<FacilityNode>& n, const std::vector<LogicNet>
     nets = &ne;
     grid = &g;
     initialState_ = n;
-    currentEnergy = calcEnergy();
+    refreshState();
     bestEnergy = currentEnergy;
     bestState = n;
     bestValidEnergy = 1e18f;
@@ -31,11 +31,9 @@ void CompactorSA::start() {
     bestValidGridHeight = grid ? grid->height : -1;
 
     // If initial is already valid, save it
-    float overlap = calcOverlapArea();
-    float oob = grid ? grid->calcOutOfBoundsPenalty(*nodes) : 0.0f;
-    float conn = calcConnectionPenalty();
-    if (overlap == 0 && oob == 0 && conn == 0) {
-        bestValidEnergy = calcEnergy();
+    refreshState();
+    if (curOverlap == 0 && curOOB == 0 && curConn == 0 && curUnrouted == 0) {
+        bestValidEnergy = currentEnergy;
         bestValidState = *nodes;
         bestValidGridWidth = grid ? grid->width : -1;
         bestValidGridHeight = grid ? grid->height : -1;
@@ -53,7 +51,8 @@ void CompactorSA::reset() {
     if (nodes) *nodes = initialState_;
     temperature = 1000.0f;
     iterationCount = 0;
-    currentEnergy = calcEnergy();
+    
+    refreshState();
     bestEnergy = currentEnergy;
     bestState = initialState_;
     bestValidEnergy = 1e18f;
@@ -67,7 +66,8 @@ void CompactorSA::restoreSnapshot() {
     isRunning = false;
     if (nodes && !snapshotState.empty()) {
         *nodes = snapshotState;
-        currentEnergy = calcEnergy();
+        
+        refreshState();
         bestEnergy = currentEnergy;
         bestState = snapshotState;
         iterationCount = 0;
@@ -125,6 +125,15 @@ float CompactorSA::calcOverlapArea() const {
     return total;
 }
 
+float CompactorSA::calcOverlapAreaForNode(const FacilityNode& node, int skipIdx) const {
+    float total = 0.0f;
+    for (int i = 0; i < (int)nodes->size(); i++) {
+        if (i == skipIdx) continue;
+        total += (float)node.overlapArea((*nodes)[i]);
+    }
+    return total;
+}
+
 float CompactorSA::calcConnectionPenalty() const {
     float violations = 0.0f;
     for (const auto& net : *nets) {
@@ -152,19 +161,17 @@ float CompactorSA::calcConnectionPenalty() const {
     return violations;
 }
 
-float CompactorSA::calcEnergy() const {
-    float wireLen = calcWireLength();
-    float overlap = calcOverlapArea();
-    float oob = grid ? grid->calcOutOfBoundsPenalty(*nodes) : 0.0f;
-    float conn = calcConnectionPenalty();
-    
-    int unroutedCount = 0;
+void CompactorSA::refreshState() {
+    curWireLen = calcWireLength();
+    curOverlap = calcOverlapArea();
+    curOOB = grid ? grid->calcOutOfBoundsPenalty(*nodes) : 0.0f;
+    curConn = calcConnectionPenalty();
+    curUnrouted = 0;
     if (grid && epsilon > 0) {
         auto routes = Router::routeAll(*nodes, *nets, grid->width, grid->height);
-        for (const auto& r : routes) if (!r.success) unroutedCount++;
+        for (const auto& r : routes) if (!r.success) curUnrouted++;
     }
-
-    return alpha * wireLen + beta * overlap + gamma * oob + delta * conn + epsilon * unroutedCount;
+    currentEnergy = alpha * curWireLen + beta * curOverlap + gamma * curOOB + delta * curConn + epsilon * curUnrouted;
 }
 
 void CompactorSA::runBatch(int stepsPerFrame) {
@@ -227,64 +234,97 @@ void CompactorSA::perturbRandom() {
     std::uniform_int_distribution<int> actionDist(0, 2);
     int action = actionDist(rng_);
 
-    // Save state for undo
-    auto backup = *nodes;
-    float oldEnergy = currentEnergy;
+    int idxA = nodeDist(rng_);
+    int idxB = nodeDist(rng_);
+
+    // Save states for undo
+    FacilityNode oldNodeA = (*nodes)[idxA];
+    FacilityNode oldNodeB = (*nodes)[idxB]; // Only used for swap
+
+    float oldOverlapA = calcOverlapAreaForNode(oldNodeA, idxA);
+    float oldOOBA = grid ? grid->calcOutOfBoundsPenalty(oldNodeA) : 0.0f;
+    
+    float oldOverlapB = 0, oldOOBB = 0;
+    if (action == 0 && idxA != idxB) {
+        oldOverlapB = calcOverlapAreaForNode(oldNodeB, idxB);
+        oldOOBB = grid ? grid->calcOutOfBoundsPenalty(oldNodeB) : 0.0f;
+    }
 
     switch (action) {
         case 0: {
             // Swap positions of two random nodes
-            int a = nodeDist(rng_);
-            int b = nodeDist(rng_);
-            if (a != b) {
-                std::swap((*nodes)[a].x, (*nodes)[b].x);
-                std::swap((*nodes)[a].y, (*nodes)[b].y);
+            if (idxA != idxB) {
+                std::swap((*nodes)[idxA].x, (*nodes)[idxB].x);
+                std::swap((*nodes)[idxA].y, (*nodes)[idxB].y);
+            } else {
+                return; // Nothing to do
             }
             break;
         }
         case 1: {
             // Rotate a random node by 90 degrees
-            int idx = nodeDist(rng_);
-            (*nodes)[idx].rotation = ((*nodes)[idx].rotation + 90) % 360;
+            (*nodes)[idxA].rotation = ((*nodes)[idxA].rotation + 90) % 360;
             break;
         }
         case 2: {
             // Move a random node to a new random position within/near grid
-            int idx = nodeDist(rng_);
             int maxX = grid->width + 4;
             int maxY = grid->height + 4;
             std::uniform_int_distribution<int> xDist(-2, maxX);
             std::uniform_int_distribution<int> yDist(-2, maxY);
-            (*nodes)[idx].x = xDist(rng_);
-            (*nodes)[idx].y = yDist(rng_);
+            (*nodes)[idxA].x = xDist(rng_);
+            (*nodes)[idxA].y = yDist(rng_);
             break;
         }
     }
 
-    float newEnergy = calcEnergy();
-    float deltaE = newEnergy - oldEnergy;
+    float newOverlapA = calcOverlapAreaForNode((*nodes)[idxA], idxA);
+    float newOOBA = grid ? grid->calcOutOfBoundsPenalty((*nodes)[idxA]) : 0.0f;
+    
+    float newOverlapB = 0, newOOBB = 0;
+    if (action == 0 && idxA != idxB) {
+        newOverlapB = calcOverlapAreaForNode((*nodes)[idxB], idxB);
+        newOOBB = grid ? grid->calcOutOfBoundsPenalty((*nodes)[idxB]) : 0.0f;
+        // Adjust for overlap between A and B themselves which gets double counted
+        float oldABOverlap = oldNodeA.overlapArea(oldNodeB);
+        float newABOverlap = (*nodes)[idxA].overlapArea((*nodes)[idxB]);
+        
+        oldOverlapA -= oldABOverlap;
+        newOverlapA -= newABOverlap;
+    }
+
+    float newOverlap = curOverlap - oldOverlapA + newOverlapA - oldOverlapB + newOverlapB;
+    float newOOB = curOOB - oldOOBA + newOOBA - oldOOBB + newOOBB;
+    
+    float newWireLength = calcWireLength(); // O(N)
+    float newConnInfo = calcConnectionPenalty(); // O(N)
+    
+    int newUnroutedCount = 0;
+    if (grid && epsilon > 0) {
+        auto routes = Router::routeAll(*nodes, *nets, grid->width, grid->height);
+        for (const auto& r : routes) if (!r.success) newUnroutedCount++;
+    }
+
+    float newEnergy = alpha * newWireLength + beta * newOverlap + gamma * newOOB + delta * newConnInfo + epsilon * newUnroutedCount;
+    float deltaE = newEnergy - currentEnergy;
 
     std::uniform_real_distribution<float> prob(0.0f, 1.0f);
-    if (deltaE < 0 || prob(rng_) < std::exp(-deltaE / temperature)) {
+    if (deltaE <= 0 || prob(rng_) < std::exp(-deltaE / temperature)) {
         // Accept
         currentEnergy = newEnergy;
+        
+        curOverlap = newOverlap;
+        curOOB = newOOB;
+        curWireLen = newWireLength;
+        curConn = newConnInfo;
+        curUnrouted = newUnroutedCount;
         if (newEnergy < bestEnergy) {
             bestEnergy = newEnergy;
             bestState = *nodes;
         }
 
         // Check for validity and update bestValidState
-        float overlap = calcOverlapArea();
-        float oob = grid ? grid->calcOutOfBoundsPenalty(*nodes) : 0.0f;
-        float conn = calcConnectionPenalty();
-        
-        int unroutedCount = 0;
-        if (grid) {
-            auto routes = Router::routeAll(*nodes, *nets, grid->width, grid->height);
-            for (const auto& r : routes) if (!r.success) unroutedCount++;
-        }
-
-        if (overlap == 0 && oob == 0 && conn == 0 && unroutedCount == 0) {
+        if (newOverlap == 0 && newOOB == 0 && newConnInfo == 0 && newUnroutedCount == 0) {
             int currentArea = grid ? (grid->width * grid->height) : 0;
             int bestArea = (bestValidGridWidth > 0 && bestValidGridHeight > 0) ? (bestValidGridWidth * bestValidGridHeight) : 1000000;
 
@@ -296,8 +336,9 @@ void CompactorSA::perturbRandom() {
             }
         }
     } else {
-        // Reject — restore backup
-        *nodes = backup;
+        // Reject — restore nodes
+        (*nodes)[idxA] = oldNodeA;
+        if (action == 0 && idxA != idxB) (*nodes)[idxB] = oldNodeB;
     }
 }
 

@@ -15,12 +15,18 @@ public:
     float calcOutOfBoundsPenalty(const std::vector<FacilityNode>& nodes) const {
         float penalty = 0.0f;
         for (const auto& n : nodes) {
-            int overX = std::max(0, (n.x + n.getW()) - width);
-            int overY = std::max(0, (n.y + n.getH()) - height);
-            int underX = std::max(0, -n.x);
-            int underY = std::max(0, -n.y);
-            penalty += (float)(overX * n.getH() + overY * n.getW() + underX * n.getH() + underY * n.getW());
+            penalty += calcOutOfBoundsPenalty(n);
         }
+        return penalty;
+    }
+
+    /** @return Distance of a single node intruding beyond box bounds. */
+    float calcOutOfBoundsPenalty(const FacilityNode& n) const {
+        float penalty = 0.0f;
+        if (n.x < 0) penalty += (float)(-n.x);
+        if (n.y < 0) penalty += (float)(-n.y);
+        if (n.x + n.getW() > width) penalty += (float)(n.x + n.getW() - width);
+        if (n.y + n.getH() > height) penalty += (float)(n.y + n.getH() - height);
         return penalty;
     }
 

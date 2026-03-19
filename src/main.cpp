@@ -61,7 +61,7 @@ int main() {
                 if (maxY > 0) grid.height = maxY;
             }
             
-            sa.currentEnergy = sa.calcEnergy();
+            sa.refreshState();
             sa.bestValidState = nodes;
             sa.bestState = nodes;
             } // End of validity check
@@ -163,7 +163,7 @@ int main() {
                         
                         gui.gridWidth = grid.width;
                         gui.gridHeight = grid.height;
-                        sa.currentEnergy = sa.calcEnergy(); // Recalculate with new grid
+                        sa.refreshState(); // Recalculate with new grid
                     }
                 }
             }
