@@ -10,15 +10,7 @@
 class ImGuiLayer {
 public:
     // SA parameters (exposed for sliders)
-    float initialTemp = 1000.0f;
-    float coolingRate = 0.9995f;
-    float alpha = 2.0f;
-    float beta = 100.0f;
-    float gamma = 50.0f;
-    float delta = 30.0f;
-    float epsilon = 500.0f;
-    float zeta = 10.0f;
-    float eta = 20.0f;
+    CompactorSA::SAConfig saConfig;
     int stepsPerFrame = 50;
 
     // Grid parameters

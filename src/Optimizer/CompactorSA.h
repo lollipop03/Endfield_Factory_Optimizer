@@ -6,19 +6,28 @@
 #include <random>
 #include <cmath>
 
+/** 
+ * @class CompactorSA
+ * @brief Simulated Annealing core optimization engine for factory compaction.
+ */
 class CompactorSA {
 public:
-    // SA parameters
+    /** @brief Configuration weights and temperature parameters. */
+    struct SAConfig {
+        float initialTemp = 1000.0f;
+        float coolingRate = 0.9995f;
+        float minTemperature = 0.01f;
+        float alpha = 1.0f;   // wire length weight
+        float beta = 100.0f;  // overlap penalty weight
+        float gamma = 50.0f;  // out-of-bounds penalty weight
+        float delta = 30.0f;  // connection spacing penalty weight
+        float epsilon = 500.0f; // unrouted net penalty weight
+        float zeta = 10.0f;     // bend count penalty weight
+        float eta = 20.0f;      // intersection count penalty weight
+    };
+
+    SAConfig config;
     float temperature = 1000.0f;
-    float coolingRate = 0.9995f;
-    float minTemperature = 0.01f;
-    float alpha = 1.0f;   // wire length weight
-    float beta = 100.0f;  // overlap penalty weight
-    float gamma = 50.0f;  // out-of-bounds penalty weight
-    float delta = 30.0f;  // connection spacing penalty weight
-    float epsilon = 500.0f; // unrouted net penalty weight
-    float zeta = 10.0f;     // bend count penalty weight
-    float eta = 20.0f;      // intersection count penalty weight
 
     // State
     std::vector<FacilityNode>* nodes = nullptr;
@@ -67,6 +76,9 @@ public:
     float calcConnectionPenalty() const;
 
 private:
+    /** @brief Re-routes all nets and updates cumulative metrics (unrouted, bends, intersections). */
+    void recalculateNetMetrics(int& outUnrouted, float& outBends, float& outIntersections) const;
+
     std::mt19937 rng_;
 
     std::vector<FacilityNode> initialState_;

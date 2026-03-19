@@ -161,30 +161,37 @@ float CompactorSA::calcConnectionPenalty() const {
     return violations;
 }
 
+void CompactorSA::recalculateNetMetrics(int& outUnrouted, float& outBends, float& outIntersections) const {
+    outUnrouted = (int)nets->size();
+    outBends = 0;
+    outIntersections = 0;
+    if (grid && config.epsilon > 0) {
+        auto routes = Router::routeAll(*nodes, *nets, grid->width, grid->height, config.zeta, config.eta);
+        for (const auto& r : routes) {
+            if (r.success) {
+                outUnrouted--;
+                outBends += r.bends;
+                outIntersections += r.intersections;
+            }
+        }
+    }
+}
+
 void CompactorSA::refreshState() {
     curWireLen = calcWireLength();
     curOverlap = calcOverlapArea();
     curOOB = grid ? grid->calcOutOfBoundsPenalty(*nodes) : 0.0f;
     curConn = calcConnectionPenalty();
-    curUnrouted = (int)nets->size();
-    curBends = 0;
-    curIntersections = 0;
-    if (grid && epsilon > 0) {
-        auto routes = Router::routeAll(*nodes, *nets, grid->width, grid->height, zeta, eta);
-        for (const auto& r : routes) {
-            if (r.success) {
-                curUnrouted--; 
-                curBends += r.bends;
-                curIntersections += r.intersections;
-            }
-        }
-    }
-    currentEnergy = alpha * curWireLen + beta * curOverlap + gamma * curOOB + delta * curConn + epsilon * curUnrouted + zeta * curBends + eta * curIntersections;
+    
+    recalculateNetMetrics(curUnrouted, curBends, curIntersections);
+    
+    currentEnergy = config.alpha * curWireLen + config.beta * curOverlap + config.gamma * curOOB + config.delta * curConn + 
+                    config.epsilon * (float)curUnrouted + config.zeta * curBends + config.eta * curIntersections;
 }
 
 void CompactorSA::runBatch(int stepsPerFrame) {
     if (!isRunning || !nodes || !nets || !grid) return;
-    if (temperature < minTemperature) {
+    if (temperature < config.minTemperature) {
         stopAndRestoreBest();
         return;
     }
@@ -194,10 +201,10 @@ void CompactorSA::runBatch(int stepsPerFrame) {
 
     for (int step = 0; step < stepsPerFrame; step++) {
         perturbRandom();
-        temperature *= coolingRate;
+        temperature *= config.coolingRate;
         iterationCount++;
 
-        if (temperature < minTemperature) {
+        if (temperature < config.minTemperature) {
             stopAndRestoreBest();
             break;
         }
@@ -208,9 +215,9 @@ void CompactorSA::runHeadless(int totalSteps) {
     if (!nodes || !nets || !grid) return;
     for (int i = 0; i < totalSteps; i++) {
         perturbRandom();
-        temperature *= coolingRate;
+        temperature *= config.coolingRate;
         iterationCount++;
-        if (temperature < minTemperature) {
+        if (temperature < config.minTemperature) {
             stopAndRestoreBest();
             return;
         }
@@ -307,21 +314,12 @@ void CompactorSA::perturbRandom() {
     float newWireLength = calcWireLength(); // O(N)
     float newConnInfo = calcConnectionPenalty(); // O(N)
     
-    int newUnroutedCount = (int)nets->size();
-    float newBends = 0;
-    float newIntersections = 0;
-    if (grid && epsilon > 0) {
-        auto routes = Router::routeAll(*nodes, *nets, grid->width, grid->height, zeta, eta);
-        for (const auto& r : routes) {
-            if (r.success) {
-                newUnroutedCount--;
-                newBends += r.bends;
-                newIntersections += r.intersections;
-            }
-        }
-    }
+    int newUnroutedCount = 0;
+    float newBends = 0, newIntersections = 0;
+    recalculateNetMetrics(newUnroutedCount, newBends, newIntersections);
 
-    float newEnergy = alpha * newWireLength + beta * newOverlap + gamma * newOOB + delta * newConnInfo + epsilon * newUnroutedCount + zeta * newBends + eta * newIntersections;
+    float newEnergy = config.alpha * newWireLength + config.beta * newOverlap + config.gamma * newOOB + config.delta * newConnInfo + 
+                    config.epsilon * (float)newUnroutedCount + config.zeta * newBends + config.eta * newIntersections;
     float deltaE = newEnergy - currentEnergy;
 
     std::uniform_real_distribution<float> prob(0.0f, 1.0f);

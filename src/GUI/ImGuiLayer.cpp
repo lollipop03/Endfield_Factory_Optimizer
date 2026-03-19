@@ -43,18 +43,9 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
 
     // --- SA Parameters ---
     ImGui::SeparatorText("SA Parameters");
-    if (ImGui::SliderFloat("Init Temp", &initialTemp, 100.0f, 5000.0f, "%.0f")) isStale = true;
-    if (ImGui::SliderFloat("Cooling Rate", &coolingRate, 0.9980f, 0.9999f, "%.4f")) isStale = true;
+    if (ImGui::SliderFloat("Init Temp", &saConfig.initialTemp, 100.0f, 5000.0f, "%.0f")) isStale = true;
+    if (ImGui::SliderFloat("Cooling Rate", &saConfig.coolingRate, 0.9980f, 0.9999f, "%.4f")) isStale = true;
     ImGui::SliderInt("Steps/Frame", &stepsPerFrame, 1, 500);
-
-    ImGui::SeparatorText("Energy Weights");
-    if (ImGui::SliderFloat("Wire (Alpha)", &alpha, 0.0f, 10.0f, "%.1f")) isStale = true;
-    if (ImGui::SliderFloat("Overlap (Beta)", &beta, 0.0f, 500.0f, "%.0f")) isStale = true;
-    if (ImGui::SliderFloat("OOB (Gamma)", &gamma, 0.0f, 500.0f, "%.0f")) isStale = true;
-    if (ImGui::SliderFloat("Spacing (Delta)", &delta, 0.0f, 200.0f, "%.0f")) isStale = true;
-    if (ImGui::SliderFloat("Routing (Epsilon)", &epsilon, 0.0f, 2000.0f, "%.0f")) isStale = true;
-    if (ImGui::SliderFloat("Bends (Zeta)", &zeta, 0.0f, 100.0f, "%.1f")) isStale = true;
-    if (ImGui::SliderFloat("Intersects (Eta)", &eta, 0.0f, 200.0f, "%.1f")) isStale = true;
 
     // --- Controls ---
     ImGui::SeparatorText("Controls");
@@ -120,44 +111,6 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
         ImGui::Text("  Routing Failures: %d", sa.curUnrouted);
         ImGui::Text("  Bends Count: %.0f", sa.curBends);
         ImGui::Text("  Intersects Count: %.0f", sa.curIntersections);
-    }
-
-    // --- Routing Debug ---
-    if (!nets.empty()) {
-        ImGui::SeparatorText("Routing Debug");
-        if (ImGui::BeginTable("NetsTable", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
-            ImGui::TableSetupColumn("Net");
-            ImGui::TableSetupColumn("Theory");
-            ImGui::TableSetupColumn("Actual");
-            ImGui::TableHeadersRow();
-
-            for (size_t i = 0; i < nets.size(); i++) {
-                ImGui::TableNextRow();
-                ImGui::TableSetColumnIndex(0);
-                ImGui::Text("#%d", (int)i);
-
-                const auto& net = nets[i];
-                float theory = 0;
-                if (net.srcId >= 0 && net.dstId >= 0 && net.srcId < (int)nodes.size() && net.dstId < (int)nodes.size()) {
-                    theory = (float)(std::abs(nodes[net.srcId].centerX() - nodes[net.dstId].centerX()) + std::abs(nodes[net.srcId].centerY() - nodes[net.dstId].centerY()));
-                }
-                ImGui::TableSetColumnIndex(1);
-                ImGui::Text("%.1f", theory);
-
-                ImGui::TableSetColumnIndex(2);
-                bool found = false;
-                for (const auto& rn : routedNets) {
-                    if (rn.netIdx == (int)i) {
-                        if (rn.success) ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.3f, 1.0f), "%d", rn.length);
-                        else ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "FAIL");
-                        found = true;
-                        break;
-                    }
-                }
-                if (!found) ImGui::Text("-");
-            }
-            ImGui::EndTable();
-        }
     }
 
     ImGui::Separator();

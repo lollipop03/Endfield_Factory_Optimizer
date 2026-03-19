@@ -68,7 +68,7 @@ int main() {
         } // End of gui.enableLP
 
         // ALWAYS recalculate routing to match the updated nodes!
-        routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.zeta, gui.eta);
+        routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
     };
 
     // Main loop
@@ -82,15 +82,8 @@ int main() {
             nodes = std::move(layout.nodes);
             nets = std::move(layout.nets);
             routedNets.clear(); // Clear any old pipes from visualization
-            sa.temperature = gui.initialTemp;
-            sa.coolingRate = gui.coolingRate;
-            sa.alpha = gui.alpha;
-            sa.beta = gui.beta;
-            sa.gamma = gui.gamma;
-            sa.delta = gui.delta;
-            sa.epsilon = gui.epsilon;
-            sa.zeta = gui.zeta;
-            sa.eta = gui.eta;
+            sa.temperature = gui.saConfig.initialTemp;
+            sa.config = gui.saConfig;
             sa.init(nodes, nets, grid);
 
             if (gui.preOptimize) {
@@ -104,15 +97,8 @@ int main() {
         if (gui.requestStart) {
             grid.width = gui.gridWidth;
             grid.height = gui.gridHeight;
-            sa.temperature = gui.initialTemp;
-            sa.coolingRate = gui.coolingRate;
-            sa.alpha = gui.alpha;
-            sa.beta = gui.beta;
-            sa.gamma = gui.gamma;
-            sa.delta = gui.delta;
-            sa.epsilon = gui.epsilon;
-            sa.zeta = gui.zeta;
-            sa.eta = gui.eta;
+            sa.temperature = gui.saConfig.initialTemp;
+            sa.config = gui.saConfig;
             sa.start();
             gui.requestStart = false;
         }
@@ -152,7 +138,7 @@ int main() {
             wasRunning = true;
             sa.runBatch(gui.stepsPerFrame);
             gui.isStale = true;
-            routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.zeta, gui.eta);
+            routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
 
             // Auto-Shrink logic: If perfectly valid, shrink the box
             if (gui.autoShrink && (sa.iterationCount % 100 == 0)) {
@@ -205,7 +191,7 @@ int main() {
         if (appWindow.draggedNodeId != -1) {
             if (nodes[appWindow.draggedNodeId].x != oldX || nodes[appWindow.draggedNodeId].y != oldY) {
                 gui.isStale = true;
-                routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.zeta, gui.eta);
+                routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
             }
         }
 
