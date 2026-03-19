@@ -3,6 +3,7 @@
 #include "../Core/LogicNet.h"
 #include "../Optimizer/FixedOutlineGrid.h"
 #include "../Optimizer/CompactorSA.h"
+#include "../Optimizer/Router.h"
 #include <vector>
 
 /** @brief ImGui control panel for adjusting optimizer parameters and triggering actions. */
@@ -48,5 +49,6 @@ public:
 
     /** @brief Renders the floating ImGui interface with control widgets. */
     void render(const CompactorSA& sa, const FixedOutlineGrid& grid,
-                const std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets);
+                const std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets,
+                const std::vector<RoutedNet>& routedNets);
 };

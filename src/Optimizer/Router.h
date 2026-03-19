@@ -8,6 +8,7 @@ struct RoutedNet {
     int netIdx;
     std::vector<Port> path;
     bool success;
+    int length = 0;
     int bends = 0;
     int intersections = 0;
 };

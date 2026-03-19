@@ -37,6 +37,7 @@ public:
     std::vector<FacilityNode> snapshotState;
     float curBends = 0.0f;
     float curIntersections = 0.0f;
+    int curUnrouted = 0;
 
     CompactorSA() : rng_(std::random_device{}()) {}
 
@@ -75,7 +76,6 @@ private:
     float curOverlap = 0.0f;
     float curOOB = 0.0f;
     float curConn = 0.0f;
-    int curUnrouted = 0;
 
     void stopAndRestoreBest();
     void perturbRandom();

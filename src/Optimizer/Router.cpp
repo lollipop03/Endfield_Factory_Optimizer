@@ -76,13 +76,20 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                 if (d < minDist) { minDist = d; bestSrc = po; bestDst = pi; }
             }
         }
-        if (minDist == 1e9) continue; 
-        
+        if (minDist == 1e9) {
+            RoutedNet rNet; rNet.netIdx = netIdx; rNet.success = false;
+            results.push_back(rNet);
+            continue;
+        }        
         usedPorts.insert({bestSrc.x, bestSrc.y});
         usedPorts.insert({bestDst.x, bestDst.y});
 
-        if (bestSrc.x < 0 || bestSrc.y < 0 || bestDst.x < 0 || bestDst.y < 0) continue;
-        if (bestSrc.x >= maxW || bestSrc.y >= maxH || bestDst.x >= maxW || bestDst.y >= maxH) continue;
+        if (bestSrc.x < 0 || bestSrc.y < 0 || bestDst.x < 0 || bestDst.y < 0 ||
+            bestSrc.x >= maxW || bestSrc.y >= maxH || bestDst.x >= maxW || bestDst.y >= maxH) {
+            RoutedNet rNet; rNet.netIdx = netIdx; rNet.success = false;
+            results.push_back(rNet);
+            continue;
+        }
 
         if (bestSrc.x + bestSrc.dx == bestDst.x && bestSrc.y + bestSrc.dy == bestDst.y) {
             RoutedNet rNet;
@@ -98,9 +105,16 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         int endX = bestDst.x + bestDst.dx;
         int endY = bestDst.y + bestDst.dy;
 
-        if (startX < 0 || startY < 0 || startX >= maxW || startY >= maxH) continue;
-        if (endX < 0 || endY < 0 || endX >= maxW || endY >= maxH) continue;
-        if (gridMap[startY][startX].hasBuilding || gridMap[endY][endX].hasBuilding) continue;
+        bool skip = false;
+        if (startX < 0 || startY < 0 || startX >= maxW || startY >= maxH) skip = true;
+        if (endX < 0 || endY < 0 || endX >= maxW || endY >= maxH) skip = true;
+        if (!skip && (gridMap[startY][startX].hasBuilding || gridMap[endY][endX].hasBuilding)) skip = true;
+
+        if (skip) {
+            RoutedNet rNet; rNet.netIdx = netIdx; rNet.success = false;
+            results.push_back(rNet);
+            continue;
+        }
 
         std::priority_queue<AState, std::vector<AState>, std::greater<AState>> open;
         std::vector<std::vector<std::vector<float>>> costSoFar(maxH, std::vector<std::vector<float>>(maxW, std::vector<float>(3, 1e9f)));
@@ -178,6 +192,7 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
             path.push_back(bestSrc);
             std::reverse(path.begin(), path.end());
             rNet.path = path;
+            rNet.length = (int)path.size();
 
             // Calculate metrics for this path
             int bends = 0;

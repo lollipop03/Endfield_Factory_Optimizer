@@ -223,7 +223,7 @@ int main() {
 
         // ImGui overlay
         rlImGuiBegin();
-        gui.render(sa, grid, nodes, nets);
+        gui.render(sa, grid, nodes, nets, routedNets);
         rlImGuiEnd();
 
         appWindow.endFrame();

@@ -166,14 +166,14 @@ void CompactorSA::refreshState() {
     curOverlap = calcOverlapArea();
     curOOB = grid ? grid->calcOutOfBoundsPenalty(*nodes) : 0.0f;
     curConn = calcConnectionPenalty();
-    curUnrouted = 0;
+    curUnrouted = (int)nets->size();
     curBends = 0;
     curIntersections = 0;
     if (grid && epsilon > 0) {
         auto routes = Router::routeAll(*nodes, *nets, grid->width, grid->height, zeta, eta);
         for (const auto& r : routes) {
-            if (!r.success) curUnrouted++;
-            else {
+            if (r.success) {
+                curUnrouted--; 
                 curBends += r.bends;
                 curIntersections += r.intersections;
             }
@@ -307,14 +307,14 @@ void CompactorSA::perturbRandom() {
     float newWireLength = calcWireLength(); // O(N)
     float newConnInfo = calcConnectionPenalty(); // O(N)
     
-    int newUnroutedCount = 0;
-    int newBends = 0;
-    int newIntersections = 0;
+    int newUnroutedCount = (int)nets->size();
+    float newBends = 0;
+    float newIntersections = 0;
     if (grid && epsilon > 0) {
         auto routes = Router::routeAll(*nodes, *nets, grid->width, grid->height, zeta, eta);
         for (const auto& r : routes) {
-            if (!r.success) newUnroutedCount++;
-            else {
+            if (r.success) {
+                newUnroutedCount--;
                 newBends += r.bends;
                 newIntersections += r.intersections;
             }

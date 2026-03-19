@@ -3,7 +3,8 @@
 #include "imgui.h"
 
 void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
-                        const std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets) {
+                        const std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets,
+                        const std::vector<RoutedNet>& routedNets) {
     // Reset action flags
     requestGenerate = false;
     requestStart = false;
@@ -101,7 +102,7 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
         float oob = sa.grid ? sa.grid->calcOutOfBoundsPenalty(*sa.nodes) : 0.0f;
         float conn = sa.calcConnectionPenalty();
 
-        if (overlap > 0 || oob > 0 || conn > 0) {
+        if (overlap > 0 || oob > 0 || conn > 0 || sa.curUnrouted > 0) {
             ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "FAIL"); // red
         } else {
             ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.3f, 1.0f), "SUCCESS"); // green
@@ -114,9 +115,49 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
         ImGui::Text("  Wire Length: %.1f", sa.calcWireLength());
         ImGui::Text("  Overlap Area: %.0f", sa.calcOverlapArea());
         ImGui::Text("  OOB Penalty: %.0f", grid.calcOutOfBoundsPenalty(nodes));
-        ImGui::Text("  Conn. Violations: %.0f", sa.calcConnectionPenalty());
+        float conn = sa.calcConnectionPenalty();
+        ImGui::Text("  Conn. Violations: %.0f", conn);
+        ImGui::Text("  Routing Failures: %d", sa.curUnrouted);
         ImGui::Text("  Bends Count: %.0f", sa.curBends);
         ImGui::Text("  Intersects Count: %.0f", sa.curIntersections);
+    }
+
+    // --- Routing Debug ---
+    if (!nets.empty()) {
+        ImGui::SeparatorText("Routing Debug");
+        if (ImGui::BeginTable("NetsTable", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
+            ImGui::TableSetupColumn("Net");
+            ImGui::TableSetupColumn("Theory");
+            ImGui::TableSetupColumn("Actual");
+            ImGui::TableHeadersRow();
+
+            for (size_t i = 0; i < nets.size(); i++) {
+                ImGui::TableNextRow();
+                ImGui::TableSetColumnIndex(0);
+                ImGui::Text("#%d", (int)i);
+
+                const auto& net = nets[i];
+                float theory = 0;
+                if (net.srcId >= 0 && net.dstId >= 0 && net.srcId < (int)nodes.size() && net.dstId < (int)nodes.size()) {
+                    theory = (float)(std::abs(nodes[net.srcId].centerX() - nodes[net.dstId].centerX()) + std::abs(nodes[net.srcId].centerY() - nodes[net.dstId].centerY()));
+                }
+                ImGui::TableSetColumnIndex(1);
+                ImGui::Text("%.1f", theory);
+
+                ImGui::TableSetColumnIndex(2);
+                bool found = false;
+                for (const auto& rn : routedNets) {
+                    if (rn.netIdx == (int)i) {
+                        if (rn.success) ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.3f, 1.0f), "%d", rn.length);
+                        else ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "FAIL");
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) ImGui::Text("-");
+            }
+            ImGui::EndTable();
+        }
     }
 
     ImGui::Separator();
