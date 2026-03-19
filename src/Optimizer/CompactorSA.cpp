@@ -1,5 +1,10 @@
 #include "CompactorSA.h"
+#include "Router.h"
 #include <algorithm>
+#include <cmath>
+#include <random>
+#include <set>
+#include <utility>
 
 void CompactorSA::init(std::vector<FacilityNode>& n, const std::vector<LogicNet>& ne, FixedOutlineGrid& g) {
     nodes = &n;
@@ -70,12 +75,41 @@ void CompactorSA::restoreSnapshot() {
 
 float CompactorSA::calcWireLength() const {
     float total = 0.0f;
+    std::set<std::pair<int, int>> usedPorts;
+
     for (const auto& net : *nets) {
         if (net.srcId < 0 || net.srcId >= (int)nodes->size()) continue;
         if (net.dstId < 0 || net.dstId >= (int)nodes->size()) continue;
         const auto& a = (*nodes)[net.srcId];
         const auto& b = (*nodes)[net.dstId];
-        total += std::abs(a.centerX() - b.centerX()) + std::abs(a.centerY() - b.centerY());
+
+        auto aOuts = a.getWorldOutputs();
+        auto bIns = b.getWorldInputs();
+        
+        float minDist = 1e9f;
+        std::pair<int, int> bestPo, bestPi;
+
+        for (const auto& po : aOuts) {
+            if (usedPorts.count({po.x, po.y})) continue;
+            for (const auto& pi : bIns) {
+                if (usedPorts.count({pi.x, pi.y})) continue;
+                float dist = std::abs(po.x - pi.x) + std::abs(po.y - pi.y);
+                if (dist < minDist) { 
+                    minDist = dist; 
+                    bestPo = {po.x, po.y};
+                    bestPi = {pi.x, pi.y};
+                }
+            }
+        }
+        
+        // Fallback to center distance if no ports exist or all are used
+        if (minDist == 1e9f) {
+            minDist = std::abs(a.centerX() - b.centerX()) + std::abs(a.centerY() - b.centerY());
+        } else {
+            usedPorts.insert(bestPo);
+            usedPorts.insert(bestPi);
+        }
+        total += minDist;
     }
     return total;
 }
@@ -120,9 +154,16 @@ float CompactorSA::calcConnectionPenalty() const {
 float CompactorSA::calcEnergy() const {
     float wireLen = calcWireLength();
     float overlap = calcOverlapArea();
-    float oob = grid->calcOutOfBoundsPenalty(*nodes);
+    float oob = grid ? grid->calcOutOfBoundsPenalty(*nodes) : 0.0f;
     float conn = calcConnectionPenalty();
-    return alpha * wireLen + beta * overlap + gamma * oob + delta * conn;
+    
+    int unroutedCount = 0;
+    if (grid && epsilon > 0) {
+        auto routes = Router::routeAll(*nodes, *nets, grid->width, grid->height);
+        for (const auto& r : routes) if (!r.success) unroutedCount++;
+    }
+
+    return alpha * wireLen + beta * overlap + gamma * oob + delta * conn + epsilon * unroutedCount;
 }
 
 void CompactorSA::runBatch(int stepsPerFrame) {
@@ -235,7 +276,14 @@ void CompactorSA::perturbRandom() {
         float overlap = calcOverlapArea();
         float oob = grid ? grid->calcOutOfBoundsPenalty(*nodes) : 0.0f;
         float conn = calcConnectionPenalty();
-        if (overlap == 0 && oob == 0 && conn == 0) {
+        
+        int unroutedCount = 0;
+        if (grid) {
+            auto routes = Router::routeAll(*nodes, *nets, grid->width, grid->height);
+            for (const auto& r : routes) if (!r.success) unroutedCount++;
+        }
+
+        if (overlap == 0 && oob == 0 && conn == 0 && unroutedCount == 0) {
             int currentArea = grid ? (grid->width * grid->height) : 0;
             int bestArea = (bestValidGridWidth > 0 && bestValidGridHeight > 0) ? (bestValidGridWidth * bestValidGridHeight) : 1000000;
 

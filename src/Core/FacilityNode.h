@@ -2,6 +2,10 @@
 #include <string>
 #include <vector>
 
+struct Port {
+    int x, y;
+};
+
 struct FacilityNode {
     int id = -1;
     std::string typeId;       // facility type (e.g. "furnace")
@@ -32,4 +36,41 @@ struct FacilityNode {
     // Center coordinates (for wirelength calc)
     float centerX() const { return x + getW() / 2.0f; }
     float centerY() const { return y + getH() / 2.0f; }
+
+    // --- I/O Ports ---
+    std::vector<Port> getLocalInputs() const {
+        std::vector<Port> res;
+        if (baseH > baseW) {
+            for (int y = 0; y < baseH; y++) res.push_back({0, y});
+        } else {
+            for (int x = 0; x < baseW; x++) res.push_back({x, 0});
+        }
+        return res;
+    }
+
+    std::vector<Port> getLocalOutputs() const {
+        std::vector<Port> res;
+        if (baseH > baseW) {
+            for (int y = 0; y < baseH; y++) res.push_back({baseW - 1, y});
+        } else {
+            for (int x = 0; x < baseW; x++) res.push_back({x, baseH - 1});
+        }
+        return res;
+    }
+
+    std::vector<Port> getWorldPorts(const std::vector<Port>& locals) const {
+        std::vector<Port> res;
+        for (auto p : locals) {
+            int lx = p.x, ly = p.y;
+            int rx = lx, ry = ly;
+            if (rotation == 90) { rx = baseH - 1 - ly; ry = lx; }
+            else if (rotation == 180) { rx = baseW - 1 - lx; ry = baseH - 1 - ly; }
+            else if (rotation == 270) { rx = ly; ry = baseW - 1 - lx; }
+            res.push_back({x + rx, y + ry});
+        }
+        return res;
+    }
+
+    std::vector<Port> getWorldInputs() const { return getWorldPorts(getLocalInputs()); }
+    std::vector<Port> getWorldOutputs() const { return getWorldPorts(getLocalOutputs()); }
 };

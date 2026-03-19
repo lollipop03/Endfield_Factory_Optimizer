@@ -3,12 +3,16 @@
 #include "Optimizer/FixedOutlineGrid.h"
 #include "Optimizer/CompactorSA.h"
 #include "Optimizer/CompactorLP.h"
+#include "Optimizer/Router.h"
 #include "GUI/AppWindow.h"
 #include "GUI/ImGuiLayer.h"
 
 #include "raylib.h"
 #include "imgui.h"
 #include "rlImGui.h"
+
+// Constant for headless initialization steps
+const int HEADLESS_STEPS = 50;
 
 int main() {
     // Initialize game data singleton
@@ -28,6 +32,7 @@ int main() {
     FixedOutlineGrid grid(30, 30);
     CompactorSA sa;
     ImGuiLayer gui;
+    std::vector<RoutedNet> routedNets;
 
     // Generate an initial mock layout
     {
@@ -35,15 +40,15 @@ int main() {
         nodes = std::move(layout.nodes);
         nets = std::move(layout.nets);
         sa.init(nodes, nets, grid);
-        sa.runHeadless(5000);
+        sa.runHeadless(HEADLESS_STEPS);
     }
     auto applyLPAndShrink = [&]() {
-        if (!gui.enableLP) return;
-        float overlap = sa.calcOverlapArea();
-        float oob = grid.calcOutOfBoundsPenalty(nodes);
-        float conn = sa.calcConnectionPenalty();
-        
-        if (overlap == 0 && oob == 0 && conn == 0) {
+        if (gui.enableLP) {
+            float overlap = sa.calcOverlapArea();
+            float oob = grid.calcOutOfBoundsPenalty(nodes);
+            float conn = sa.calcConnectionPenalty();
+            
+            if (overlap == 0 && oob == 0 && conn == 0) {
             CompactorLP::compact(nodes, nets);
             
             if (gui.autoShrink) {
@@ -59,7 +64,11 @@ int main() {
             sa.currentEnergy = sa.calcEnergy();
             sa.bestValidState = nodes;
             sa.bestState = nodes;
-        }
+            } // End of validity check
+        } // End of gui.enableLP
+
+        // ALWAYS recalculate routing to match the updated nodes!
+        routedNets = Router::routeAll(nodes, nets, grid.width, grid.height);
     };
 
     // Main loop
@@ -72,16 +81,18 @@ int main() {
             auto layout = BlueprintParser::generateMockLayout(gui.nodeCount, grid.width * 2, grid.height * 2);
             nodes = std::move(layout.nodes);
             nets = std::move(layout.nets);
+            routedNets.clear(); // Clear any old pipes from visualization
             sa.temperature = gui.initialTemp;
             sa.coolingRate = gui.coolingRate;
             sa.alpha = gui.alpha;
             sa.beta = gui.beta;
             sa.gamma = gui.gamma;
             sa.delta = gui.delta;
+            sa.epsilon = gui.epsilon;
             sa.init(nodes, nets, grid);
 
             if (gui.preOptimize) {
-                sa.runHeadless(5000);
+                sa.runHeadless(HEADLESS_STEPS);
             }
             applyLPAndShrink();
             gui.requestGenerate = false;
@@ -135,6 +146,8 @@ int main() {
         if (sa.isRunning) {
             wasRunning = true;
             sa.runBatch(gui.stepsPerFrame);
+            gui.isStale = true;
+            routedNets = Router::routeAll(nodes, nets, grid.width, grid.height);
 
             // Auto-Shrink logic: If perfectly valid, shrink the box
             if (gui.autoShrink && (sa.iterationCount % 100 == 0)) {
@@ -187,6 +200,7 @@ int main() {
         if (appWindow.draggedNodeId != -1) {
             if (nodes[appWindow.draggedNodeId].x != oldX || nodes[appWindow.draggedNodeId].y != oldY) {
                 gui.isStale = true;
+                routedNets = Router::routeAll(nodes, nets, grid.width, grid.height);
             }
         }
 
@@ -197,6 +211,7 @@ int main() {
         {
             appWindow.drawGrid(grid);
             appWindow.drawConnections(nodes, nets);
+            appWindow.drawRoutes(routedNets);
             appWindow.drawFacilities(nodes);
         }
         EndMode2D();

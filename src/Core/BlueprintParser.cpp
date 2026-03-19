@@ -8,6 +8,9 @@
 
 using json = nlohmann::json;
 
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(FacilityNode, id, typeId, baseW, baseH, x, y, rotation, recipeId, connectedNodeIds)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(LogicNet, srcId, dstId, itemId)
+
 BlueprintParser::Layout BlueprintParser::generateMockLayout(int nodeCount, int scatterWidth, int scatterHeight) {
     Layout layout;
     auto& gd = GameData::instance();
@@ -44,8 +47,12 @@ BlueprintParser::Layout BlueprintParser::generateMockLayout(int nodeCount, int s
     std::uniform_int_distribution<int> nodeDist(0, nodeCount - 1);
     int netCount = std::max(nodeCount - 1, nodeCount * 3 / 2);
 
+    std::vector<int> inputCount(nodeCount, 0);
+    std::vector<int> outputCount(nodeCount, 0);
+
     // First, try to create logical connections based on recipe matching
     for (int i = 0; i < nodeCount; i++) {
+        if (outputCount[i] >= 2) continue;
         const auto* recipe = gd.getRecipe(layout.nodes[i].recipeId);
         if (!recipe) continue;
 
@@ -53,6 +60,8 @@ BlueprintParser::Layout BlueprintParser::generateMockLayout(int nodeCount, int s
             // Find a node that consumes this output
             for (int j = 0; j < nodeCount; j++) {
                 if (i == j) continue;
+                if (inputCount[j] >= 2) continue;
+                
                 const auto* otherRecipe = gd.getRecipe(layout.nodes[j].recipeId);
                 if (!otherRecipe) continue;
 
@@ -65,6 +74,9 @@ BlueprintParser::Layout BlueprintParser::generateMockLayout(int nodeCount, int s
                         layout.nets.push_back(net);
                         layout.nodes[i].connectedNodeIds.push_back(j);
                         layout.nodes[j].connectedNodeIds.push_back(i);
+                        
+                        outputCount[i]++;
+                        inputCount[j]++;
                         goto nextOutput;
                     }
                 }
@@ -73,12 +85,13 @@ BlueprintParser::Layout BlueprintParser::generateMockLayout(int nodeCount, int s
         }
     }
 
-    // Add some random connections if we don't have enough
+    // Add some random connections if we don't have enough to form a chain
     int extraNets = std::max(0, netCount - (int)layout.nets.size());
     for (int i = 0; i < extraNets; i++) {
         int a = nodeDist(rng);
         int b = nodeDist(rng);
         if (a == b) continue;
+        if (outputCount[a] >= 2 || inputCount[b] >= 2) continue;
 
         LogicNet net;
         net.srcId = a;
@@ -87,6 +100,9 @@ BlueprintParser::Layout BlueprintParser::generateMockLayout(int nodeCount, int s
         layout.nets.push_back(net);
         layout.nodes[a].connectedNodeIds.push_back(b);
         layout.nodes[b].connectedNodeIds.push_back(a);
+        
+        outputCount[a]++;
+        inputCount[b]++;
     }
 
     return layout;
@@ -95,29 +111,8 @@ BlueprintParser::Layout BlueprintParser::generateMockLayout(int nodeCount, int s
 bool BlueprintParser::saveLayout(const Layout& layout, const std::string& path) {
     try {
         json j;
-        j["nodes"] = json::array();
-        for (const auto& n : layout.nodes) {
-            json nodeJ;
-            nodeJ["id"] = n.id;
-            nodeJ["typeId"] = n.typeId;
-            nodeJ["baseW"] = n.baseW;
-            nodeJ["baseH"] = n.baseH;
-            nodeJ["x"] = n.x;
-            nodeJ["y"] = n.y;
-            nodeJ["rotation"] = n.rotation;
-            nodeJ["recipeId"] = n.recipeId;
-            nodeJ["connectedNodeIds"] = n.connectedNodeIds;
-            j["nodes"].push_back(nodeJ);
-        }
-
-        j["nets"] = json::array();
-        for (const auto& net : layout.nets) {
-            json netJ;
-            netJ["srcId"] = net.srcId;
-            netJ["dstId"] = net.dstId;
-            netJ["itemId"] = net.itemId;
-            j["nets"].push_back(netJ);
-        }
+        j["nodes"] = layout.nodes;
+        j["nets"] = layout.nets;
 
         std::ofstream file(path);
         if (!file.is_open()) return false;
@@ -135,30 +130,8 @@ bool BlueprintParser::loadLayout(Layout& layout, const std::string& path) {
         if (!file.is_open()) return false;
 
         json j = json::parse(file);
-        layout.nodes.clear();
-        layout.nets.clear();
-
-        for (const auto& nj : j["nodes"]) {
-            FacilityNode n;
-            n.id = nj["id"];
-            n.typeId = nj["typeId"];
-            n.baseW = nj["baseW"];
-            n.baseH = nj["baseH"];
-            n.x = nj["x"];
-            n.y = nj["y"];
-            n.rotation = nj["rotation"];
-            n.recipeId = nj["recipeId"];
-            n.connectedNodeIds = nj["connectedNodeIds"].get<std::vector<int>>();
-            layout.nodes.push_back(n);
-        }
-
-        for (const auto& netj : j["nets"]) {
-            LogicNet net;
-            net.srcId = netj["srcId"];
-            net.dstId = netj["dstId"];
-            net.itemId = netj["itemId"];
-            layout.nets.push_back(net);
-        }
+        layout.nodes = j.value("nodes", std::vector<FacilityNode>{});
+        layout.nets = j.value("nets", std::vector<LogicNet>{});
 
         return true;
     } catch (const std::exception& e) {

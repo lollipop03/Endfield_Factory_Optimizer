@@ -136,7 +136,7 @@ void AppWindow::drawFacilities(const std::vector<FacilityNode>& nodes) {
         const char* label = TextFormat("%d", n.id);
         int fontSize = 10;
         int textW = MeasureText(label, fontSize);
-        DrawText(label, (int)(pos.x + w/2 - textW/2), (int)(pos.y + h/2 - fontSize/2), fontSize, WHITE);
+        DrawText(label, (int)(pos.x + w/2.0f - textW/2.0f), (int)(pos.y + h/2.0f - fontSize/2.0f), fontSize, WHITE);
     }
 }
 
@@ -152,6 +152,21 @@ void AppWindow::drawConnections(const std::vector<FacilityNode>& nodes, const st
         Vector2 end = gridToScreen(b.centerX(), b.centerY());
 
         DrawLineEx(start, end, 1.0f, {255, 255, 100, 60});
+    }
+}
+
+void AppWindow::drawRoutes(const std::vector<RoutedNet>& routedNets) {
+    for (const auto& rNet : routedNets) {
+        if (!rNet.success || rNet.path.size() < 2) continue;
+        
+        for (size_t i = 0; i < rNet.path.size() - 1; i++) {
+            Vector2 p1 = gridToScreen(rNet.path[i].x + 0.5f, rNet.path[i].y + 0.5f);
+            Vector2 p2 = gridToScreen(rNet.path[i+1].x + 0.5f, rNet.path[i+1].y + 0.5f);
+            DrawLineEx(p1, p2, 4.0f, {0, 255, 120, 200}); // Belt line
+            DrawCircleV(p1, 2.5f, {0, 200, 100, 255});    // Joint
+        }
+        Vector2 pend = gridToScreen(rNet.path.back().x + 0.5f, rNet.path.back().y + 0.5f);
+        DrawCircleV(pend, 2.5f, {0, 200, 100, 255});
     }
 }
 

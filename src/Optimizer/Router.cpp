@@ -1,0 +1,156 @@
+#include "Router.h"
+#include <queue>
+#include <map>
+#include <set>
+#include <algorithm>
+#include <cmath>
+#include <tuple>
+
+struct CellState {
+    bool hasBuilding = false;
+    bool hasHorzBelt = false;
+    bool hasVertBelt = false;
+};
+
+struct AState {
+    int x, y;
+    int dir; // 0=None, 1=Horz, 2=Vert
+    int g, f;
+    bool operator>(const AState& o) const { return f > o.f; }
+};
+
+std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes, 
+                                        const std::vector<LogicNet>& nets, 
+                                        int gridW, int gridH) {
+    std::vector<RoutedNet> results;
+    
+    int maxW = gridW, maxH = gridH;
+
+    std::vector<std::vector<CellState>> gridMap(maxH, std::vector<CellState>(maxW));
+    std::set<std::pair<int, int>> usedPorts;
+
+    // Mark buildings
+    for (const auto& n : nodes) {
+        for (int y = n.y; y < n.y + n.getH(); y++) {
+            for (int x = n.x; x < n.x + n.getW(); x++) {
+                if (y >= 0 && y < maxH && x >= 0 && x < maxW) {
+                    gridMap[y][x].hasBuilding = true;
+                }
+            }
+        }
+    }
+
+    for (int netIdx = 0; netIdx < (int)nets.size(); netIdx++) {
+        const auto& net = nets[netIdx];
+        const FacilityNode* src = nullptr;
+        const FacilityNode* dst = nullptr;
+        for (const auto& n : nodes) {
+            if (n.id == net.srcId) src = &n;
+            if (n.id == net.dstId) dst = &n;
+        }
+        if (!src || !dst) continue;
+
+        auto srcOuts = src->getWorldOutputs();
+        auto dstIns = dst->getWorldInputs();
+
+        Port bestSrc = {0,0};
+        Port bestDst = {0,0};
+        int minDist = 1e9;
+        for (auto po : srcOuts) {
+            if (usedPorts.count({po.x, po.y})) continue;
+            for (auto pi : dstIns) {
+                if (usedPorts.count({pi.x, pi.y})) continue;
+                int d = std::abs(po.x - pi.x) + std::abs(po.y - pi.y);
+                if (d < minDist) { minDist = d; bestSrc = po; bestDst = pi; }
+            }
+        }
+        if (minDist == 1e9) continue; 
+        
+        usedPorts.insert({bestSrc.x, bestSrc.y});
+        usedPorts.insert({bestDst.x, bestDst.y});
+
+        if (bestSrc.x < 0 || bestSrc.y < 0 || bestDst.x < 0 || bestDst.y < 0) continue;
+        if (bestSrc.x >= maxW || bestSrc.y >= maxH || bestDst.x >= maxW || bestDst.y >= maxH) continue;
+
+        std::priority_queue<AState, std::vector<AState>, std::greater<AState>> open;
+        std::vector<std::vector<std::vector<int>>> costSoFar(maxH, std::vector<std::vector<int>>(maxW, std::vector<int>(3, 1e9)));
+        std::map<std::tuple<int,int,int>, std::tuple<int,int,int>> cameFrom;
+
+        open.push({bestSrc.x, bestSrc.y, 0, 0, minDist});
+        costSoFar[bestSrc.y][bestSrc.x][0] = 0;
+
+        int dx[4] = {1, -1, 0, 0};
+        int dy[4] = {0, 0, 1, -1};
+        
+        bool found = false;
+        std::tuple<int,int,int> bestEndNode;
+
+        while (!open.empty()) {
+            AState current = open.top();
+            open.pop();
+
+            if (current.x == bestDst.x && current.y == bestDst.y) {
+                found = true;
+                bestEndNode = std::make_tuple(current.x, current.y, current.dir);
+                break;
+            }
+
+            if (current.g > costSoFar[current.y][current.x][current.dir]) continue;
+
+            for (int i = 0; i < 4; i++) {
+                int nx = current.x + dx[i];
+                int ny = current.y + dy[i];
+                if (nx < 0 || nx >= maxW || ny < 0 || ny >= maxH) continue;
+
+                int nextDir = (dx[i] != 0) ? 1 : 2; // 1 = Horz, 2 = Vert
+                
+                if (gridMap[ny][nx].hasBuilding) {
+                    if (nx != bestDst.x || ny != bestDst.y) continue;
+                }
+
+                if (nextDir == 1 && gridMap[ny][nx].hasHorzBelt) continue; 
+                if (nextDir == 2 && gridMap[ny][nx].hasVertBelt) continue; 
+
+                int bendCost = (current.dir != 0 && current.dir != nextDir) ? 2 : 0; 
+                int crossCost = (gridMap[ny][nx].hasHorzBelt || gridMap[ny][nx].hasVertBelt) ? 4 : 0;
+                int newCost = current.g + 1 + bendCost + crossCost;
+
+                if (newCost < costSoFar[ny][nx][nextDir]) {
+                    costSoFar[ny][nx][nextDir] = newCost;
+                    int h = std::abs(nx - bestDst.x) + std::abs(ny - bestDst.y);
+                    open.push({nx, ny, nextDir, newCost, newCost + h});
+                    cameFrom[std::make_tuple(nx, ny, nextDir)] = std::make_tuple(current.x, current.y, current.dir);
+                }
+            }
+        }
+
+        RoutedNet rNet;
+        rNet.netIdx = netIdx;
+        rNet.success = found;
+
+        if (found) {
+            std::vector<Port> path;
+            auto curr = bestEndNode;
+            while (std::get<0>(curr) != bestSrc.x || std::get<1>(curr) != bestSrc.y) {
+                path.push_back({std::get<0>(curr), std::get<1>(curr)});
+                curr = cameFrom[curr];
+            }
+            path.push_back({bestSrc.x, bestSrc.y});
+            std::reverse(path.begin(), path.end());
+            rNet.path = path;
+
+            for (size_t i = 1; i < path.size() - 1; i++) {
+                int curX = path[i].x;
+                int curY = path[i].y;
+                int pX = path[i-1].x;
+                
+                int dir = (curX != pX) ? 1 : 2;
+                if (dir == 1) gridMap[curY][curX].hasHorzBelt = true;
+                if (dir == 2) gridMap[curY][curX].hasVertBelt = true;
+            }
+        }
+        results.push_back(rNet);
+    }
+    return results;
+}
+

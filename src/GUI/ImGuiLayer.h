@@ -1,7 +1,6 @@
 #pragma once
 #include "../Core/FacilityNode.h"
 #include "../Core/LogicNet.h"
-#include "../Core/BlueprintParser.h"
 #include "../Optimizer/FixedOutlineGrid.h"
 #include "../Optimizer/CompactorSA.h"
 #include <vector>
@@ -15,6 +14,7 @@ public:
     float beta = 100.0f;
     float gamma = 50.0f;
     float delta = 30.0f;
+    float epsilon = 500.0f;
     int stepsPerFrame = 500;
 
     // Grid parameters

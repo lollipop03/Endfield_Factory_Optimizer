@@ -43,13 +43,14 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
     ImGui::SeparatorText("SA Parameters");
     if (ImGui::SliderFloat("Init Temp", &initialTemp, 100.0f, 5000.0f, "%.0f")) isStale = true;
     if (ImGui::SliderFloat("Cooling Rate", &coolingRate, 0.990f, 0.9999f, "%.4f")) isStale = true;
-    ImGui::SliderInt("Steps/Frame", &stepsPerFrame, 1, 5000);
+    ImGui::SliderInt("Steps/Frame", &stepsPerFrame, 1, 500);
 
     ImGui::SeparatorText("Energy Weights");
-    if (ImGui::SliderFloat("Wire (alpha)", &alpha, 0.1f, 10.0f, "%.1f")) isStale = true;
-    if (ImGui::SliderFloat("Overlap (beta)", &beta, 10.0f, 500.0f, "%.0f")) isStale = true;
-    if (ImGui::SliderFloat("OOB (gamma)", &gamma, 10.0f, 500.0f, "%.0f")) isStale = true;
-    if (ImGui::SliderFloat("Spacing (delta)", &delta, 0.0f, 200.0f, "%.0f")) isStale = true;
+    if (ImGui::SliderFloat("Wire (Alpha)", &alpha, 0.0f, 10.0f, "%.1f")) isStale = true;
+    if (ImGui::SliderFloat("Overlap (Beta)", &beta, 0.0f, 500.0f, "%.0f")) isStale = true;
+    if (ImGui::SliderFloat("OOB (Gamma)", &gamma, 0.0f, 500.0f, "%.0f")) isStale = true;
+    if (ImGui::SliderFloat("Spacing (Delta)", &delta, 0.0f, 200.0f, "%.0f")) isStale = true;
+    if (ImGui::SliderFloat("Routing (Epsilon)", &epsilon, 0.0f, 2000.0f, "%.0f")) isStale = true;
 
     // --- Controls ---
     ImGui::SeparatorText("Controls");

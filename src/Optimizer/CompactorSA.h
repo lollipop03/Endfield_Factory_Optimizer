@@ -16,6 +16,7 @@ public:
     float beta = 100.0f;  // overlap penalty weight
     float gamma = 50.0f;  // out-of-bounds penalty weight
     float delta = 30.0f;  // connection spacing penalty weight
+    float epsilon = 500.0f; // unrouted net penalty weight
 
     // State
     std::vector<FacilityNode>* nodes = nullptr;

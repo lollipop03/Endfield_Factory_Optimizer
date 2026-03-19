@@ -3,6 +3,7 @@
 #include "../Core/FacilityNode.h"
 #include "../Core/LogicNet.h"
 #include "../Optimizer/FixedOutlineGrid.h"
+#include "../Optimizer/Router.h"
 #include <vector>
 
 class AppWindow {
@@ -30,6 +31,7 @@ public:
     void drawGrid(const FixedOutlineGrid& grid);
     void drawFacilities(const std::vector<FacilityNode>& nodes);
     void drawConnections(const std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets);
+    void drawRoutes(const std::vector<RoutedNet>& routedNets);
 
 private:
     Color getFacilityColor(const std::string& typeId) const;
