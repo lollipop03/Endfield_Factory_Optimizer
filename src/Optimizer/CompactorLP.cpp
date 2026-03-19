@@ -1,3 +1,4 @@
+/** @file CompactorLP.cpp - Iterative 1D constraint-based layout compaction. */
 #include "CompactorLP.h"
 #include <algorithm>
 #include <queue>

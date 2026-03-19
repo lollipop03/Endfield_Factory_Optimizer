@@ -3,14 +3,17 @@
 #include "../Core/LogicNet.h"
 #include <vector>
 
+/** @brief Stores the result of a single A* orthogonal path. */
 struct RoutedNet {
     int netIdx;
     std::vector<Port> path;
     bool success;
 };
 
+/** @brief Global A* pathfinder for orthogonal conveyor belt routing. */
 class Router {
 public:
+    /** @brief Routes all connections in the layout, avoiding buildings. */
     static std::vector<RoutedNet> routeAll(const std::vector<FacilityNode>& nodes, 
                                            const std::vector<LogicNet>& nets, 
                                            int gridW, int gridH);

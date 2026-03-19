@@ -1,8 +1,14 @@
 #pragma once
 #include <string>
 
+/**
+ * @brief Represents a logical connection (conveyor/pipe) between two facilities.
+ */
 struct LogicNet {
-    int srcId = -1;   // source facility node id
-    int dstId = -1;   // destination facility node id
-    std::string itemId; // the item being transported
+    /** @brief Source facility node ID. */
+    int srcId = -1;
+    /** @brief Destination facility node ID. */
+    int dstId = -1;
+    /** @brief The ID of the item flowing through the net. */
+    std::string itemId;
 };

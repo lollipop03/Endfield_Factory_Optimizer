@@ -1,3 +1,4 @@
+/** @file ImGuiLayer.cpp - Main control panel UI implemented via Dear ImGui. */
 #include "ImGuiLayer.h"
 #include "imgui.h"
 

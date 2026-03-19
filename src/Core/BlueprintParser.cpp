@@ -1,3 +1,4 @@
+/** @file BlueprintParser.cpp - Facility layout serialization and mock generation logic. */
 #include "BlueprintParser.h"
 #include "GameData.h"
 #include <random>

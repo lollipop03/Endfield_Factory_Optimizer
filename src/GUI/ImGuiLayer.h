@@ -5,6 +5,7 @@
 #include "../Optimizer/CompactorSA.h"
 #include <vector>
 
+/** @brief ImGui control panel for adjusting optimizer parameters and triggering actions. */
 class ImGuiLayer {
 public:
     // SA parameters (exposed for sliders)
@@ -43,6 +44,7 @@ public:
 
     char filename[128] = "layout.json";
 
+    /** @brief Renders the floating ImGui interface with control widgets. */
     void render(const CompactorSA& sa, const FixedOutlineGrid& grid,
                 const std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets);
 };

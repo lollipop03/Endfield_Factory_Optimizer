@@ -1,3 +1,4 @@
+/** @file Router.cpp - A* pathfinding for orthogonal conveyor belts. */
 #include "Router.h"
 #include <queue>
 #include <map>

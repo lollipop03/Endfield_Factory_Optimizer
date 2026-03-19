@@ -1,3 +1,4 @@
+/** @file AppWindow.cpp - Raylib window management and 2D rendering logic. */
 #include "AppWindow.h"
 #include "imgui.h"
 #include <unordered_map>

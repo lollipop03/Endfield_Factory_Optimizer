@@ -4,9 +4,10 @@
 #include "../Core/LogicNet.h"
 #include <vector>
 
+/** @brief Experimental 1D Linear Programming (LP) compaction engine. */
 class CompactorLP {
 public:
-    // Run LP compaction for X and Y iteratively until no changes occur
+    /** @brief Squeezes nodes toward (0,0) based on AABB constraints. */
     static void compact(std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets);
 
 private:

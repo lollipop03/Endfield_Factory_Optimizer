@@ -2,24 +2,24 @@
 #include "FacilityNode.h"
 #include "LogicNet.h"
 #include <vector>
-#include <utility>
 #include <string>
 
 // Responsible for generating mock factory layouts and handling file Save/Load (JSON)
+/** @brief Static utility for generating mock layouts and file I/O operations. */
 class BlueprintParser {
 public:
+    /** @brief Container for a complete factory topology. */
     struct Layout {
         std::vector<FacilityNode> nodes;
         std::vector<LogicNet> nets;
     };
 
-    // Generates a mock factory layout with recipe-aware logical connections.
-    // Used primarily for testing and demonstration.
+    /** @brief (tmp feature) Generates a randomized, recipe-valid factory layout. */
     static Layout generateMockLayout(int nodeCount, int scatterWidth = 60, int scatterHeight = 60);
 
-    // Persists the current layout (nodes and connections) to a JSON file.
+    /** @brief Serializes the layout to a JSON file. */
     static bool saveLayout(const Layout& layout, const std::string& path);
 
-    // Loads a factory layout from a JSON file. Returns true if successful.
+    /** @brief Deserializes a layout from a JSON file. */
     static bool loadLayout(Layout& layout, const std::string& path);
 };

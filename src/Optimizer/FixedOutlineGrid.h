@@ -2,6 +2,7 @@
 #include "../Core/FacilityNode.h"
 #include <vector>
 
+/** @brief Defines the target bounding box for the factory layout. */
 class FixedOutlineGrid {
 public:
     int width = 30;
@@ -10,7 +11,7 @@ public:
     FixedOutlineGrid() = default;
     FixedOutlineGrid(int w, int h) : width(w), height(h) {}
 
-    // Calculate total out-of-bounds penalty for all nodes
+    /** @return Total distance of all nodes intruding beyond box bounds. */
     float calcOutOfBoundsPenalty(const std::vector<FacilityNode>& nodes) const {
         float penalty = 0.0f;
         for (const auto& n : nodes) {

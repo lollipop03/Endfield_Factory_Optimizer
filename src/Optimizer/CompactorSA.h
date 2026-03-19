@@ -36,20 +36,27 @@ public:
 
     CompactorSA() : rng_(std::random_device{}()) {}
 
+    /** @brief Initializes the optimizer with layout and constraints. */
     void init(std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets, FixedOutlineGrid& grid);
     void start();
     void stop();
     void reset();
+    /** @brief Restores the last manual snapshot. */
     void restoreSnapshot();
 
-    // Run a batch of SA iterations (call per frame for animation)
+    /** @brief Executes a fixed number of cooling steps. */
     void runBatch(int stepsPerFrame);
+    /** @brief Runs the optimizer without UI updates (init feature). */
     void runHeadless(int totalSteps);
 
-    // Energy function
+    // --- Energy Components ---
+    /** @return Weighted sum of all cost terms ($E = \alpha L + \beta O + \gamma B ...$). */
     float calcEnergy() const;
+    /** @return Total estimated wirelength across all nets. */
     float calcWireLength() const;
+    /** @return Total area of all building overlaps. */
     float calcOverlapArea() const;
+    /** @return Penalty for ports being inside buildings or disconnected. */
     float calcConnectionPenalty() const;
 
 private:

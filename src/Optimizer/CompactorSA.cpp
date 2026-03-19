@@ -1,3 +1,4 @@
+/** @file CompactorSA.cpp - Simulated Annealing core optimization loop. */
 #include "CompactorSA.h"
 #include "Router.h"
 #include <algorithm>

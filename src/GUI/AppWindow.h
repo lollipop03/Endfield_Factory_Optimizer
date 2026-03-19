@@ -6,6 +6,7 @@
 #include "../Optimizer/Router.h"
 #include <vector>
 
+/** @brief Main application window manager and Raylib/Input handler. */
 class AppWindow {
 public:
     static constexpr int SCREEN_W = 1280;
@@ -14,13 +15,16 @@ public:
 
     Camera2D camera = {};
 
+    /** @brief Initializes Raylib window, camera, and FPS settings. */
     void init();
+    /** @brief Closes the window and cleans up resources. */
     void shutdown();
     bool shouldClose() const;
 
     void beginFrame();
     void endFrame();
 
+    /** @brief Handles mouse interaction (panning, zooming, dragging nodes). */
     void handleInteraction(std::vector<FacilityNode>& nodes);
 
     // Interaction state
@@ -28,9 +32,13 @@ public:
     Vector2 dragOffset = {0, 0};
 
     // Drawing
+    /** @brief Renders the background grid and bounding box. */
     void drawGrid(const FixedOutlineGrid& grid);
+    /** @brief Renders all facilities as colored AABBs. */
     void drawFacilities(const std::vector<FacilityNode>& nodes);
+    /** @brief Renders the logical 'as-the-crow-flies' connection lines. */
     void drawConnections(const std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets);
+    /** @brief Renders the actual A* orthogonal belt paths. */
     void drawRoutes(const std::vector<RoutedNet>& routedNets);
 
 private:

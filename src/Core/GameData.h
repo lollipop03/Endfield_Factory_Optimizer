@@ -10,11 +10,7 @@
 
 #include <nlohmann/json_fwd.hpp>
 
-// ============================================================
-// Static game data from Arknights: Endfield
-// Federated via JSON files in data/ directory
-// ============================================================
-
+/** @brief Metadata for a facility ingame. */
 struct FacilityType {
     std::string id;
     std::string displayName;
@@ -24,11 +20,13 @@ struct FacilityType {
     int gridH = 3;
 };
 
+/** @brief Logical item IO for a recipe. */
 struct RecipeItem {
     std::string itemId;
     int amount = 1;
 };
 
+/** @brief Manufacturing formula mapping facility IDs to IOs. */
 struct Recipe {
     std::string id;
     std::vector<RecipeItem> inputs;
@@ -37,12 +35,14 @@ struct Recipe {
     int craftingTime = 2;
 };
 
+/** @brief Definition of a material. */
 struct ItemDef {
     std::string id;
     int tier = 1;
     bool isLiquid = false;
 };
 
+/** @brief Singleton manager for static game data. */
 class GameData {
 public:
     static GameData& instance();
@@ -53,6 +53,7 @@ public:
 
     const FacilityType* getFacilityType(const std::string& id) const;
     const Recipe* getRecipe(const std::string& id) const;
+    /** @return All recipes compatible with the given facility ID. */
     std::vector<const Recipe*> getRecipesForFacility(const std::string& facilityId) const;
 
 private:

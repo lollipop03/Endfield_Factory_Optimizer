@@ -1,3 +1,4 @@
+/** @file GameData.cpp - Handles loading of facilities, recipes, and items from JSON. */
 #include "GameData.h"
 #include <nlohmann/json.hpp>
 #include <fstream>
