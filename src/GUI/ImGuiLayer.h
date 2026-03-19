@@ -38,9 +38,9 @@ public:
     // Track if current result is stale
     bool isStale = true;
     bool boundsChanged = false;
-    bool autoShrink = false;
+    bool autoShrink = true;
     bool preOptimize = true;
-    bool enableLP = true;
+    bool enableLP = false;
 
     char filename[128] = "layout.json";
 
