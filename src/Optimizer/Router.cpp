@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <tuple>
+#include <numeric>
 
 struct CellState {
     bool hasBuilding = false;
@@ -30,8 +31,9 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
     std::vector<std::vector<CellState>> gridMap(maxH, std::vector<CellState>(maxW));
     std::set<std::pair<int, int>> usedPorts;
 
-    // Mark buildings
+    std::map<int, const FacilityNode*> nodeById;
     for (const auto& n : nodes) {
+        nodeById[n.id] = &n;
         for (int y = n.y; y < n.y + n.getH(); y++) {
             for (int x = n.x; x < n.x + n.getW(); x++) {
                 if (y >= 0 && y < maxH && x >= 0 && x < maxW) {
@@ -41,14 +43,22 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         }
     }
 
-    for (int netIdx = 0; netIdx < (int)nets.size(); netIdx++) {
+    std::vector<int> netOrder(nets.size());
+    std::iota(netOrder.begin(), netOrder.end(), 0);
+    std::sort(netOrder.begin(), netOrder.end(), [&nets, &nodeById](int a, int b) {
+        const auto* aSrc = nodeById[nets[a].srcId];
+        const auto* aDst = nodeById[nets[a].dstId];
+        const auto* bSrc = nodeById[nets[b].srcId];
+        const auto* bDst = nodeById[nets[b].dstId];
+        float distA = (aSrc && aDst) ? std::abs(aSrc->centerX() - aDst->centerX()) + std::abs(aSrc->centerY() - aDst->centerY()) : 0;
+        float distB = (bSrc && bDst) ? std::abs(bSrc->centerX() - bDst->centerX()) + std::abs(bSrc->centerY() - bDst->centerY()) : 0;
+        return distA > distB; // Longest manhattan distance first
+    });
+
+    for (int netIdx : netOrder) {
         const auto& net = nets[netIdx];
-        const FacilityNode* src = nullptr;
-        const FacilityNode* dst = nullptr;
-        for (const auto& n : nodes) {
-            if (n.id == net.srcId) src = &n;
-            if (n.id == net.dstId) dst = &n;
-        }
+        const FacilityNode* src = nodeById[net.srcId];
+        const FacilityNode* dst = nodeById[net.dstId];
         if (!src || !dst) continue;
 
         auto srcOuts = src->getWorldOutputs();
@@ -73,12 +83,32 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         if (bestSrc.x < 0 || bestSrc.y < 0 || bestDst.x < 0 || bestDst.y < 0) continue;
         if (bestSrc.x >= maxW || bestSrc.y >= maxH || bestDst.x >= maxW || bestDst.y >= maxH) continue;
 
+        if (bestSrc.x + bestSrc.dx == bestDst.x && bestSrc.y + bestSrc.dy == bestDst.y) {
+            RoutedNet rNet;
+            rNet.netIdx = netIdx;
+            rNet.success = true;
+            rNet.path = {bestSrc, bestDst};
+            results.push_back(rNet);
+            continue;
+        }
+
+        int startX = bestSrc.x + bestSrc.dx;
+        int startY = bestSrc.y + bestSrc.dy;
+        int endX = bestDst.x + bestDst.dx;
+        int endY = bestDst.y + bestDst.dy;
+
+        if (startX < 0 || startY < 0 || startX >= maxW || startY >= maxH) continue;
+        if (endX < 0 || endY < 0 || endX >= maxW || endY >= maxH) continue;
+        if (gridMap[startY][startX].hasBuilding || gridMap[endY][endX].hasBuilding) continue;
+
         std::priority_queue<AState, std::vector<AState>, std::greater<AState>> open;
         std::vector<std::vector<std::vector<int>>> costSoFar(maxH, std::vector<std::vector<int>>(maxW, std::vector<int>(3, 1e9)));
         std::map<std::tuple<int,int,int>, std::tuple<int,int,int>> cameFrom;
 
-        open.push({bestSrc.x, bestSrc.y, 0, 0, minDist});
-        costSoFar[bestSrc.y][bestSrc.x][0] = 0;
+        int startDir = (bestSrc.dx != 0) ? 1 : 2;
+        int minD = std::abs(startX - endX) + std::abs(startY - endY);
+        open.push({startX, startY, startDir, 0, minD});
+        costSoFar[startY][startX][startDir] = 0;
 
         int dx[4] = {1, -1, 0, 0};
         int dy[4] = {0, 0, 1, -1};
@@ -90,10 +120,14 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
             AState current = open.top();
             open.pop();
 
-            if (current.x == bestDst.x && current.y == bestDst.y) {
-                found = true;
-                bestEndNode = std::make_tuple(current.x, current.y, current.dir);
-                break;
+            if (current.x == endX && current.y == endY) {
+                // Ensure the final approach direction into endX/endY allows entering bestDst correctly
+                int requiredApproachDir = (bestDst.dx != 0) ? 1 : 2;
+                if (current.dir == requiredApproachDir) {
+                    found = true;
+                    bestEndNode = std::make_tuple(current.x, current.y, current.dir);
+                    break;
+                }
             }
 
             if (current.g > costSoFar[current.y][current.x][current.dir]) continue;
@@ -103,11 +137,9 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                 int ny = current.y + dy[i];
                 if (nx < 0 || nx >= maxW || ny < 0 || ny >= maxH) continue;
 
-                int nextDir = (dx[i] != 0) ? 1 : 2; // 1 = Horz, 2 = Vert
+                int nextDir = (dx[i] != 0) ? 1 : 2; 
                 
-                if (gridMap[ny][nx].hasBuilding) {
-                    if (nx != bestDst.x || ny != bestDst.y) continue;
-                }
+                if (gridMap[ny][nx].hasBuilding) continue;
 
                 if (nextDir == 1 && gridMap[ny][nx].hasHorzBelt) continue; 
                 if (nextDir == 2 && gridMap[ny][nx].hasVertBelt) continue; 
@@ -132,11 +164,14 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         if (found) {
             std::vector<Port> path;
             auto curr = bestEndNode;
-            while (std::get<0>(curr) != bestSrc.x || std::get<1>(curr) != bestSrc.y) {
-                path.push_back({std::get<0>(curr), std::get<1>(curr)});
+            
+            path.push_back(bestDst);
+            while (std::get<0>(curr) != startX || std::get<1>(curr) != startY) {
+                path.push_back({std::get<0>(curr), std::get<1>(curr), 0, 0});
                 curr = cameFrom[curr];
             }
-            path.push_back({bestSrc.x, bestSrc.y});
+            path.push_back({startX, startY, 0, 0});
+            path.push_back(bestSrc);
             std::reverse(path.begin(), path.end());
             rNet.path = path;
 

@@ -2,9 +2,10 @@
 #include <string>
 #include <vector>
 
-/** @brief 2D coordinate on the layout grid. */
+/** @brief 2D coordinate on the layout grid, including outward normal direction. */
 struct Port {
     int x, y;
+    int dx, dy; // Direction normal pointing out of the building
 };
 
 /** @brief Represents a physical instance of a facility in the layout. */
@@ -44,9 +45,9 @@ struct FacilityNode {
     std::vector<Port> getLocalInputs() const {
         std::vector<Port> res;
         if (baseH > baseW) {
-            for (int y = 0; y < baseH; y++) res.push_back({0, y});
+            for (int y = 0; y < baseH; y++) res.push_back({0, y, -1, 0});
         } else {
-            for (int x = 0; x < baseW; x++) res.push_back({x, 0});
+            for (int x = 0; x < baseW; x++) res.push_back({x, 0, 0, -1});
         }
         return res;
     }
@@ -54,9 +55,9 @@ struct FacilityNode {
     std::vector<Port> getLocalOutputs() const {
         std::vector<Port> res;
         if (baseH > baseW) {
-            for (int y = 0; y < baseH; y++) res.push_back({baseW - 1, y});
+            for (int y = 0; y < baseH; y++) res.push_back({baseW - 1, y, 1, 0});
         } else {
-            for (int x = 0; x < baseW; x++) res.push_back({x, baseH - 1});
+            for (int x = 0; x < baseW; x++) res.push_back({x, baseH - 1, 0, 1});
         }
         return res;
     }
@@ -66,10 +67,20 @@ struct FacilityNode {
         for (auto p : locals) {
             int lx = p.x, ly = p.y;
             int rx = lx, ry = ly;
-            if (rotation == 90) { rx = baseH - 1 - ly; ry = lx; }
-            else if (rotation == 180) { rx = baseW - 1 - lx; ry = baseH - 1 - ly; }
-            else if (rotation == 270) { rx = ly; ry = baseW - 1 - lx; }
-            res.push_back({x + rx, y + ry});
+            int rdx = p.dx, rdy = p.dy;
+            if (rotation == 90) { 
+                rx = baseH - 1 - ly; ry = lx; 
+                rdx = -p.dy; rdy = p.dx;
+            }
+            else if (rotation == 180) { 
+                rx = baseW - 1 - lx; ry = baseH - 1 - ly; 
+                rdx = -p.dx; rdy = -p.dy;
+            }
+            else if (rotation == 270) { 
+                rx = ly; ry = baseW - 1 - lx; 
+                rdx = p.dy; rdy = -p.dx;
+            }
+            res.push_back({x + rx, y + ry, rdx, rdy});
         }
         return res;
     }
