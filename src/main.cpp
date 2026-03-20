@@ -64,8 +64,8 @@ int main() {
             sa.refreshState();
             sa.bestValidState = nodes;
             sa.bestState = nodes;
-            } // End of validity check
-        } // End of gui.enableLP
+            }
+        }
 
         // ALWAYS recalculate routing to match the updated nodes!
         routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
@@ -132,21 +132,41 @@ int main() {
             gui.requestLoad = false;
         }
 
+        if (gui.requestParallel && !sa.isParallelRunning) {
+            sa.config = gui.saConfig;
+            sa.threadCount = gui.threadCount;
+            sa.temperature = gui.saConfig.initialTemp; 
+            // Launch parallel SA in a background thread
+            std::thread([&sa, &gui]() {
+                sa.runParallel(gui.threadCount, 500000); // Higher step count for parallel
+            }).detach();
+            gui.requestParallel = false;
+        }
+
         // --- Run SA batch (non-blocking, per frame) ---
         static bool wasRunning = false;
-        if (sa.isRunning) {
+        if (sa.isRunning || sa.isParallelRunning) {
             wasRunning = true;
-            sa.runBatch(gui.stepsPerFrame);
+            if (sa.isRunning) {
+                sa.runBatch(gui.stepsPerFrame);
+            }
+            
+            // Thread-safe copy for UI
+            {
+                std::lock_guard<std::mutex> lock(sa.stateMutex);
+                nodes = *sa.nodes; // Sync main nodes from SA internal pointer
+            }
+
             gui.isStale = true;
             routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
 
-            // Auto-Shrink logic: If perfectly valid, shrink the box
+            // Auto-Shrink logic (Main thread oversees this to avoid grid races)
             if (gui.autoShrink && (sa.iterationCount % 100 == 0)) {
                 float overlap = sa.calcOverlapArea();
                 float oob = grid.calcOutOfBoundsPenalty(nodes);
                 float spacing = sa.calcConnectionPenalty();
 
-                if (overlap == 0 && oob == 0 && spacing == 0) {
+                if (overlap == 0 && oob == 0 && spacing == 0 && sa.curUnrouted == 0) {
                     // Try to shrink width or height
                     if (grid.width > 5 && grid.height > 5) {
                         if (sa.iterationCount % 200 == 0) grid.width--;
@@ -163,6 +183,7 @@ int main() {
         if (gui.boundsChanged) {
             grid.width = gui.gridWidth;
             grid.height = gui.gridHeight;
+            sa.temperature = std::max(sa.temperature * 10.0f, sa.config.initialTemp);
             gui.boundsChanged = false;
         } else if (!sa.isRunning) {
             if (wasRunning) {

@@ -45,16 +45,22 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
     ImGui::SeparatorText("SA Parameters");
     if (ImGui::SliderFloat("Init Temp", &saConfig.initialTemp, 100.0f, 5000.0f, "%.0f")) isStale = true;
     if (ImGui::SliderFloat("Cooling Rate", &saConfig.coolingRate, 0.9980f, 0.9999f, "%.4f")) isStale = true;
-    ImGui::SliderInt("Steps/Frame", &stepsPerFrame, 1, 500);
+    ImGui::SliderInt("Steps/Frame (ST-SA)", &stepsPerFrame, 1, 500);
+    ImGui::SliderInt("Threads (MT-SA)", &threadCount, 1, 8);
 
     // --- Controls ---
     ImGui::SeparatorText("Controls");
     ImGui::Checkbox("Auto-Shrink Box", &autoShrink);
     ImGui::Checkbox("Enable LP Compaction", &enableLP);
 
-    if (!sa.isRunning) {
-        if (ImGui::Button("Start Compaction", ImVec2(-1, 0))) {
+    if (!sa.isRunning && !sa.isParallelRunning) {
+        if (ImGui::Button("Start ST-SA", ImVec2(120, 0))) {
             requestStart = true;
+            isStale = false;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Start MT-SA", ImVec2(-1, 0))) {
+            requestParallel = true;
             isStale = false;
         }
 
@@ -65,8 +71,9 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
             }
         }
     } else {
-        if (ImGui::Button("Stop", ImVec2(-1, 0))) {
-            requestStop = true;
+        if (ImGui::Button(sa.isParallelRunning ? "Abort Parallel SA" : "Stop Single-Thread", ImVec2(-1, 0))) {
+            if (sa.isRunning) requestStop = true;
+            if (sa.isParallelRunning) sa.requestAbort = true;
         }
     }
 
@@ -85,7 +92,9 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
     ImGui::Text("Status:      ");
     ImGui::SameLine();
     if (sa.isRunning) {
-        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.0f, 1.0f), "OPTIMIZING"); // yellow
+        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.0f, 1.0f), "OPTIMIZING (ST)");
+    } else if (sa.isParallelRunning) {
+        ImGui::TextColored(ImVec4(0.0f, 0.8f, 1.0f, 1.0f), "OPTIMIZING (MT: %d)", sa.threadCount);
     } else if (isStale) {
         ImGui::TextColored(ImVec4(0.7f, 0.7f, 0.7f, 1.0f), "NO"); // gray
     } else {

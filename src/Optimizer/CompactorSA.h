@@ -5,6 +5,9 @@
 #include <vector>
 #include <random>
 #include <cmath>
+#include <mutex>
+#include <thread>
+#include <atomic>
 
 /** 
  * @class CompactorSA
@@ -48,6 +51,12 @@ public:
     float curIntersections = 0.0f;
     int curUnrouted = 0;
 
+    int threadCount = 4;
+    mutable std::atomic<bool> isParallelRunning{false};
+    mutable std::atomic<bool> requestAbort{false};
+    
+    std::mutex stateMutex; // Protects current nodes and energy for cooperative mode
+
     CompactorSA() : rng_(std::random_device{}()) {}
 
     /** @brief Initializes the optimizer with layout and constraints. */
@@ -60,6 +69,8 @@ public:
 
     /** @brief Executes a fixed number of cooling steps. */
     void runBatch(int stepsPerFrame);
+    /** @brief Runs the optimizer in parallel using cooperative threads. */
+    void runParallel(int nthreads, int totalSteps);
     /** @brief Runs the optimizer without UI updates (init feature). */
     void runHeadless(int totalSteps);
 
@@ -89,7 +100,21 @@ private:
     float curOOB = 0.0f;
     float curConn = 0.0f;
 
+    struct ThreadState {
+        std::vector<FacilityNode> nodes;
+        float curWireLen = 0.0f;
+        float curOverlap = 0.0f;
+        float curOOB = 0.0f;
+        float curConn = 0.0f;
+        int curUnrouted = 0;
+        float curBends = 0.0f;
+        float curIntersections = 0.0f;
+        float energy = 0.0f;
+    };
+
     void stopAndRestoreBest();
     void perturbRandom();
+    void perturbLocal(ThreadState& state, float T, std::mt19937& localRng);
     void undoPerturb(int nodeIdx, int oldX, int oldY, int oldRot);
+    void parallelWorker(int seed, int stepsPerThread);
 };

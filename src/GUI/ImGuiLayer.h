@@ -12,6 +12,8 @@ public:
     // SA parameters (exposed for sliders)
     CompactorSA::SAConfig saConfig;
     int stepsPerFrame = 50;
+    int threadCount = 4;
+    bool requestParallel = false;
 
     // Grid parameters
     int gridWidth = 30;

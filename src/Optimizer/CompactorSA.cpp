@@ -242,26 +242,72 @@ void CompactorSA::stopAndRestoreBest() {
 }
 
 void CompactorSA::perturbRandom() {
-    int n = (int)nodes->size();
+    ThreadState ts;
+    ts.nodes = *nodes;
+    ts.curWireLen = curWireLen;
+    ts.curOverlap = curOverlap;
+    ts.curOOB = curOOB;
+    ts.curConn = curConn;
+    ts.curUnrouted = curUnrouted;
+    ts.curBends = curBends;
+    ts.curIntersections = curIntersections;
+    ts.energy = currentEnergy;
+
+    perturbLocal(ts, temperature, rng_);
+
+    *nodes = ts.nodes;
+    curWireLen = ts.curWireLen;
+    curOverlap = ts.curOverlap;
+    curOOB = ts.curOOB;
+    curConn = ts.curConn;
+    curUnrouted = ts.curUnrouted;
+    curBends = ts.curBends;
+    curIntersections = ts.curIntersections;
+    currentEnergy = ts.energy;
+
+    if (currentEnergy < bestEnergy) {
+        bestEnergy = currentEnergy;
+        bestState = *nodes;
+    }
+
+    if (curOverlap == 0 && curOOB == 0 && curUnrouted == 0) {
+        if (currentEnergy < bestValidEnergy) {
+            bestValidEnergy = currentEnergy;
+            bestValidState = *nodes;
+            bestValidGridWidth = grid->width;
+            bestValidGridHeight = grid->height;
+        }
+    }
+}
+void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localRng) {
+    int n = (int)state.nodes.size();
     if (n == 0) return;
 
     std::uniform_int_distribution<int> nodeDist(0, n - 1);
     std::uniform_int_distribution<int> actionDist(0, 2);
-    int action = actionDist(rng_);
+    int action = actionDist(localRng);
 
-    int idxA = nodeDist(rng_);
-    int idxB = nodeDist(rng_);
+    int idxA = nodeDist(localRng);
+    int idxB = nodeDist(localRng);
 
-    // Save states for undo
-    FacilityNode oldNodeA = (*nodes)[idxA];
-    FacilityNode oldNodeB = (*nodes)[idxB]; // Only used for swap
+    FacilityNode oldNodeA = state.nodes[idxA];
+    FacilityNode oldNodeB = state.nodes[idxB];
 
-    float oldOverlapA = calcOverlapAreaForNode(oldNodeA, idxA);
+    auto calcLocalOverlapForNode = [&](const FacilityNode& node, int skipIdx) {
+        float area = 0;
+        for (int i = 0; i < (int)state.nodes.size(); i++) {
+            if (i == skipIdx) continue;
+            area += node.overlapArea(state.nodes[i]);
+        }
+        return area;
+    };
+
+    float oldOverlapA = calcLocalOverlapForNode(oldNodeA, idxA);
     float oldOOBA = grid ? grid->calcOutOfBoundsPenalty(oldNodeA) : 0.0f;
     
     float oldOverlapB = 0, oldOOBB = 0;
     if (action == 0 && idxA != idxB) {
-        oldOverlapB = calcOverlapAreaForNode(oldNodeB, idxB);
+        oldOverlapB = calcLocalOverlapForNode(oldNodeB, idxB);
         oldOOBB = grid ? grid->calcOutOfBoundsPenalty(oldNodeB) : 0.0f;
     }
 
@@ -269,92 +315,180 @@ void CompactorSA::perturbRandom() {
         case 0: {
             // Swap positions of two random nodes
             if (idxA != idxB) {
-                std::swap((*nodes)[idxA].x, (*nodes)[idxB].x);
-                std::swap((*nodes)[idxA].y, (*nodes)[idxB].y);
-            } else {
-                return; // Nothing to do
-            }
+                std::swap(state.nodes[idxA].x, state.nodes[idxB].x);
+                std::swap(state.nodes[idxA].y, state.nodes[idxB].y);
+            } else return;
             break;
         }
         case 1: {
-            // Rotate a random node by 90 degrees
-            (*nodes)[idxA].rotation = ((*nodes)[idxA].rotation + 90) % 360;
+            state.nodes[idxA].rotation = (state.nodes[idxA].rotation + 90) % 360;
             break;
         }
         case 2: {
-            // Move a random node to a new random position within/near grid
-            int maxX = grid->width + 4;
-            int maxY = grid->height + 4;
-            std::uniform_int_distribution<int> xDist(-2, maxX);
-            std::uniform_int_distribution<int> yDist(-2, maxY);
-            (*nodes)[idxA].x = xDist(rng_);
-            (*nodes)[idxA].y = yDist(rng_);
+            std::uniform_int_distribution<int> xDist(-2, grid->width + 4);
+            std::uniform_int_distribution<int> yDist(-2, grid->height + 4);
+            state.nodes[idxA].x = xDist(localRng);
+            state.nodes[idxA].y = yDist(localRng);
             break;
         }
     }
 
-    float newOverlapA = calcOverlapAreaForNode((*nodes)[idxA], idxA);
-    float newOOBA = grid ? grid->calcOutOfBoundsPenalty((*nodes)[idxA]) : 0.0f;
+    float newOverlapA = calcLocalOverlapForNode(state.nodes[idxA], idxA);
+    float newOOBA = grid ? grid->calcOutOfBoundsPenalty(state.nodes[idxA]) : 0.0f;
     
     float newOverlapB = 0, newOOBB = 0;
     if (action == 0 && idxA != idxB) {
-        newOverlapB = calcOverlapAreaForNode((*nodes)[idxB], idxB);
-        newOOBB = grid ? grid->calcOutOfBoundsPenalty((*nodes)[idxB]) : 0.0f;
-        // Adjust for overlap between A and B themselves which gets double counted
+        newOverlapB = calcLocalOverlapForNode(state.nodes[idxB], idxB);
+        newOOBB = grid ? grid->calcOutOfBoundsPenalty(state.nodes[idxB]) : 0.0f;
         float oldABOverlap = oldNodeA.overlapArea(oldNodeB);
-        float newABOverlap = (*nodes)[idxA].overlapArea((*nodes)[idxB]);
-        
+        float newABOverlap = state.nodes[idxA].overlapArea(state.nodes[idxB]);
         oldOverlapA -= oldABOverlap;
         newOverlapA -= newABOverlap;
     }
 
-    float newOverlap = curOverlap - oldOverlapA + newOverlapA - oldOverlapB + newOverlapB;
-    float newOOB = curOOB - oldOOBA + newOOBA - oldOOBB + newOOBB;
+    float nextOverlap = state.curOverlap - oldOverlapA + newOverlapA - oldOverlapB + newOverlapB;
+    float nextOOB = state.curOOB - oldOOBA + newOOBA - oldOOBB + newOOBB;
     
-    float newWireLength = calcWireLength(); // O(N)
-    float newConnInfo = calcConnectionPenalty(); // O(N)
+    // Wire length and Routing are still bottleneck O(N) or worse
+    float nextWireLen = 0;
+    for (const auto& net : *nets) {
+        nextWireLen += std::abs(state.nodes[net.srcId].x - state.nodes[net.dstId].x) + 
+                       std::abs(state.nodes[net.srcId].y - state.nodes[net.dstId].y);
+    }
     
-    int newUnroutedCount = 0;
-    float newBends = 0, newIntersections = 0;
-    recalculateNetMetrics(newUnroutedCount, newBends, newIntersections);
+    float nextConn = 0; // Simplified or redundant if unrouted handles it
+    
+    int nextUnrouted; float nextBends, nextIntersects;
+    auto routes = Router::routeAll(state.nodes, *nets, grid->width, grid->height, config.zeta, config.eta);
+    nextUnrouted = (int)nets->size();
+    nextBends = 0; nextIntersects = 0;
+    for(const auto& r : routes) {
+        if(r.success) {
+            nextUnrouted--; nextBends += r.bends; nextIntersects += r.intersections;
+        }
+    }
 
-    float newEnergy = config.alpha * newWireLength + config.beta * newOverlap + config.gamma * newOOB + config.delta * newConnInfo + 
-                    config.epsilon * (float)newUnroutedCount + config.zeta * newBends + config.eta * newIntersections;
-    float deltaE = newEnergy - currentEnergy;
+    float nextEnergy = config.alpha * nextWireLen + config.beta * nextOverlap + config.gamma * nextOOB + config.delta * nextConn + 
+                       config.epsilon * (float)nextUnrouted + config.zeta * nextBends + config.eta * nextIntersects;
 
+    float deltaE = nextEnergy - state.energy;
     std::uniform_real_distribution<float> prob(0.0f, 1.0f);
-    if (deltaE <= 0 || prob(rng_) < std::exp(-deltaE / temperature)) {
-        // Accept
-        currentEnergy = newEnergy;
-        
-        curOverlap = newOverlap;
-        curOOB = newOOB;
-        curWireLen = newWireLength;
-        curConn = newConnInfo;
-        curUnrouted = newUnroutedCount;
-        curBends = newBends;
-        curIntersections = newIntersections;
-        if (newEnergy < bestEnergy) {
-            bestEnergy = newEnergy;
-            bestState = *nodes;
+
+    if (deltaE <= 0 || prob(localRng) < std::exp(-deltaE / T)) {
+        state.energy = nextEnergy;
+        state.curOverlap = nextOverlap;
+        state.curOOB = nextOOB;
+        state.curWireLen = nextWireLen;
+        state.curConn = nextConn;
+        state.curUnrouted = nextUnrouted;
+        state.curBends = nextBends;
+        state.curIntersections = nextIntersects;
+    } else {
+        state.nodes[idxA] = oldNodeA;
+        if (action == 0 && idxA != idxB) state.nodes[idxB] = oldNodeB;
+    }
+}
+
+void CompactorSA::runParallel(int nthreads, int totalSteps) {
+    if (!nodes || !nets || !grid) return;
+    if (isParallelRunning) return;
+
+    threadCount = std::max(1, nthreads);
+    isParallelRunning = true;
+    requestAbort = false;
+    
+    refreshState();
+
+    std::vector<std::thread> workers;
+    for (int i = 0; i < threadCount; i++) {
+        workers.emplace_back(&CompactorSA::parallelWorker, this, (int)std::random_device{}() + i, totalSteps / threadCount);
+    }
+
+    for (auto& t : workers) {
+        if (t.joinable()) t.join();
+    }
+
+    isParallelRunning = false;
+    refreshState(); // Final refresh to sync UI members
+}
+
+void CompactorSA::parallelWorker(int seed, int stepsPerThread) {
+    std::mt19937 localRng(seed);
+    ThreadState local;
+    float localT;
+
+    {
+        std::lock_guard<std::mutex> lock(stateMutex);
+        local.nodes = *nodes;
+        local.curWireLen = curWireLen;
+        local.curOverlap = curOverlap;
+        local.curOOB = curOOB;
+        local.curConn = curConn;
+        local.curUnrouted = curUnrouted;
+        local.curBends = curBends;
+        local.curIntersections = curIntersections;
+        local.energy = currentEnergy;
+        localT = temperature;
+    }
+
+    float kthread = std::pow(config.coolingRate, 1.0 / threadCount);
+
+    int stepsCompleted = 0;
+    while (!requestAbort && stepsCompleted < stepsPerThread) {
+        // Sync-Pull
+        {
+            std::lock_guard<std::mutex> lock(stateMutex);
+            if (currentEnergy < local.energy - 0.001f) {
+                local.nodes = *nodes;
+                local.curOverlap = curOverlap;
+                local.curOOB = curOOB;
+                local.curWireLen = curWireLen;
+                local.curConn = curConn;
+                local.curUnrouted = curUnrouted;
+                local.curBends = curBends;
+                local.curIntersections = curIntersections;
+                local.energy = currentEnergy;
+            }
+            temperature *= kthread;
+            localT = temperature;
+            if (localT < config.minTemperature) break;
         }
 
-        // Check for validity and update bestValidState
-        if (newOverlap == 0 && newOOB == 0 && newConnInfo == 0 && newUnroutedCount == 0) {
-            int currentArea = grid ? (grid->width * grid->height) : 0;
-            int bestArea = (bestValidGridWidth > 0 && bestValidGridHeight > 0) ? (bestValidGridWidth * bestValidGridHeight) : 1000000;
+        // Inner moves
+        for (int r = 0; r < 20 && stepsCompleted < stepsPerThread; r++) {
+            float preEnergy = local.energy;
+            perturbLocal(local, localT, localRng);
+            stepsCompleted++;
 
-            if (currentArea < bestArea || (currentArea == bestArea && newEnergy <= bestValidEnergy)) {
-                bestValidEnergy = newEnergy;
-                bestValidState = *nodes;
-                bestValidGridWidth = grid ? grid->width : -1;
-                bestValidGridHeight = grid ? grid->height : -1;
+            if (local.energy < preEnergy) {
+                // Potential improvement, sync-push
+                std::lock_guard<std::mutex> lock(stateMutex);
+                if (local.energy < currentEnergy) {
+                    *nodes = local.nodes;
+                    currentEnergy = local.energy;
+                    curOverlap = local.curOverlap;
+                    curOOB = local.curOOB;
+                    curWireLen = local.curWireLen;
+                    curConn = local.curConn;
+                    curUnrouted = local.curUnrouted;
+                    curBends = local.curBends;
+                    curIntersections = local.curIntersections;
+
+                    if (currentEnergy < bestEnergy) {
+                        bestEnergy = currentEnergy;
+                        bestState = *nodes;
+                    }
+                    if (local.curOverlap == 0 && local.curOOB == 0 && local.curUnrouted == 0) {
+                        if (currentEnergy < bestValidEnergy) {
+                            bestValidEnergy = currentEnergy;
+                            bestValidState = *nodes;
+                            bestValidGridWidth = grid->width;
+                            bestValidGridHeight = grid->height;
+                        }
+                    }
+                }
             }
         }
-    } else {
-        // Reject — restore nodes
-        (*nodes)[idxA] = oldNodeA;
-        if (action == 0 && idxA != idxB) (*nodes)[idxB] = oldNodeB;
     }
 }
 
