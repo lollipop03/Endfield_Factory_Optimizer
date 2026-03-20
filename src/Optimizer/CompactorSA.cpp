@@ -1,4 +1,9 @@
-/** @file CompactorSA.cpp - Simulated Annealing core optimization loop. */
+/** 
+ * @file CompactorSA.cpp - Simulated Annealing core optimization loop. 
+ * MT-SA strategy adapted from: 
+ * Vales et al. (2003), "A parallel optimization approach for controlling 
+ * allele diversity in conservation schemes," Mathematical Biosciences.
+ */
 #include "CompactorSA.h"
 #include "Router.h"
 #include <algorithm>
@@ -7,19 +12,26 @@
 #include <set>
 #include <utility>
 
-void CompactorSA::init(std::vector<FacilityNode>& n, const std::vector<LogicNet>& ne, FixedOutlineGrid& g) {
-    nodes = &n;
+void CompactorSA::init(const std::vector<FacilityNode>& n, const std::vector<LogicNet>& ne, FixedOutlineGrid& g) {
+    workingNodes = n;
     nets = &ne;
     grid = &g;
-    initialState_ = n;
+    initialState_ = workingNodes;
     refreshState();
     bestEnergy = currentEnergy;
-    bestState = n;
+    bestState = workingNodes;
     bestValidEnergy = 1e18f;
     bestValidState.clear();
     bestValidGridWidth = -1;
     bestValidGridHeight = -1;
     iterationCount = 0;
+    temperature = config.initialTemp;
+    isRunning = false;
+}
+
+void CompactorSA::getLatestNodes(std::vector<FacilityNode>& outNodes) const {
+    std::lock_guard<std::mutex> lock(stateMutex);
+    outNodes = workingNodes;
 }
 
 void CompactorSA::start() {
@@ -34,12 +46,12 @@ void CompactorSA::start() {
     refreshState();
     if (curOverlap == 0 && curOOB == 0 && curConn == 0 && curUnrouted == 0) {
         bestValidEnergy = currentEnergy;
-        bestValidState = *nodes;
+        bestValidState = workingNodes;
         bestValidGridWidth = grid ? grid->width : -1;
         bestValidGridHeight = grid ? grid->height : -1;
     }
 
-    if (nodes) snapshotState = *nodes;
+    snapshotState = workingNodes;
 }
 
 void CompactorSA::stop() {
@@ -48,7 +60,7 @@ void CompactorSA::stop() {
 
 void CompactorSA::reset() {
     isRunning = false;
-    if (nodes) *nodes = initialState_;
+    workingNodes = initialState_;
     temperature = 1000.0f;
     iterationCount = 0;
     
@@ -64,8 +76,8 @@ void CompactorSA::reset() {
 
 void CompactorSA::restoreSnapshot() {
     isRunning = false;
-    if (nodes && !snapshotState.empty()) {
-        *nodes = snapshotState;
+    if (!snapshotState.empty()) {
+        workingNodes = snapshotState;
         
         refreshState();
         bestEnergy = currentEnergy;
@@ -79,10 +91,10 @@ float CompactorSA::calcWireLength() const {
     std::set<std::pair<int, int>> usedPorts;
 
     for (const auto& net : *nets) {
-        if (net.srcId < 0 || net.srcId >= (int)nodes->size()) continue;
-        if (net.dstId < 0 || net.dstId >= (int)nodes->size()) continue;
-        const auto& a = (*nodes)[net.srcId];
-        const auto& b = (*nodes)[net.dstId];
+        if (net.srcId < 0 || net.srcId >= (int)workingNodes.size()) continue;
+        if (net.dstId < 0 || net.dstId >= (int)workingNodes.size()) continue;
+        const auto& a = workingNodes[net.srcId];
+        const auto& b = workingNodes[net.dstId];
 
         auto aOuts = a.getWorldOutputs();
         auto bIns = b.getWorldInputs();
@@ -117,9 +129,9 @@ float CompactorSA::calcWireLength() const {
 
 float CompactorSA::calcOverlapArea() const {
     float total = 0.0f;
-    for (size_t i = 0; i < nodes->size(); i++) {
-        for (size_t j = i + 1; j < nodes->size(); j++) {
-            total += (float)(*nodes)[i].overlapArea((*nodes)[j]);
+    for (size_t i = 0; i < workingNodes.size(); i++) {
+        for (size_t j = i + 1; j < workingNodes.size(); j++) {
+            total += (float)workingNodes[i].overlapArea(workingNodes[j]);
         }
     }
     return total;
@@ -127,9 +139,9 @@ float CompactorSA::calcOverlapArea() const {
 
 float CompactorSA::calcOverlapAreaForNode(const FacilityNode& node, int skipIdx) const {
     float total = 0.0f;
-    for (int i = 0; i < (int)nodes->size(); i++) {
+    for (int i = 0; i < (int)workingNodes.size(); i++) {
         if (i == skipIdx) continue;
-        total += (float)node.overlapArea((*nodes)[i]);
+        total += (float)node.overlapArea(workingNodes[i]);
     }
     return total;
 }
@@ -137,11 +149,11 @@ float CompactorSA::calcOverlapAreaForNode(const FacilityNode& node, int skipIdx)
 float CompactorSA::calcConnectionPenalty() const {
     float violations = 0.0f;
     for (const auto& net : *nets) {
-        if (net.srcId < 0 || net.srcId >= (int)nodes->size()) continue;
-        if (net.dstId < 0 || net.dstId >= (int)nodes->size()) continue;
+        if (net.srcId < 0 || net.srcId >= (int)workingNodes.size()) continue;
+        if (net.dstId < 0 || net.dstId >= (int)workingNodes.size()) continue;
 
-        const auto& a = (*nodes)[net.srcId];
-        const auto& b = (*nodes)[net.dstId];
+        const auto& a = workingNodes[net.srcId];
+        const auto& b = workingNodes[net.dstId];
 
         int ax1 = a.x, ax2 = a.x + a.getW();
         int ay1 = a.y, ay2 = a.y + a.getH();
@@ -166,7 +178,7 @@ void CompactorSA::recalculateNetMetrics(int& outUnrouted, float& outBends, float
     outBends = 0;
     outIntersections = 0;
     if (grid && config.epsilon > 0) {
-        auto routes = Router::routeAll(*nodes, *nets, grid->width, grid->height, config.zeta, config.eta);
+        auto routes = Router::routeAll(workingNodes, *nets, grid->width, grid->height, config.zeta, config.eta);
         for (const auto& r : routes) {
             if (r.success) {
                 outUnrouted--;
@@ -180,7 +192,7 @@ void CompactorSA::recalculateNetMetrics(int& outUnrouted, float& outBends, float
 void CompactorSA::refreshState() {
     curWireLen = calcWireLength();
     curOverlap = calcOverlapArea();
-    curOOB = grid ? grid->calcOutOfBoundsPenalty(*nodes) : 0.0f;
+    curOOB = grid ? grid->calcOutOfBoundsPenalty(workingNodes) : 0.0f;
     curConn = calcConnectionPenalty();
     
     recalculateNetMetrics(curUnrouted, curBends, curIntersections);
@@ -190,13 +202,13 @@ void CompactorSA::refreshState() {
 }
 
 void CompactorSA::runBatch(int stepsPerFrame) {
-    if (!isRunning || !nodes || !nets || !grid) return;
+    if (!isRunning || !nets || !grid) return;
     if (temperature < config.minTemperature) {
         stopAndRestoreBest();
         return;
     }
 
-    int n = (int)nodes->size();
+    int n = (int)workingNodes.size();
     if (n == 0) return;
 
     for (int step = 0; step < stepsPerFrame; step++) {
@@ -212,7 +224,7 @@ void CompactorSA::runBatch(int stepsPerFrame) {
 }
 
 void CompactorSA::runHeadless(int totalSteps) {
-    if (!nodes || !nets || !grid) return;
+    if (!nets || !grid) return;
     for (int i = 0; i < totalSteps; i++) {
         perturbRandom();
         temperature *= config.coolingRate;
@@ -228,14 +240,14 @@ void CompactorSA::runHeadless(int totalSteps) {
 
 void CompactorSA::stopAndRestoreBest() {
     if (!bestValidState.empty()) {
-        *nodes = bestValidState;
+        workingNodes = bestValidState;
         if (grid && bestValidGridWidth > 0 && bestValidGridHeight > 0) {
             grid->width = bestValidGridWidth;
             grid->height = bestValidGridHeight;
         }
         currentEnergy = bestValidEnergy;
     } else {
-        *nodes = bestState;
+        workingNodes = bestState;
         currentEnergy = bestEnergy;
     }
     isRunning = false;
@@ -243,7 +255,7 @@ void CompactorSA::stopAndRestoreBest() {
 
 void CompactorSA::perturbRandom() {
     ThreadState ts;
-    ts.nodes = *nodes;
+    ts.nodes = workingNodes;
     ts.curWireLen = curWireLen;
     ts.curOverlap = curOverlap;
     ts.curOOB = curOOB;
@@ -255,7 +267,7 @@ void CompactorSA::perturbRandom() {
 
     perturbLocal(ts, temperature, rng_);
 
-    *nodes = ts.nodes;
+    workingNodes = ts.nodes;
     curWireLen = ts.curWireLen;
     curOverlap = ts.curOverlap;
     curOOB = ts.curOOB;
@@ -267,13 +279,13 @@ void CompactorSA::perturbRandom() {
 
     if (currentEnergy < bestEnergy) {
         bestEnergy = currentEnergy;
-        bestState = *nodes;
+        bestState = workingNodes;
     }
 
     if (curOverlap == 0 && curOOB == 0 && curUnrouted == 0) {
         if (currentEnergy < bestValidEnergy) {
             bestValidEnergy = currentEnergy;
-            bestValidState = *nodes;
+            bestValidState = workingNodes;
             bestValidGridWidth = grid->width;
             bestValidGridHeight = grid->height;
         }
@@ -359,7 +371,7 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
     float nextConn = 0; // Simplified or redundant if unrouted handles it
     
     int nextUnrouted; float nextBends, nextIntersects;
-    auto routes = Router::routeAll(state.nodes, *nets, grid->width, grid->height, config.zeta, config.eta);
+    auto routes = Router::routeAll(workingNodes, *nets, grid->width, grid->height, config.zeta, config.eta);
     nextUnrouted = (int)nets->size();
     nextBends = 0; nextIntersects = 0;
     for(const auto& r : routes) {
@@ -390,7 +402,7 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
 }
 
 void CompactorSA::runParallel(int nthreads, int totalSteps) {
-    if (!nodes || !nets || !grid) return;
+    if (!nets || !grid) return;
     if (isParallelRunning) return;
 
     threadCount = std::max(1, nthreads);
@@ -419,7 +431,7 @@ void CompactorSA::parallelWorker(int seed, int stepsPerThread) {
 
     {
         std::lock_guard<std::mutex> lock(stateMutex);
-        local.nodes = *nodes;
+        local.nodes = workingNodes;
         local.curWireLen = curWireLen;
         local.curOverlap = curOverlap;
         local.curOOB = curOOB;
@@ -439,7 +451,7 @@ void CompactorSA::parallelWorker(int seed, int stepsPerThread) {
         {
             std::lock_guard<std::mutex> lock(stateMutex);
             if (currentEnergy < local.energy - 0.001f) {
-                local.nodes = *nodes;
+                local.nodes = workingNodes;
                 local.curOverlap = curOverlap;
                 local.curOOB = curOOB;
                 local.curWireLen = curWireLen;
@@ -464,7 +476,7 @@ void CompactorSA::parallelWorker(int seed, int stepsPerThread) {
                 // Potential improvement, sync-push
                 std::lock_guard<std::mutex> lock(stateMutex);
                 if (local.energy < currentEnergy) {
-                    *nodes = local.nodes;
+                    workingNodes = local.nodes;
                     currentEnergy = local.energy;
                     curOverlap = local.curOverlap;
                     curOOB = local.curOOB;
@@ -476,12 +488,12 @@ void CompactorSA::parallelWorker(int seed, int stepsPerThread) {
 
                     if (currentEnergy < bestEnergy) {
                         bestEnergy = currentEnergy;
-                        bestState = *nodes;
+                        bestState = workingNodes;
                     }
                     if (local.curOverlap == 0 && local.curOOB == 0 && local.curUnrouted == 0) {
                         if (currentEnergy < bestValidEnergy) {
                             bestValidEnergy = currentEnergy;
-                            bestValidState = *nodes;
+                            bestValidState = workingNodes;
                             bestValidGridWidth = grid->width;
                             bestValidGridHeight = grid->height;
                         }
@@ -493,9 +505,9 @@ void CompactorSA::parallelWorker(int seed, int stepsPerThread) {
 }
 
 void CompactorSA::undoPerturb(int nodeIdx, int oldX, int oldY, int oldRot) {
-    if (nodeIdx >= 0 && nodeIdx < (int)nodes->size()) {
-        (*nodes)[nodeIdx].x = oldX;
-        (*nodes)[nodeIdx].y = oldY;
-        (*nodes)[nodeIdx].rotation = oldRot;
+    if (nodeIdx >= 0 && nodeIdx < (int)workingNodes.size()) {
+        workingNodes[nodeIdx].x = oldX;
+        workingNodes[nodeIdx].y = oldY;
+        workingNodes[nodeIdx].rotation = oldRot;
     }
 }

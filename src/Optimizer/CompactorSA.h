@@ -12,6 +12,10 @@
 /** 
  * @class CompactorSA
  * @brief Simulated Annealing core optimization engine for factory compaction.
+ * 
+ * MT-SA strategy adapted from:
+ * Vales et al., "A parallel optimization approach for controlling allele diversity in conservation schemes,"
+ * Mathematical Biosciences, Vol. 183, Issue 2, June 2003, pp. 161-173.
  */
 class CompactorSA {
 public:
@@ -33,7 +37,6 @@ public:
     float temperature = 1000.0f;
 
     // State
-    std::vector<FacilityNode>* nodes = nullptr;
     const std::vector<LogicNet>* nets = nullptr;
     FixedOutlineGrid* grid = nullptr;
 
@@ -55,12 +58,15 @@ public:
     mutable std::atomic<bool> isParallelRunning{false};
     mutable std::atomic<bool> requestAbort{false};
     
-    std::mutex stateMutex; // Protects current nodes and energy for cooperative mode
+    mutable std::mutex stateMutex; // Protects current nodes and energy for cooperative mode
 
     CompactorSA() : rng_(std::random_device{}()) {}
 
     /** @brief Initializes the optimizer with layout and constraints. */
-    void init(std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets, FixedOutlineGrid& grid);
+    void init(const std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets, FixedOutlineGrid& grid);
+    
+    /** @brief Thread-safe retrieval of current working nodes. */
+    void getLatestNodes(std::vector<FacilityNode>& outNodes) const;
     void start();
     void stop();
     void reset();
@@ -90,9 +96,9 @@ private:
     /** @brief Re-routes all nets and updates cumulative metrics (unrouted, bends, intersections). */
     void recalculateNetMetrics(int& outUnrouted, float& outBends, float& outIntersections) const;
 
-    std::mt19937 rng_;
-
+    std::vector<FacilityNode> workingNodes;
     std::vector<FacilityNode> initialState_;
+    std::mt19937 rng_;
 
     // Component tracking for O(N) delta updates
     float curWireLen = 0.0f;

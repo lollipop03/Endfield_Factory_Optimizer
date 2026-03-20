@@ -151,11 +151,8 @@ int main() {
                 sa.runBatch(gui.stepsPerFrame);
             }
             
-            // Thread-safe copy for UI
-            {
-                std::lock_guard<std::mutex> lock(sa.stateMutex);
-                nodes = *sa.nodes; // Sync main nodes from SA internal pointer
-            }
+            // Thread-safe update from SA internal state
+            sa.getLatestNodes(nodes);
 
             gui.isStale = true;
             routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);

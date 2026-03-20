@@ -99,7 +99,7 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
         ImGui::TextColored(ImVec4(0.7f, 0.7f, 0.7f, 1.0f), "NO"); // gray
     } else {
         float overlap = sa.calcOverlapArea();
-        float oob = sa.grid ? sa.grid->calcOutOfBoundsPenalty(*sa.nodes) : 0.0f;
+        float oob = sa.grid ? sa.grid->calcOutOfBoundsPenalty(nodes) : 0.0f;
         float conn = sa.calcConnectionPenalty();
 
         if (overlap > 0 || oob > 0 || conn > 0 || sa.curUnrouted > 0) {
