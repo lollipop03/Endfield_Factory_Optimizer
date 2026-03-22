@@ -10,6 +10,7 @@
 #include <cmath>
 #include <random>
 #include <set>
+#include <thread>
 #include <utility>
 
 void CompactorSA::init(const std::vector<FacilityNode>& n, const std::vector<LogicNet>& ne, FixedOutlineGrid& g) {
@@ -30,6 +31,23 @@ void CompactorSA::init(const std::vector<FacilityNode>& n, const std::vector<Log
 }
 
 void CompactorSA::getLatestNodes(std::vector<FacilityNode>& outNodes) const {
+    if (isParallelRunning) {
+        std::lock_guard<std::mutex> wlock(workerMutex);
+        const ThreadState* bestActive = nullptr;
+        float minEnergy = 1e18f;
+
+        for (const auto* ws : activeWorkerStates) {
+            if (ws && ws->energy < minEnergy) {
+                minEnergy = ws->energy;
+                bestActive = ws;
+            }
+        }
+
+        if (bestActive && minEnergy < currentEnergy) {
+            outNodes = bestActive->nodes;
+            return;
+        }
+    }
     std::lock_guard<std::mutex> lock(stateMutex);
     outNodes = workingNodes;
 }
@@ -241,10 +259,6 @@ void CompactorSA::runHeadless(int totalSteps) {
 void CompactorSA::stopAndRestoreBest() {
     if (!bestValidState.empty()) {
         workingNodes = bestValidState;
-        if (grid && bestValidGridWidth > 0 && bestValidGridHeight > 0) {
-            grid->width = bestValidGridWidth;
-            grid->height = bestValidGridHeight;
-        }
         currentEnergy = bestValidEnergy;
     } else {
         workingNodes = bestState;
@@ -371,7 +385,7 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
     float nextConn = 0; // Simplified or redundant if unrouted handles it
     
     int nextUnrouted; float nextBends, nextIntersects;
-    auto routes = Router::routeAll(workingNodes, *nets, grid->width, grid->height, config.zeta, config.eta);
+    auto routes = Router::routeAll(state.nodes, *nets, grid->width, grid->height, config.zeta, config.eta);
     nextUnrouted = (int)nets->size();
     nextBends = 0; nextIntersects = 0;
     for(const auto& r : routes) {
@@ -411,6 +425,11 @@ void CompactorSA::runParallel(int nthreads, int totalSteps) {
     
     refreshState();
 
+    {
+        std::lock_guard<std::mutex> lock(workerMutex);
+        activeWorkerStates.clear();
+    }
+
     std::vector<std::thread> workers;
     for (int i = 0; i < threadCount; i++) {
         workers.emplace_back(&CompactorSA::parallelWorker, this, (int)std::random_device{}() + i, totalSteps / threadCount);
@@ -427,6 +446,12 @@ void CompactorSA::runParallel(int nthreads, int totalSteps) {
 void CompactorSA::parallelWorker(int seed, int stepsPerThread) {
     std::mt19937 localRng(seed);
     ThreadState local;
+    
+    {
+        std::lock_guard<std::mutex> wlock(workerMutex);
+        activeWorkerStates.push_back(&local);
+    }
+
     float localT;
 
     {
@@ -467,10 +492,11 @@ void CompactorSA::parallelWorker(int seed, int stepsPerThread) {
         }
 
         // Inner moves
-        for (int r = 0; r < 20 && stepsCompleted < stepsPerThread; r++) {
+        for (int r = 0; r < 100 && stepsCompleted < stepsPerThread; r++) {
             float preEnergy = local.energy;
             perturbLocal(local, localT, localRng);
             stepsCompleted++;
+            iterationCount++;
 
             if (local.energy < preEnergy) {
                 // Potential improvement, sync-push

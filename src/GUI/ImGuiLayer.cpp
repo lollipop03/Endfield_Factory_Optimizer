@@ -86,7 +86,7 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
     // --- Stats ---
     ImGui::SeparatorText("Stats");
     ImGui::Text("Temperature: %.2f", sa.temperature);
-    ImGui::Text("Iteration:   %d", sa.iterationCount);
+    ImGui::Text("Iteration:   %d", sa.iterationCount.load());
     ImGui::Text("Energy:      %.2f", sa.currentEnergy);
 
     ImGui::Text("Status:      ");
@@ -109,6 +109,10 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
         }
     }
     ImGui::Text("Best Energy: %.1f", sa.bestEnergy);
+    if (sa.bestValidEnergy < 1e17f) {
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.3f, 1.0f), " (Valid: %.1f)", sa.bestValidEnergy);
+    }
 
     // Breakdown
     if (nodes.size() > 0) {

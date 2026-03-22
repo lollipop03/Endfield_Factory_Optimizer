@@ -10,6 +10,7 @@
 #include "raylib.h"
 #include "imgui.h"
 #include "rlImGui.h"
+#include <thread>
 
 // Constant for headless initialization steps
 const int HEADLESS_STEPS = 50;
@@ -158,7 +159,7 @@ int main() {
             routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
 
             // Auto-Shrink logic (Main thread oversees this to avoid grid races)
-            if (gui.autoShrink && (sa.iterationCount % 100 == 0)) {
+            if (gui.autoShrink) {
                 float overlap = sa.calcOverlapArea();
                 float oob = grid.calcOutOfBoundsPenalty(nodes);
                 float spacing = sa.calcConnectionPenalty();
@@ -166,12 +167,20 @@ int main() {
                 if (overlap == 0 && oob == 0 && spacing == 0 && sa.curUnrouted == 0) {
                     // Try to shrink width or height
                     if (grid.width > 5 && grid.height > 5) {
-                        if (sa.iterationCount % 200 == 0) grid.width--;
+                        if (sa.iterationCount.load() % 200 == 0) grid.width--;
                         else grid.height--;
                         
                         gui.gridWidth = grid.width;
                         gui.gridHeight = grid.height;
                         sa.refreshState(); // Recalculate with new grid
+
+                        // Since we shrunk, the current valid state (if overlap==0) is the new Best Valid for these dimensions
+                        if (sa.curOverlap == 0 && sa.curOOB == 0 && sa.curUnrouted == 0) {
+                            sa.bestValidState = sa.workingNodes;
+                            sa.bestValidEnergy = sa.currentEnergy;
+                            sa.bestValidGridWidth = grid.width;
+                            sa.bestValidGridHeight = grid.height;
+                        }
                     }
                 }
             }

@@ -141,9 +141,20 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
 
             if (current.g > costSoFar[current.y][current.x][current.dir]) continue;
 
+            // To prevent U-turns, we need to know where we came from
+            auto parentIt = cameFrom.find(std::make_tuple(current.x, current.y, current.dir));
+            int px = -1, py = -1;
+            if (parentIt != cameFrom.end()) {
+                px = std::get<0>(parentIt->second);
+                py = std::get<1>(parentIt->second);
+            }
+
             for (int i = 0; i < 4; i++) {
                 int nx = current.x + dx[i];
                 int ny = current.y + dy[i];
+                
+                if (nx == px && ny == py) continue; // Prevent 180-degree U-turn
+                
                 if (nx < 0 || nx >= maxW || ny < 0 || ny >= maxH) continue;
 
                 int nextDir = (dx[i] != 0) ? 1 : 2; 

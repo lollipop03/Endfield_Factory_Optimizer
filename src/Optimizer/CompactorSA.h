@@ -6,7 +6,6 @@
 #include <random>
 #include <cmath>
 #include <mutex>
-#include <thread>
 #include <atomic>
 
 /** 
@@ -33,6 +32,18 @@ public:
         float eta = 20.0f;      // intersection count penalty weight
     };
 
+    struct ThreadState {
+        std::vector<FacilityNode> nodes;
+        float curWireLen = 0.0f;
+        float curOverlap = 0.0f;
+        float curOOB = 0.0f;
+        float curConn = 0.0f;
+        int curUnrouted = 0;
+        float curBends = 0.0f;
+        float curIntersections = 0.0f;
+        float energy = 0.0f;
+    };
+
     SAConfig config;
     float temperature = 1000.0f;
 
@@ -41,7 +52,7 @@ public:
     FixedOutlineGrid* grid = nullptr;
 
     bool isRunning = false;
-    int iterationCount = 0;
+    std::atomic<int> iterationCount{0};
     float currentEnergy = 0.0f;
     float bestEnergy = 1e18f;
     std::vector<FacilityNode> bestState;
@@ -59,6 +70,14 @@ public:
     mutable std::atomic<bool> requestAbort{false};
     
     mutable std::mutex stateMutex; // Protects current nodes and energy for cooperative mode
+    mutable std::mutex workerMutex; // Protects activeWorkerStates list
+    std::vector<const ThreadState*> activeWorkerStates; // Pointers to local worker states for real-time polling
+
+    std::vector<FacilityNode> workingNodes;
+    float curWireLen = 0.0f;
+    float curOverlap = 0.0f;
+    float curOOB = 0.0f;
+    float curConn = 0.0f;
 
     CompactorSA() : rng_(std::random_device{}()) {}
 
@@ -92,31 +111,10 @@ public:
     /** @return Penalty for ports being inside buildings or disconnected. */
     float calcConnectionPenalty() const;
 
-private:
-    /** @brief Re-routes all nets and updates cumulative metrics (unrouted, bends, intersections). */
     void recalculateNetMetrics(int& outUnrouted, float& outBends, float& outIntersections) const;
 
-    std::vector<FacilityNode> workingNodes;
     std::vector<FacilityNode> initialState_;
     std::mt19937 rng_;
-
-    // Component tracking for O(N) delta updates
-    float curWireLen = 0.0f;
-    float curOverlap = 0.0f;
-    float curOOB = 0.0f;
-    float curConn = 0.0f;
-
-    struct ThreadState {
-        std::vector<FacilityNode> nodes;
-        float curWireLen = 0.0f;
-        float curOverlap = 0.0f;
-        float curOOB = 0.0f;
-        float curConn = 0.0f;
-        int curUnrouted = 0;
-        float curBends = 0.0f;
-        float curIntersections = 0.0f;
-        float energy = 0.0f;
-    };
 
     void stopAndRestoreBest();
     void perturbRandom();
