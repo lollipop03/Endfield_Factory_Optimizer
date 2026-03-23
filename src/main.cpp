@@ -287,7 +287,7 @@ int main() {
             appWindow.drawRoutes(routedNets);
             appWindow.drawFacilities(nodes);
             
-            if (!gui.dragFacilityId.empty() && !ImGui::GetIO().WantCaptureMouse) {
+            if (!gui.dragFacilityId.empty()) {
                 appWindow.drawDragPreview(gui.dragFacilityId);
             }
         }

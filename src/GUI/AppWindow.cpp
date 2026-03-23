@@ -186,9 +186,9 @@ void AppWindow::drawDragPreview(const std::string& typeId) {
     float h = ft->gridH * CELL_SIZE;
     Color col = getFacilityColor(typeId);
     Color fillCol = col;
-    fillCol.a = 120; // translucent
+    fillCol.a = 60; // Increased opacity to match actual placed node
     DrawRectangleV(pos, {w, h}, fillCol);
-    DrawRectangleLinesEx({pos.x, pos.y, w, h}, 2.0f, WHITE);
+    DrawRectangleLinesEx({pos.x, pos.y, w, h}, 2.5f, col); // Colored border instead of white
 }
 
 Color AppWindow::getFacilityColor(const std::string& typeId) const {
