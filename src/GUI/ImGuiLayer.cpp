@@ -14,11 +14,11 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
     requestApplyBest = false;
 
     ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(320, 600), ImGuiCond_Always); // Force width to 320
+    ImGui::SetNextWindowSize(ImVec2(350, 700), ImGuiCond_Always);
 
     ImGui::Begin("Endfield Factory Optimizer", nullptr, ImGuiWindowFlags_NoResize); // Fix width by disabling manual resize
 
-    ImGui::PushItemWidth(ImGui::GetWindowWidth() * 0.6f); // Limit items to 60% of window width
+    ImGui::PushItemWidth(ImGui::GetWindowWidth() * 0.5f); // Limit items to 60% of window width
 
     if (ImGui::BeginTabBar("MainTabs")) {
         if (ImGui::BeginTabItem("Controls")) {

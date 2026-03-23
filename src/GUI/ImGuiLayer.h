@@ -21,7 +21,7 @@ public:
     int gridHeight = 30;
 
     // Mock generator
-    int nodeCount = 15;
+    int nodeCount = 0;
 
     // Actions requested by user
     bool requestGenerate = false;

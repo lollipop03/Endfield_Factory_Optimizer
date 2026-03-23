@@ -22,6 +22,10 @@ int main() {
     // Window & Camera
     AppWindow appWindow;
     appWindow.init();
+    
+    // Grid setup (temporary sizing for camera centering)
+    int initialGridW = 30, initialGridH = 30;
+    appWindow.camera.target = { ((initialGridW / 2.0f) * AppWindow::CELL_SIZE) / 2.0f, (initialGridH * AppWindow::CELL_SIZE) / 2.0f };
 
     // Setup ImGui
     rlImGuiSetup(true); // true = dark theme
@@ -30,7 +34,7 @@ int main() {
     // State
     std::vector<FacilityNode> nodes;
     std::vector<LogicNet> nets;
-    FixedOutlineGrid grid(30, 30);
+    FixedOutlineGrid grid(initialGridW, initialGridH);
     CompactorSA sa;
     ImGuiLayer gui;
     std::vector<RoutedNet> routedNets;
@@ -99,6 +103,7 @@ int main() {
             gui.isStale = true;
             routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
             
+            gui.nodeCount++; // Increment node count for display/generation
             gui.requestAddFacility = false;
             gui.dragFacilityId = "";
         }
