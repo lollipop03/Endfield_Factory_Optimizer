@@ -11,6 +11,7 @@
 #include "imgui.h"
 #include "rlImGui.h"
 #include <thread>
+#include <algorithm>
 
 // Constant for headless initialization steps
 const int HEADLESS_STEPS = 50;
@@ -247,7 +248,29 @@ int main() {
 
         appWindow.handleInteraction(nodes);
 
-        if (appWindow.draggedNodeId != -1) {
+        if (appWindow.releasedNodeId != -1) {
+            Vector2 mouseScreen = GetMousePosition();
+            bool droppedOnUI = (mouseScreen.x >= 10 && mouseScreen.x <= 360 && mouseScreen.y >= 10 && mouseScreen.y <= 710);
+            if (droppedOnUI) { // Deleted by dropping on UI
+                int delId = appWindow.releasedNodeId;
+                nets.erase(std::remove_if(nets.begin(), nets.end(),
+                    [delId](const LogicNet& net) { return net.srcId == delId || net.dstId == delId; }
+                ), nets.end());
+                for (auto& net : nets) {
+                    if (net.srcId > delId) net.srcId--;
+                    if (net.dstId > delId) net.dstId--;
+                }
+                nodes.erase(nodes.begin() + delId);
+                
+                if (gui.nodeCount > 0) gui.nodeCount--;
+                sa.init(nodes, nets, grid);
+                gui.isStale = true;
+                routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
+            } else if (oldX != -1 && (nodes[appWindow.releasedNodeId].x != oldX || nodes[appWindow.releasedNodeId].y != oldY)) {
+                gui.isStale = true;
+                routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
+            }
+        } else if (appWindow.draggedNodeId != -1) {
             if (nodes[appWindow.draggedNodeId].x != oldX || nodes[appWindow.draggedNodeId].y != oldY) {
                 gui.isStale = true;
                 routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
@@ -263,6 +286,10 @@ int main() {
             appWindow.drawConnections(nodes, nets);
             appWindow.drawRoutes(routedNets);
             appWindow.drawFacilities(nodes);
+            
+            if (!gui.dragFacilityId.empty() && !ImGui::GetIO().WantCaptureMouse) {
+                appWindow.drawDragPreview(gui.dragFacilityId);
+            }
         }
         EndMode2D();
 

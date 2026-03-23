@@ -29,6 +29,7 @@ public:
 
     // Interaction state
     int draggedNodeId = -1;
+    int releasedNodeId = -1;
     Vector2 dragOffset = {0, 0};
 
     // Drawing
@@ -36,6 +37,8 @@ public:
     void drawGrid(const FixedOutlineGrid& grid);
     /** @brief Renders all facilities as colored AABBs. */
     void drawFacilities(const std::vector<FacilityNode>& nodes);
+    /** @brief Renders a preview outline snapping to the grid when dragging a facility from the UI. */
+    void drawDragPreview(const std::string& typeId);
     /** @brief Renders the logical 'as-the-crow-flies' connection lines. */
     void drawConnections(const std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets);
     /** @brief Renders the actual A* orthogonal belt paths. */

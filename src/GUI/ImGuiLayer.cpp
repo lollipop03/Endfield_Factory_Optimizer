@@ -13,7 +13,7 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
     requestReset = false;
     requestApplyBest = false;
 
-    ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(350, 700), ImGuiCond_Always);
 
     ImGui::Begin("Endfield Factory Optimizer", nullptr, ImGuiWindowFlags_NoResize); // Fix width by disabling manual resize
@@ -143,10 +143,9 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
             
             for (const auto& ft : GameData::instance().getFacilityTypes()) {
                 ImGui::Selectable(ft.displayName.c_str());
-                if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID)) {
+                if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID | ImGuiDragDropFlags_SourceNoPreviewTooltip)) {
                     // Set payload to carry the id string
                     ImGui::SetDragDropPayload("FACILITY_DRAG", ft.id.c_str(), ft.id.length() + 1);
-                    ImGui::Text("Placing %s", ft.displayName.c_str());
                     ImGui::EndDragDropSource();
                 }
             }
@@ -167,7 +166,12 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
         if (!dragFacilityId.empty() && !ImGui::GetIO().WantCaptureMouse) {
             requestAddFacility = true;
             dropPos = GetMousePosition();
+        } else {
+            dragFacilityId = ""; // Clear if dropped invalidly
         }
+    }
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && !requestAddFacility) {
+        dragFacilityId = ""; // Ensure it's cleared when not dragging
     }
 
     ImGui::PopItemWidth();
