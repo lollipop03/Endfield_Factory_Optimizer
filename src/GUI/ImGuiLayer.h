@@ -1,4 +1,5 @@
 #pragma once
+#include "raylib.h"
 #include "../Core/FacilityNode.h"
 #include "../Core/LogicNet.h"
 #include "../Optimizer/FixedOutlineGrid.h"
@@ -40,6 +41,11 @@ public:
     bool enableLP = false;
 
     char filename[128] = "layout.json";
+
+    // --- Drag and Drop State ---
+    bool requestAddFacility = false;
+    std::string dragFacilityId;
+    Vector2 dropPos = {0, 0};
 
     /** @brief Renders the floating ImGui interface with control widgets. */
     void render(const CompactorSA& sa, const FixedOutlineGrid& grid,

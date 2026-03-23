@@ -75,6 +75,33 @@ int main() {
     // Main loop
     while (!appWindow.shouldClose()) {
         // --- Handle GUI actions ---
+        if (gui.requestAddFacility) {
+            sa.stop();
+            Vector2 worldPos = GetScreenToWorld2D(gui.dropPos, appWindow.camera);
+            int gx = (int)round(worldPos.x / AppWindow::CELL_SIZE);
+            int gy = (int)round(worldPos.y / AppWindow::CELL_SIZE);
+            
+            FacilityNode newNode;
+            int maxId = -1;
+            for (const auto& n : nodes) if (n.id > maxId) maxId = n.id;
+            newNode.id = maxId + 1;
+            newNode.typeId = gui.dragFacilityId;
+            newNode.x = gx;
+            newNode.y = gy;
+            const auto* ft = GameData::instance().getFacilityType(newNode.typeId);
+            if (ft) {
+                newNode.baseW = ft->gridW;
+                newNode.baseH = ft->gridH;
+            }
+            nodes.push_back(newNode);
+            
+            sa.init(nodes, nets, grid);
+            gui.isStale = true;
+            routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
+            
+            gui.requestAddFacility = false;
+            gui.dragFacilityId = "";
+        }
         if (gui.requestGenerate) {
             sa.stop();
             grid.width = gui.gridWidth;

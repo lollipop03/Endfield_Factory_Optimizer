@@ -1,6 +1,7 @@
 /** @file ImGuiLayer.cpp - Main control panel UI implemented via Dear ImGui. */
 #include "ImGuiLayer.h"
 #include "imgui.h"
+#include "../Core/GameData.h"
 
 void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
                         const std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets,
@@ -18,6 +19,9 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
     ImGui::Begin("Endfield Factory Optimizer", nullptr, ImGuiWindowFlags_NoResize); // Fix width by disabling manual resize
 
     ImGui::PushItemWidth(ImGui::GetWindowWidth() * 0.6f); // Limit items to 60% of window width
+
+    if (ImGui::BeginTabBar("MainTabs")) {
+        if (ImGui::BeginTabItem("Controls")) {
 
     // --- Layout Generator ---
     ImGui::SeparatorText("Layout Generator");
@@ -129,6 +133,42 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
     ImGui::Separator();
     ImGui::Text("Nodes: %d | Nets: %d", (int)nodes.size(), (int)nets.size());
     ImGui::Text("FPS: %.0f", ImGui::GetIO().Framerate);
+
+            ImGui::EndTabItem();
+        } // End of "Controls" tab
+
+        if (ImGui::BeginTabItem("Facilities")) {
+            ImGui::Text("Drag and drop facilities to place them");
+            ImGui::Separator();
+            
+            for (const auto& ft : GameData::instance().getFacilityTypes()) {
+                ImGui::Selectable(ft.displayName.c_str());
+                if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID)) {
+                    // Set payload to carry the id string
+                    ImGui::SetDragDropPayload("FACILITY_DRAG", ft.id.c_str(), ft.id.length() + 1);
+                    ImGui::Text("Placing %s", ft.displayName.c_str());
+                    ImGui::EndDragDropSource();
+                }
+            }
+            ImGui::EndTabItem();
+        } // End of "Facilities" tab
+
+        ImGui::EndTabBar();
+    }
+
+    // Handle drag and drop on Raylib canvas
+    if (const ImGuiPayload* payload = ImGui::GetDragDropPayload()) {
+        if (payload->IsDataType("FACILITY_DRAG")) {
+            dragFacilityId = (const char*)payload->Data;
+        }
+    }
+    
+    if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+        if (!dragFacilityId.empty() && !ImGui::GetIO().WantCaptureMouse) {
+            requestAddFacility = true;
+            dropPos = GetMousePosition();
+        }
+    }
 
     ImGui::PopItemWidth();
     ImGui::End();
