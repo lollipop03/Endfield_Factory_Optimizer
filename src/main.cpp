@@ -11,6 +11,7 @@
 #include "imgui.h"
 #include "rlImGui.h"
 #include <thread>
+#include <algorithm>
 
 // Constant for headless initialization steps
 const int HEADLESS_STEPS = 50;
@@ -22,6 +23,10 @@ int main() {
     // Window & Camera
     AppWindow appWindow;
     appWindow.init();
+    
+    // Grid setup (temporary sizing for camera centering)
+    int initialGridW = 30, initialGridH = 30;
+    appWindow.camera.target = { ((initialGridW / 2.0f) * AppWindow::CELL_SIZE) / 2.0f, (initialGridH * AppWindow::CELL_SIZE) / 2.0f };
 
     // Setup ImGui
     rlImGuiSetup(true); // true = dark theme
@@ -30,7 +35,7 @@ int main() {
     // State
     std::vector<FacilityNode> nodes;
     std::vector<LogicNet> nets;
-    FixedOutlineGrid grid(30, 30);
+    FixedOutlineGrid grid(initialGridW, initialGridH);
     CompactorSA sa;
     ImGuiLayer gui;
     std::vector<RoutedNet> routedNets;
@@ -75,6 +80,34 @@ int main() {
     // Main loop
     while (!appWindow.shouldClose()) {
         // --- Handle GUI actions ---
+        if (gui.requestAddFacility) {
+            sa.stop();
+            Vector2 worldPos = GetScreenToWorld2D(gui.dropPos, appWindow.camera);
+            int gx = (int)round(worldPos.x / AppWindow::CELL_SIZE);
+            int gy = (int)round(worldPos.y / AppWindow::CELL_SIZE);
+            
+            FacilityNode newNode;
+            int maxId = -1;
+            for (const auto& n : nodes) if (n.id > maxId) maxId = n.id;
+            newNode.id = maxId + 1;
+            newNode.typeId = gui.dragFacilityId;
+            newNode.x = gx;
+            newNode.y = gy;
+            const auto* ft = GameData::instance().getFacilityType(newNode.typeId);
+            if (ft) {
+                newNode.baseW = ft->gridW;
+                newNode.baseH = ft->gridH;
+            }
+            nodes.push_back(newNode);
+            
+            sa.init(nodes, nets, grid);
+            gui.isStale = true;
+            routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
+            
+            gui.nodeCount++; // Increment node count for display/generation
+            gui.requestAddFacility = false;
+            gui.dragFacilityId = "";
+        }
         if (gui.requestGenerate) {
             sa.stop();
             grid.width = gui.gridWidth;
@@ -215,7 +248,29 @@ int main() {
 
         appWindow.handleInteraction(nodes);
 
-        if (appWindow.draggedNodeId != -1) {
+        if (appWindow.releasedNodeId != -1) {
+            Vector2 mouseScreen = GetMousePosition();
+            bool droppedOnUI = (mouseScreen.x >= 10 && mouseScreen.x <= 360 && mouseScreen.y >= 10 && mouseScreen.y <= 710);
+            if (droppedOnUI) { // Deleted by dropping on UI
+                int delId = appWindow.releasedNodeId;
+                nets.erase(std::remove_if(nets.begin(), nets.end(),
+                    [delId](const LogicNet& net) { return net.srcId == delId || net.dstId == delId; }
+                ), nets.end());
+                for (auto& net : nets) {
+                    if (net.srcId > delId) net.srcId--;
+                    if (net.dstId > delId) net.dstId--;
+                }
+                nodes.erase(nodes.begin() + delId);
+                
+                if (gui.nodeCount > 0) gui.nodeCount--;
+                sa.init(nodes, nets, grid);
+                gui.isStale = true;
+                routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
+            } else if (oldX != -1 && (nodes[appWindow.releasedNodeId].x != oldX || nodes[appWindow.releasedNodeId].y != oldY)) {
+                gui.isStale = true;
+                routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
+            }
+        } else if (appWindow.draggedNodeId != -1) {
             if (nodes[appWindow.draggedNodeId].x != oldX || nodes[appWindow.draggedNodeId].y != oldY) {
                 gui.isStale = true;
                 routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
@@ -231,6 +286,10 @@ int main() {
             appWindow.drawConnections(nodes, nets);
             appWindow.drawRoutes(routedNets);
             appWindow.drawFacilities(nodes);
+            
+            if (!gui.dragFacilityId.empty()) {
+                appWindow.drawDragPreview(gui.dragFacilityId);
+            }
         }
         EndMode2D();
 

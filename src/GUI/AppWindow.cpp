@@ -1,5 +1,6 @@
 /** @file AppWindow.cpp - Raylib window management and 2D rendering logic. */
 #include "AppWindow.h"
+#include "../Core/GameData.h"
 #include "imgui.h"
 #include <unordered_map>
 #include <cmath>
@@ -33,7 +34,13 @@ void AppWindow::endFrame() {
 }
 
 void AppWindow::handleInteraction(std::vector<FacilityNode>& nodes) {
-    if (ImGui::GetIO().WantCaptureMouse) return;
+    releasedNodeId = -1;
+    if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
+        releasedNodeId = draggedNodeId;
+        draggedNodeId = -1;
+    }
+
+    if (ImGui::GetIO().WantCaptureMouse && draggedNodeId == -1) return;
 
     // Zoom with scroll wheel
     float wheel = GetMouseWheelMove();
@@ -86,10 +93,6 @@ void AppWindow::handleInteraction(std::vector<FacilityNode>& nodes) {
             camera.target.x -= delta.x / camera.zoom;
             camera.target.y -= delta.y / camera.zoom;
         }
-    }
-
-    if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
-        draggedNodeId = -1;
     }
 }
 
@@ -169,6 +172,23 @@ void AppWindow::drawRoutes(const std::vector<RoutedNet>& routedNets) {
         Vector2 pend = gridToScreen(rNet.path.back().x + 0.5f, rNet.path.back().y + 0.5f);
         DrawCircleV(pend, 2.5f, {0, 200, 100, 255});
     }
+}
+
+void AppWindow::drawDragPreview(const std::string& typeId) {
+    const auto* ft = GameData::instance().getFacilityType(typeId);
+    if (!ft) return;
+    Vector2 worldPos = GetScreenToWorld2D(GetMousePosition(), camera);
+    int gx = (int)round(worldPos.x / CELL_SIZE);
+    int gy = (int)round(worldPos.y / CELL_SIZE);
+    
+    Vector2 pos = gridToScreen((float)gx, (float)gy);
+    float w = ft->gridW * CELL_SIZE;
+    float h = ft->gridH * CELL_SIZE;
+    Color col = getFacilityColor(typeId);
+    Color fillCol = col;
+    fillCol.a = 60; // Increased opacity to match actual placed node
+    DrawRectangleV(pos, {w, h}, fillCol);
+    DrawRectangleLinesEx({pos.x, pos.y, w, h}, 2.5f, col); // Colored border instead of white
 }
 
 Color AppWindow::getFacilityColor(const std::string& typeId) const {
