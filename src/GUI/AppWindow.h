@@ -32,6 +32,10 @@ public:
     int releasedNodeId = -1;
     Vector2 dragOffset = {0, 0};
 
+    int connectingSrcNodeId = -1;
+    int requestConnectSrc = -1;
+    int requestConnectDst = -1;
+
     // Drawing
     /** @brief Renders the background grid and bounding box. */
     void drawGrid(const FixedOutlineGrid& grid);

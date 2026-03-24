@@ -40,14 +40,8 @@ int main() {
     ImGuiLayer gui;
     std::vector<RoutedNet> routedNets;
 
-    // Generate an initial mock layout
-    {
-        auto layout = BlueprintParser::generateMockLayout(gui.nodeCount, grid.width * 2, grid.height * 2);
-        nodes = std::move(layout.nodes);
-        nets = std::move(layout.nets);
-        sa.init(nodes, nets, grid);
-        sa.runHeadless(HEADLESS_STEPS);
-    }
+    // Start with empty layout
+    sa.init(nodes, nets, grid);
     auto applyLPAndShrink = [&]() {
         if (gui.enableLP) {
             float overlap = sa.calcOverlapArea();
@@ -102,31 +96,9 @@ int main() {
             
             sa.init(nodes, nets, grid);
             gui.isStale = true;
-            routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
             
-            gui.nodeCount++; // Increment node count for display/generation
             gui.requestAddFacility = false;
             gui.dragFacilityId = "";
-        }
-        if (gui.requestGenerate) {
-            sa.stop();
-            grid.width = gui.gridWidth;
-            grid.height = gui.gridHeight;
-            auto layout = BlueprintParser::generateMockLayout(gui.nodeCount, grid.width * 2, grid.height * 2);
-            nodes = std::move(layout.nodes);
-            nets = std::move(layout.nets);
-            routedNets.clear(); // Clear any old pipes from visualization
-            sa.temperature = gui.saConfig.initialTemp;
-            sa.config = gui.saConfig;
-            sa.init(nodes, nets, grid);
-
-            if (gui.preOptimize) {
-                sa.runHeadless(HEADLESS_STEPS);
-            }
-            applyLPAndShrink();
-            gui.requestGenerate = false;
-            gui.gridWidth = grid.width;
-            gui.gridHeight = grid.height;
         }
         if (gui.requestStart) {
             grid.width = gui.gridWidth;
@@ -252,17 +224,12 @@ int main() {
             Vector2 mouseScreen = GetMousePosition();
             bool droppedOnUI = (mouseScreen.x >= 10 && mouseScreen.x <= 360 && mouseScreen.y >= 10 && mouseScreen.y <= 710);
             if (droppedOnUI) { // Deleted by dropping on UI
-                int delId = appWindow.releasedNodeId;
+                int delId = nodes[appWindow.releasedNodeId].id;
                 nets.erase(std::remove_if(nets.begin(), nets.end(),
                     [delId](const LogicNet& net) { return net.srcId == delId || net.dstId == delId; }
                 ), nets.end());
-                for (auto& net : nets) {
-                    if (net.srcId > delId) net.srcId--;
-                    if (net.dstId > delId) net.dstId--;
-                }
-                nodes.erase(nodes.begin() + delId);
+                nodes.erase(nodes.begin() + appWindow.releasedNodeId);
                 
-                if (gui.nodeCount > 0) gui.nodeCount--;
                 sa.init(nodes, nets, grid);
                 gui.isStale = true;
                 routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
@@ -274,6 +241,51 @@ int main() {
             if (nodes[appWindow.draggedNodeId].x != oldX || nodes[appWindow.draggedNodeId].y != oldY) {
                 gui.isStale = true;
                 routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
+            }
+        }
+
+        // Process drag-and-drop connections
+        if (appWindow.requestConnectSrc != -1 && appWindow.requestConnectDst != -1) {
+            int s = appWindow.requestConnectSrc;
+            int d = appWindow.requestConnectDst;
+            appWindow.requestConnectSrc = -1;
+            appWindow.requestConnectDst = -1;
+
+            if (s >= 0 && s < (int)nodes.size() && d >= 0 && d < (int)nodes.size() && s != d) {
+                bool exists = false;
+                for (const auto& net : nets) {
+                    if (net.srcId == s && net.dstId == d) { exists = true; break; }
+                }
+                if (!exists) {
+                    LogicNet newNet;
+                    newNet.srcId = s;
+                    newNet.dstId = d;
+                    newNet.itemId = "manual_link";
+                    
+                    const auto* srcRecipe = GameData::instance().getRecipe(nodes[s].recipeId);
+                    const auto* dstRecipe = GameData::instance().getRecipe(nodes[d].recipeId);
+                    if (srcRecipe && dstRecipe) {
+                        for (const auto& out : srcRecipe->outputs) {
+                            bool found = false;
+                            for (const auto& in : dstRecipe->inputs) {
+                                if (in.itemId == out.itemId) {
+                                    newNet.itemId = out.itemId;
+                                    found = true; break;
+                                }
+                            }
+                            if (found) break;
+                        }
+                    }
+                    
+                    nets.push_back(newNet);
+                    nodes[s].connectedNodeIds.push_back(d);
+                    nodes[d].connectedNodeIds.push_back(s);
+                    
+                    sa.stop();
+                    sa.init(nodes, nets, grid);
+                    gui.isStale = true;
+                    routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
+                }
             }
         }
 

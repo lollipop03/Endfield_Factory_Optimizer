@@ -7,7 +7,6 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
                         const std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets,
                         const std::vector<RoutedNet>& routedNets) {
     // Reset action flags
-    requestGenerate = false;
     requestStart = false;
     requestStop = false;
     requestReset = false;
@@ -21,16 +20,25 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
     ImGui::PushItemWidth(ImGui::GetWindowWidth() * 0.5f); // Limit items to 60% of window width
 
     if (ImGui::BeginTabBar("MainTabs")) {
+        if (ImGui::BeginTabItem("Facilities")) {
+            ImGui::Text("Drag and drop facilities to place them");
+            ImGui::Separator();
+            
+            for (const auto& ft : GameData::instance().getFacilityTypes()) {
+                ImGui::Selectable(ft.displayName.c_str());
+                if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID | ImGuiDragDropFlags_SourceNoPreviewTooltip)) {
+                    // Set payload to carry the id string
+                    ImGui::SetDragDropPayload("FACILITY_DRAG", ft.id.c_str(), ft.id.length() + 1);
+                    ImGui::EndDragDropSource();
+                }
+            }
+            ImGui::EndTabItem();
+        } // End of "Facilities" tab
+
         if (ImGui::BeginTabItem("Controls")) {
 
-    // --- Layout Generator ---
-    ImGui::SeparatorText("Layout Generator");
-    ImGui::SliderInt("Node Count", &nodeCount, 5, 40);
-    ImGui::Checkbox("Pre-Optimize", &preOptimize);
-    if (ImGui::Button("Generate Layout", ImVec2(-1, 0))) {
-        requestGenerate = true;
-    }
-
+    // --- File IO ---
+    ImGui::SeparatorText("File & Project");
     ImGui::InputText("Filename", filename, sizeof(filename));
     if (ImGui::Button("Save Layout", ImVec2(150, 0))) {
         requestSave = true;
@@ -136,21 +144,6 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
 
             ImGui::EndTabItem();
         } // End of "Controls" tab
-
-        if (ImGui::BeginTabItem("Facilities")) {
-            ImGui::Text("Drag and drop facilities to place them");
-            ImGui::Separator();
-            
-            for (const auto& ft : GameData::instance().getFacilityTypes()) {
-                ImGui::Selectable(ft.displayName.c_str());
-                if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID | ImGuiDragDropFlags_SourceNoPreviewTooltip)) {
-                    // Set payload to carry the id string
-                    ImGui::SetDragDropPayload("FACILITY_DRAG", ft.id.c_str(), ft.id.length() + 1);
-                    ImGui::EndDragDropSource();
-                }
-            }
-            ImGui::EndTabItem();
-        } // End of "Facilities" tab
 
         ImGui::EndTabBar();
     }

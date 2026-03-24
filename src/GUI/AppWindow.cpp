@@ -35,12 +35,40 @@ void AppWindow::endFrame() {
 
 void AppWindow::handleInteraction(std::vector<FacilityNode>& nodes) {
     releasedNodeId = -1;
+    requestConnectSrc = -1;
+    requestConnectDst = -1;
+
+    if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) && connectingSrcNodeId != -1) {
+        connectingSrcNodeId = -1;
+    }
+
     if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
         releasedNodeId = draggedNodeId;
         draggedNodeId = -1;
+
+        if (connectingSrcNodeId != -1) {
+            Vector2 mouseWorldPos = GetScreenToWorld2D(GetMousePosition(), camera);
+            float gx = mouseWorldPos.x / CELL_SIZE;
+            float gy = mouseWorldPos.y / CELL_SIZE;
+
+            int dstNodeId = -1;
+            for (int i = (int)nodes.size() - 1; i >= 0; i--) {
+                const auto& n = nodes[i];
+                if (gx >= n.x && gx <= n.x + n.getW() && gy >= n.y && gy <= n.y + n.getH()) {
+                    dstNodeId = i;
+                    break;
+                }
+            }
+
+            if (dstNodeId != -1 && dstNodeId != connectingSrcNodeId) {
+                requestConnectSrc = connectingSrcNodeId;
+                requestConnectDst = dstNodeId;
+            }
+            connectingSrcNodeId = -1;
+        }
     }
 
-    if (ImGui::GetIO().WantCaptureMouse && draggedNodeId == -1) return;
+    if (ImGui::GetIO().WantCaptureMouse && draggedNodeId == -1 && connectingSrcNodeId == -1) return;
 
     // Zoom with scroll wheel
     float wheel = GetMouseWheelMove();
@@ -71,13 +99,22 @@ void AppWindow::handleInteraction(std::vector<FacilityNode>& nodes) {
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         // Find if a node was clicked
         draggedNodeId = -1;
+        connectingSrcNodeId = -1;
+        int clickedNodeId = -1;
         for (int i = (int)nodes.size() - 1; i >= 0; i--) { // Reverse order for top-most selection
             const auto& n = nodes[i];
             if (gx >= n.x && gx <= n.x + n.getW() &&
                 gy >= n.y && gy <= n.y + n.getH()) {
-                draggedNodeId = i;
+                clickedNodeId = i;
                 dragOffset = {gx - n.x, gy - n.y};
                 break;
+            }
+        }
+        if (clickedNodeId != -1) {
+            if (IsKeyDown(KEY_LEFT_SHIFT)) {
+                connectingSrcNodeId = clickedNodeId;
+            } else {
+                draggedNodeId = clickedNodeId;
             }
         }
     }
@@ -87,7 +124,7 @@ void AppWindow::handleInteraction(std::vector<FacilityNode>& nodes) {
             // Drag node with grid snapping
             nodes[draggedNodeId].x = (int)round(gx - dragOffset.x);
             nodes[draggedNodeId].y = (int)round(gy - dragOffset.y);
-        } else {
+        } else if (connectingSrcNodeId == -1) {
             // Background Panning (Map-like)
             Vector2 delta = GetMouseDelta();
             camera.target.x -= delta.x / camera.zoom;
@@ -146,16 +183,25 @@ void AppWindow::drawFacilities(const std::vector<FacilityNode>& nodes) {
 
 void AppWindow::drawConnections(const std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets) {
     for (const auto& net : nets) {
-        if (net.srcId < 0 || net.srcId >= (int)nodes.size()) continue;
-        if (net.dstId < 0 || net.dstId >= (int)nodes.size()) continue;
+        const FacilityNode* a = nullptr;
+        const FacilityNode* b = nullptr;
+        for (const auto& n : nodes) {
+            if (n.id == net.srcId) a = &n;
+            if (n.id == net.dstId) b = &n;
+        }
+        if (!a || !b) continue;
 
-        const auto& a = nodes[net.srcId];
-        const auto& b = nodes[net.dstId];
-
-        Vector2 start = gridToScreen(a.centerX(), a.centerY());
-        Vector2 end = gridToScreen(b.centerX(), b.centerY());
+        Vector2 start = gridToScreen(a->centerX(), a->centerY());
+        Vector2 end = gridToScreen(b->centerX(), b->centerY());
 
         DrawLineEx(start, end, 1.0f, {255, 255, 100, 60});
+    }
+
+    if (connectingSrcNodeId != -1 && connectingSrcNodeId < (int)nodes.size()) {
+        const auto& srcNode = nodes[connectingSrcNodeId];
+        Vector2 start = gridToScreen(srcNode.centerX(), srcNode.centerY());
+        Vector2 end = GetScreenToWorld2D(GetMousePosition(), camera);
+        DrawLineEx(start, end, 2.0f, {100, 200, 255, 180});
     }
 }
 

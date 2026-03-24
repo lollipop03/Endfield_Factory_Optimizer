@@ -27,6 +27,7 @@ CMakeLists.txt.user
 
 # --- IDEs & Editors ---
 .vscode/
+.agents/
 .idea/
 cmake-build-*/
 *.swp

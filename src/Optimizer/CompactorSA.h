@@ -49,6 +49,7 @@ public:
 
     // State
     const std::vector<LogicNet>* nets = nullptr;
+    std::vector<std::pair<int, int>> mappedNetIndices;
     FixedOutlineGrid* grid = nullptr;
 
     bool isRunning = false;
