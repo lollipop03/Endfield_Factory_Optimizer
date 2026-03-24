@@ -20,11 +20,7 @@ public:
     int gridWidth = 30;
     int gridHeight = 30;
 
-    // Mock generator
-    int nodeCount = 0;
-
     // Actions requested by user
-    bool requestGenerate = false;
     bool requestStart = false;
     bool requestStop = false;
     bool requestReset = false;
@@ -37,7 +33,6 @@ public:
     bool isStale = true;
     bool boundsChanged = false;
     bool autoShrink = true;
-    bool preOptimize = true;
     bool enableLP = false;
 
     char filename[128] = "layout.json";

@@ -40,14 +40,8 @@ int main() {
     ImGuiLayer gui;
     std::vector<RoutedNet> routedNets;
 
-    // Generate an initial mock layout
-    {
-        auto layout = BlueprintParser::generateMockLayout(gui.nodeCount, grid.width * 2, grid.height * 2);
-        nodes = std::move(layout.nodes);
-        nets = std::move(layout.nets);
-        sa.init(nodes, nets, grid);
-        sa.runHeadless(HEADLESS_STEPS);
-    }
+    // Start with empty layout
+    sa.init(nodes, nets, grid);
     auto applyLPAndShrink = [&]() {
         if (gui.enableLP) {
             float overlap = sa.calcOverlapArea();
@@ -102,31 +96,9 @@ int main() {
             
             sa.init(nodes, nets, grid);
             gui.isStale = true;
-            routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
             
-            gui.nodeCount++; // Increment node count for display/generation
             gui.requestAddFacility = false;
             gui.dragFacilityId = "";
-        }
-        if (gui.requestGenerate) {
-            sa.stop();
-            grid.width = gui.gridWidth;
-            grid.height = gui.gridHeight;
-            auto layout = BlueprintParser::generateMockLayout(gui.nodeCount, grid.width * 2, grid.height * 2);
-            nodes = std::move(layout.nodes);
-            nets = std::move(layout.nets);
-            routedNets.clear(); // Clear any old pipes from visualization
-            sa.temperature = gui.saConfig.initialTemp;
-            sa.config = gui.saConfig;
-            sa.init(nodes, nets, grid);
-
-            if (gui.preOptimize) {
-                sa.runHeadless(HEADLESS_STEPS);
-            }
-            applyLPAndShrink();
-            gui.requestGenerate = false;
-            gui.gridWidth = grid.width;
-            gui.gridHeight = grid.height;
         }
         if (gui.requestStart) {
             grid.width = gui.gridWidth;
@@ -258,7 +230,6 @@ int main() {
                 ), nets.end());
                 nodes.erase(nodes.begin() + appWindow.releasedNodeId);
                 
-                if (gui.nodeCount > 0) gui.nodeCount--;
                 sa.init(nodes, nets, grid);
                 gui.isStale = true;
                 routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
