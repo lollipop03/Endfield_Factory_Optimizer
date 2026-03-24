@@ -277,6 +277,51 @@ int main() {
             }
         }
 
+        // Process drag-and-drop connections
+        if (appWindow.requestConnectSrc != -1 && appWindow.requestConnectDst != -1) {
+            int s = appWindow.requestConnectSrc;
+            int d = appWindow.requestConnectDst;
+            appWindow.requestConnectSrc = -1;
+            appWindow.requestConnectDst = -1;
+
+            if (s >= 0 && s < (int)nodes.size() && d >= 0 && d < (int)nodes.size() && s != d) {
+                bool exists = false;
+                for (const auto& net : nets) {
+                    if (net.srcId == s && net.dstId == d) { exists = true; break; }
+                }
+                if (!exists) {
+                    LogicNet newNet;
+                    newNet.srcId = s;
+                    newNet.dstId = d;
+                    newNet.itemId = "manual_link";
+                    
+                    const auto* srcRecipe = GameData::instance().getRecipe(nodes[s].recipeId);
+                    const auto* dstRecipe = GameData::instance().getRecipe(nodes[d].recipeId);
+                    if (srcRecipe && dstRecipe) {
+                        for (const auto& out : srcRecipe->outputs) {
+                            bool found = false;
+                            for (const auto& in : dstRecipe->inputs) {
+                                if (in.itemId == out.itemId) {
+                                    newNet.itemId = out.itemId;
+                                    found = true; break;
+                                }
+                            }
+                            if (found) break;
+                        }
+                    }
+                    
+                    nets.push_back(newNet);
+                    nodes[s].connectedNodeIds.push_back(d);
+                    nodes[d].connectedNodeIds.push_back(s);
+                    
+                    sa.stop();
+                    sa.init(nodes, nets, grid);
+                    gui.isStale = true;
+                    routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
+                }
+            }
+        }
+
         // --- Render ---
         appWindow.beginFrame();
 
