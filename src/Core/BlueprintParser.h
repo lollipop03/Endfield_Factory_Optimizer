@@ -14,9 +14,6 @@ public:
         std::vector<LogicNet> nets;
     };
 
-    /** @brief (tmp feature) Generates a randomized, recipe-valid factory layout. */
-    static Layout generateMockLayout(int nodeCount, int scatterWidth = 60, int scatterHeight = 60);
-
     /** @brief Serializes the layout to a JSON file. */
     static bool saveLayout(const Layout& layout, const std::string& path);
 

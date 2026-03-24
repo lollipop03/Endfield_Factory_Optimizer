@@ -10,6 +10,16 @@
 
 #include <nlohmann/json_fwd.hpp>
 
+/** @brief 2D coordinate on the layout grid, including outward normal direction. */
+struct Port {
+    int x, y;
+    int dx, dy; // Direction normal pointing out of the building
+
+    bool operator==(const Port& o) const {
+        return x == o.x && y == o.y && dx == o.dx && dy == o.dy;
+    }
+};
+
 /** @brief Metadata for a facility ingame. */
 struct FacilityType {
     std::string id;
@@ -18,6 +28,9 @@ struct FacilityType {
     int tier = 1;
     int gridW = 3;
     int gridH = 3;
+
+    std::vector<Port> inputPorts;
+    std::vector<Port> outputPorts;
 };
 
 /** @brief Logical item IO for a recipe. */

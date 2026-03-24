@@ -1,12 +1,5 @@
 #pragma once
-#include <string>
-#include <vector>
-
-/** @brief 2D coordinate on the layout grid, including outward normal direction. */
-struct Port {
-    int x, y;
-    int dx, dy; // Direction normal pointing out of the building
-};
+#include "GameData.h"
 
 /** @brief Represents a physical instance of a facility in the layout. */
 struct FacilityNode {
@@ -43,6 +36,9 @@ struct FacilityNode {
     // --- I/O Ports ---
     /** @return Logical port positions before rotation. */
     std::vector<Port> getLocalInputs() const {
+        const auto* ft = GameData::instance().getFacilityType(typeId);
+        if (ft && !ft->inputPorts.empty()) return ft->inputPorts;
+
         std::vector<Port> res;
         if (baseH > baseW) {
             for (int y = 0; y < baseH; y++) res.push_back({0, y, -1, 0});
@@ -53,6 +49,9 @@ struct FacilityNode {
     }
 
     std::vector<Port> getLocalOutputs() const {
+        const auto* ft = GameData::instance().getFacilityType(typeId);
+        if (ft && !ft->outputPorts.empty()) return ft->outputPorts;
+
         std::vector<Port> res;
         if (baseH > baseW) {
             for (int y = 0; y < baseH; y++) res.push_back({baseW - 1, y, 1, 0});
