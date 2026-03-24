@@ -252,15 +252,11 @@ int main() {
             Vector2 mouseScreen = GetMousePosition();
             bool droppedOnUI = (mouseScreen.x >= 10 && mouseScreen.x <= 360 && mouseScreen.y >= 10 && mouseScreen.y <= 710);
             if (droppedOnUI) { // Deleted by dropping on UI
-                int delId = appWindow.releasedNodeId;
+                int delId = nodes[appWindow.releasedNodeId].id;
                 nets.erase(std::remove_if(nets.begin(), nets.end(),
                     [delId](const LogicNet& net) { return net.srcId == delId || net.dstId == delId; }
                 ), nets.end());
-                for (auto& net : nets) {
-                    if (net.srcId > delId) net.srcId--;
-                    if (net.dstId > delId) net.dstId--;
-                }
-                nodes.erase(nodes.begin() + delId);
+                nodes.erase(nodes.begin() + appWindow.releasedNodeId);
                 
                 if (gui.nodeCount > 0) gui.nodeCount--;
                 sa.init(nodes, nets, grid);

@@ -17,6 +17,17 @@ void CompactorSA::init(const std::vector<FacilityNode>& n, const std::vector<Log
     workingNodes = n;
     nets = &ne;
     grid = &g;
+
+    mappedNetIndices.clear();
+    for (const auto& net : ne) {
+        int s = -1, d = -1;
+        for (size_t i = 0; i < workingNodes.size(); i++) {
+            if (workingNodes[i].id == net.srcId) s = (int)i;
+            if (workingNodes[i].id == net.dstId) d = (int)i;
+        }
+        if (s != -1 && d != -1) mappedNetIndices.push_back({s, d});
+    }
+
     initialState_ = workingNodes;
     refreshState();
     bestEnergy = currentEnergy;
@@ -108,11 +119,9 @@ float CompactorSA::calcWireLength() const {
     float total = 0.0f;
     std::set<std::pair<int, int>> usedPorts;
 
-    for (const auto& net : *nets) {
-        if (net.srcId < 0 || net.srcId >= (int)workingNodes.size()) continue;
-        if (net.dstId < 0 || net.dstId >= (int)workingNodes.size()) continue;
-        const auto& a = workingNodes[net.srcId];
-        const auto& b = workingNodes[net.dstId];
+    for (const auto& netP : mappedNetIndices) {
+        const auto& a = workingNodes[netP.first];
+        const auto& b = workingNodes[netP.second];
 
         auto aOuts = a.getWorldOutputs();
         auto bIns = b.getWorldInputs();
@@ -166,12 +175,9 @@ float CompactorSA::calcOverlapAreaForNode(const FacilityNode& node, int skipIdx)
 
 float CompactorSA::calcConnectionPenalty() const {
     float violations = 0.0f;
-    for (const auto& net : *nets) {
-        if (net.srcId < 0 || net.srcId >= (int)workingNodes.size()) continue;
-        if (net.dstId < 0 || net.dstId >= (int)workingNodes.size()) continue;
-
-        const auto& a = workingNodes[net.srcId];
-        const auto& b = workingNodes[net.dstId];
+    for (const auto& netP : mappedNetIndices) {
+        const auto& a = workingNodes[netP.first];
+        const auto& b = workingNodes[netP.second];
 
         int ax1 = a.x, ax2 = a.x + a.getW();
         int ay1 = a.y, ay2 = a.y + a.getH();
@@ -377,9 +383,9 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
     
     // Wire length and Routing are still bottleneck O(N) or worse
     float nextWireLen = 0;
-    for (const auto& net : *nets) {
-        nextWireLen += std::abs(state.nodes[net.srcId].x - state.nodes[net.dstId].x) + 
-                       std::abs(state.nodes[net.srcId].y - state.nodes[net.dstId].y);
+    for (const auto& netP : mappedNetIndices) {
+        nextWireLen += std::abs(state.nodes[netP.first].x - state.nodes[netP.second].x) + 
+                       std::abs(state.nodes[netP.first].y - state.nodes[netP.second].y);
     }
     
     float nextConn = 0; // Simplified or redundant if unrouted handles it

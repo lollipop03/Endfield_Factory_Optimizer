@@ -69,8 +69,8 @@ BlueprintParser::Layout BlueprintParser::generateMockLayout(int nodeCount, int s
                 for (const auto& input : otherRecipe->inputs) {
                     if (input.itemId == output.itemId) {
                         LogicNet net;
-                        net.srcId = i;
-                        net.dstId = j;
+                        net.srcId = layout.nodes[i].id;
+                        net.dstId = layout.nodes[j].id;
                         net.itemId = output.itemId;
                         layout.nets.push_back(net);
                         layout.nodes[i].connectedNodeIds.push_back(j);
@@ -95,8 +95,8 @@ BlueprintParser::Layout BlueprintParser::generateMockLayout(int nodeCount, int s
         if (outputCount[a] >= 2 || inputCount[b] >= 2) continue;
 
         LogicNet net;
-        net.srcId = a;
-        net.dstId = b;
+        net.srcId = layout.nodes[a].id;
+        net.dstId = layout.nodes[b].id;
         net.itemId = "misc_connection";
         layout.nets.push_back(net);
         layout.nodes[a].connectedNodeIds.push_back(b);

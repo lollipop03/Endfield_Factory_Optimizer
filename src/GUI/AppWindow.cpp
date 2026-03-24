@@ -183,14 +183,16 @@ void AppWindow::drawFacilities(const std::vector<FacilityNode>& nodes) {
 
 void AppWindow::drawConnections(const std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets) {
     for (const auto& net : nets) {
-        if (net.srcId < 0 || net.srcId >= (int)nodes.size()) continue;
-        if (net.dstId < 0 || net.dstId >= (int)nodes.size()) continue;
+        const FacilityNode* a = nullptr;
+        const FacilityNode* b = nullptr;
+        for (const auto& n : nodes) {
+            if (n.id == net.srcId) a = &n;
+            if (n.id == net.dstId) b = &n;
+        }
+        if (!a || !b) continue;
 
-        const auto& a = nodes[net.srcId];
-        const auto& b = nodes[net.dstId];
-
-        Vector2 start = gridToScreen(a.centerX(), a.centerY());
-        Vector2 end = gridToScreen(b.centerX(), b.centerY());
+        Vector2 start = gridToScreen(a->centerX(), a->centerY());
+        Vector2 end = gridToScreen(b->centerX(), b->centerY());
 
         DrawLineEx(start, end, 1.0f, {255, 255, 100, 60});
     }
