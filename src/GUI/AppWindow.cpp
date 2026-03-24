@@ -173,8 +173,9 @@ void AppWindow::drawFacilities(const std::vector<FacilityNode>& nodes) {
         // Border
         DrawRectangleLinesEx({pos.x, pos.y, w, h}, 1.5f, col);
 
-        // ID label
-        const char* label = TextFormat("%d", n.id);
+        // Name label
+        const auto* ft = GameData::instance().getFacilityType(n.typeId);
+        const char* label = ft ? ft->displayName.c_str() : n.typeId.c_str();
         int fontSize = 10;
         int textW = MeasureText(label, fontSize);
         DrawText(label, (int)(pos.x + w/2.0f - textW/2.0f), (int)(pos.y + h/2.0f - fontSize/2.0f), fontSize, WHITE);
