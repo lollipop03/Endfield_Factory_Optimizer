@@ -47,8 +47,7 @@ void AppWindow::endFrame() {
 
 void AppWindow::handleInteraction(std::vector<FacilityNode>& nodes) {
     releasedNodeIdx = -1;
-    requestConnectSrcIdx = -1;
-    requestConnectDstIdx = -1;
+    reqConnect.clear();
 
     if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) {
         if (connectingSrcNodeIdx != -1) {
@@ -63,16 +62,16 @@ void AppWindow::handleInteraction(std::vector<FacilityNode>& nodes) {
                 const auto& n = nodes[i];
                 int outIdx = hitPort(n, gx, gy, true);
                 if (outIdx != -1) {
-                    requestDeletePortConnsNodeIdx = i;
-                    requestDeletePortConnsPortIdx = outIdx;
-                    requestDeletePortIsOutput = true;
+                    reqDelete.nodeIdx = i;
+                    reqDelete.portIdx = outIdx;
+                    reqDelete.isOutput = true;
                     break;
                 }
                 int inIdx = hitPort(n, gx, gy, false);
                 if (inIdx != -1) {
-                    requestDeletePortConnsNodeIdx = i;
-                    requestDeletePortConnsPortIdx = inIdx;
-                    requestDeletePortIsOutput = false;
+                    reqDelete.nodeIdx = i;
+                    reqDelete.portIdx = inIdx;
+                    reqDelete.isOutput = false;
                     break;
                 }
             }
@@ -101,10 +100,10 @@ void AppWindow::handleInteraction(std::vector<FacilityNode>& nodes) {
             }
 
             if (dstNodeIdx != -1 && dstNodeIdx != connectingSrcNodeIdx) {
-                requestConnectSrcIdx = connectingSrcNodeIdx;
-                requestConnectDstIdx = dstNodeIdx;
-                requestConnectSrcPort = connectingSrcPortIdx;
-                requestConnectDstPort = dstPortIdx;
+                reqConnect.srcNodeIdx = connectingSrcNodeIdx;
+                reqConnect.dstNodeIdx = dstNodeIdx;
+                reqConnect.srcPortIdx = connectingSrcPortIdx;
+                reqConnect.dstPortIdx = dstPortIdx;
             }
             connectingSrcNodeIdx = -1;
             connectingSrcPortIdx = -1;

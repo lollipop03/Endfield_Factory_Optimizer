@@ -263,15 +263,12 @@ int main() {
         }
 
         // Process drag-and-drop connections
-        if (appWindow.requestConnectSrcIdx != -1 && appWindow.requestConnectDstIdx != -1) {
-            int sIdx = appWindow.requestConnectSrcIdx;
-            int dIdx = appWindow.requestConnectDstIdx;
-            int sPort = appWindow.requestConnectSrcPort;
-            int dPort = appWindow.requestConnectDstPort;
-            appWindow.requestConnectSrcIdx = -1;
-            appWindow.requestConnectDstIdx = -1;
-            appWindow.requestConnectSrcPort = -1;
-            appWindow.requestConnectDstPort = -1;
+        if (appWindow.reqConnect.active()) {
+            int sIdx = appWindow.reqConnect.srcNodeIdx;
+            int dIdx = appWindow.reqConnect.dstNodeIdx;
+            int sPort = appWindow.reqConnect.srcPortIdx;
+            int dPort = appWindow.reqConnect.dstPortIdx;
+            appWindow.reqConnect.clear();
 
             if (sIdx >= 0 && sIdx < (int)nodes.size() && dIdx >= 0 && dIdx < (int)nodes.size() && sIdx != dIdx) {
                 int sId = nodes[sIdx].id;
@@ -319,11 +316,11 @@ int main() {
         }
 
         // Process deletion of connections via right-click
-        if (appWindow.requestDeletePortConnsNodeIdx != -1) {
-            int nIdx = appWindow.requestDeletePortConnsNodeIdx;
-            int pIdx = appWindow.requestDeletePortConnsPortIdx;
-            bool isOut = appWindow.requestDeletePortIsOutput;
-            appWindow.requestDeletePortConnsNodeIdx = -1;
+        if (appWindow.reqDelete.active()) {
+            int nIdx = appWindow.reqDelete.nodeIdx;
+            int pIdx = appWindow.reqDelete.portIdx;
+            bool isOut = appWindow.reqDelete.isOutput;
+            appWindow.reqDelete.clear();
 
             if (nIdx >= 0 && nIdx < (int)nodes.size()) {
                 int facId = nodes[nIdx].id;

@@ -37,14 +37,23 @@ public:
     // Connection state
     int connectingSrcNodeIdx = -1;
     int connectingSrcPortIdx = -1;
-    int requestConnectSrcIdx = -1;
-    int requestConnectDstIdx = -1;
-    int requestConnectSrcPort = -1;
-    int requestConnectDstPort = -1;
 
-    int requestDeletePortConnsNodeIdx = -1;
-    int requestDeletePortConnsPortIdx = -1;
-    bool requestDeletePortIsOutput = false;
+    struct ConnectRequest {
+        int srcNodeIdx = -1;
+        int srcPortIdx = -1;
+        int dstNodeIdx = -1;
+        int dstPortIdx = -1;
+        bool active() const { return srcNodeIdx != -1 && dstNodeIdx != -1; }
+        void clear() { srcNodeIdx = -1; srcPortIdx = -1; dstNodeIdx = -1; dstPortIdx = -1; }
+    } reqConnect;
+
+    struct DeleteRequest {
+        int nodeIdx = -1;
+        int portIdx = -1;
+        bool isOutput = false;
+        bool active() const { return nodeIdx != -1; }
+        void clear() { nodeIdx = -1; portIdx = -1; }
+    } reqDelete;
 
     // Drawing
     /** @brief Renders the background grid and bounding box. */
