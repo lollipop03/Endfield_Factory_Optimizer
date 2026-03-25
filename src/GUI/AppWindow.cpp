@@ -9,7 +9,7 @@ static int hitPort(const FacilityNode& n, float gx, float gy, bool isOutput) {
     auto ports = isOutput ? n.getWorldOutputs() : n.getWorldInputs();
     for (size_t i = 0; i < ports.size(); ++i) {
         float cx = ports[i].x + 0.5f + ports[i].dx * 0.5f;
-        float cy = ports[i].y + 0.5f + ports[i].dy * 0.5f;
+        float cy = ports[i].y + (isOutput ? 0.0f : 1.0f) + ports[i].dy * 0.5f;
         if ((gx - cx) * (gx - cx) + (gy - cy) * (gy - cy) < 0.35f * 0.35f) {
             return (int)i;
         }
@@ -50,9 +50,33 @@ void AppWindow::handleInteraction(std::vector<FacilityNode>& nodes) {
     requestConnectSrc = -1;
     requestConnectDst = -1;
 
-    if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) && connectingSrcNodeId != -1) {
-        connectingSrcNodeId = -1;
-        connectingSrcPortIdx = -1;
+    if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) {
+        if (connectingSrcNodeId != -1) {
+            connectingSrcNodeId = -1;
+            connectingSrcPortIdx = -1;
+        } else {
+            Vector2 mouseWorldPos = GetScreenToWorld2D(GetMousePosition(), camera);
+            float gx = mouseWorldPos.x / CELL_SIZE;
+            float gy = mouseWorldPos.y / CELL_SIZE;
+
+            for (int i = (int)nodes.size() - 1; i >= 0; i--) {
+                const auto& n = nodes[i];
+                int outIdx = hitPort(n, gx, gy, true);
+                if (outIdx != -1) {
+                    requestDeletePortConnsNodeId = i;
+                    requestDeletePortConnsPortIdx = outIdx;
+                    requestDeletePortIsOutput = true;
+                    break;
+                }
+                int inIdx = hitPort(n, gx, gy, false);
+                if (inIdx != -1) {
+                    requestDeletePortConnsNodeId = i;
+                    requestDeletePortConnsPortIdx = inIdx;
+                    requestDeletePortIsOutput = false;
+                    break;
+                }
+            }
+        }
     }
 
     if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
@@ -219,17 +243,21 @@ void AppWindow::drawFacilities(const std::vector<FacilityNode>& nodes) {
         auto inPorts = n.getWorldInputs();
         for (size_t i = 0; i < inPorts.size(); ++i) {
             const auto& p = inPorts[i];
-            Vector2 pp = gridToScreen(p.x + 0.5f + p.dx * 0.5f, p.y + 0.5f + p.dy * 0.5f);
-            float hw = ((float)i == (float)hitPort(n, gx, gy, false)) ? 1.5f : 1.0f;
-            DrawCircleV(pp, (CELL_SIZE * 0.15f) * hw, {100, 220, 100, 255}); // Green input
+            Vector2 tl = gridToScreen(p.x + 0.5f + p.dx * 0.5f - 0.5f, p.y + 0.5f + p.dy * 0.5f);
+            bool hovered = ((float)i == (float)hitPort(n, gx, gy, false));
+            Color col = {80, 220, 80, (unsigned char)(hovered ? 200 : 100)};
+            DrawRectangleV(tl, {CELL_SIZE, CELL_SIZE}, col);
+            DrawRectangleLinesEx({tl.x, tl.y, CELL_SIZE, CELL_SIZE}, 1.0f, {50, 200, 50, 180});
         }
 
         auto outPorts = n.getWorldOutputs();
         for (size_t i = 0; i < outPorts.size(); ++i) {
             const auto& p = outPorts[i];
-            Vector2 pp = gridToScreen(p.x + 0.5f + p.dx * 0.5f, p.y + 0.5f + p.dy * 0.5f);
-            float hw = ((float)i == (float)hitPort(n, gx, gy, true)) ? 1.5f : 1.0f;
-            DrawCircleV(pp, (CELL_SIZE * 0.15f) * hw, {220, 100, 100, 255}); // Red output
+            Vector2 tl = gridToScreen(p.x + 0.5f + p.dx * 0.5f - 0.5f, p.y + 0.5f + p.dy * 0.5f - 1.0f);
+            bool hovered = ((float)i == (float)hitPort(n, gx, gy, true));
+            Color col = {220, 80, 80, (unsigned char)(hovered ? 200 : 100)};
+            DrawRectangleV(tl, {CELL_SIZE, CELL_SIZE}, col);
+            DrawRectangleLinesEx({tl.x, tl.y, CELL_SIZE, CELL_SIZE}, 1.0f, {200, 50, 50, 180});
         }
     }
 }
@@ -257,7 +285,7 @@ void AppWindow::drawConnections(const std::vector<FacilityNode>& nodes, const st
             auto outPorts = srcNode.getWorldOutputs();
             if (connectingSrcPortIdx < (int)outPorts.size()) {
                 const auto& p = outPorts[connectingSrcPortIdx];
-                start = gridToScreen(p.x + 0.5f + p.dx * 0.5f, p.y + 0.5f + p.dy * 0.5f);
+                start = gridToScreen(p.x + 0.5f + p.dx * 0.5f, p.y + p.dy * 0.5f);
             }
         }
         Vector2 end = GetScreenToWorld2D(GetMousePosition(), camera);

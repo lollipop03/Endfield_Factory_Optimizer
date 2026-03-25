@@ -316,6 +316,46 @@ int main() {
             }
         }
 
+        // Process deletion of connections via right-click
+        if (appWindow.requestDeletePortConnsNodeId != -1) {
+            int nId = appWindow.requestDeletePortConnsNodeId;
+            int pIdx = appWindow.requestDeletePortConnsPortIdx;
+            bool isOut = appWindow.requestDeletePortIsOutput;
+            appWindow.requestDeletePortConnsNodeId = -1;
+
+            if (nId >= 0 && nId < (int)nodes.size()) {
+                int facId = nodes[nId].id;
+                std::vector<LogicNet> toDelete;
+                
+                auto it = std::remove_if(nets.begin(), nets.end(), [&](const LogicNet& net) {
+                    bool match = isOut ? (net.srcId == facId && net.srcPortIdx == pIdx) 
+                                       : (net.dstId == facId && net.dstPortIdx == pIdx);
+                    if (match) toDelete.push_back(net);
+                    return match;
+                });
+                
+                if (it != nets.end()) {
+                    nets.erase(it, nets.end());
+                    for (const auto& dnet : toDelete) {
+                        for (auto& node : nodes) {
+                            if (node.id == dnet.srcId) {
+                                auto rit = std::find(node.connectedNodeIds.begin(), node.connectedNodeIds.end(), dnet.dstId);
+                                if (rit != node.connectedNodeIds.end()) node.connectedNodeIds.erase(rit);
+                            }
+                            if (node.id == dnet.dstId) {
+                                auto rit = std::find(node.connectedNodeIds.begin(), node.connectedNodeIds.end(), dnet.srcId);
+                                if (rit != node.connectedNodeIds.end()) node.connectedNodeIds.erase(rit);
+                            }
+                        }
+                    }
+                    sa.stop();
+                    sa.init(nodes, nets, grid);
+                    gui.isStale = true;
+                    updateRoutes();
+                }
+            }
+        }
+
         // --- Render ---
         appWindow.beginFrame();
 

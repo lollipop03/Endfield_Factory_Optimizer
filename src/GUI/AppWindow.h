@@ -39,6 +39,10 @@ public:
     int requestConnectSrcPort = -1;
     int requestConnectDstPort = -1;
 
+    int requestDeletePortConnsNodeId = -1;
+    int requestDeletePortConnsPortIdx = -1;
+    bool requestDeletePortIsOutput = false;
+
     // Drawing
     /** @brief Renders the background grid and bounding box. */
     void drawGrid(const FixedOutlineGrid& grid);
