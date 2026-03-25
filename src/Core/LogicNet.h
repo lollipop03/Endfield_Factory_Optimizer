@@ -11,4 +11,8 @@ struct LogicNet {
     int dstId = -1;
     /** @brief The ID of the item flowing through the net. */
     std::string itemId;
+    /** @brief Specific output port index on source node (-1 for auto). */
+    int srcPortIdx = -1;
+    /** @brief Specific input port index on destination node (-1 for auto). */
+    int dstPortIdx = -1;
 };

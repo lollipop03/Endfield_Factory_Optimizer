@@ -33,8 +33,11 @@ public:
     Vector2 dragOffset = {0, 0};
 
     int connectingSrcNodeId = -1;
+    int connectingSrcPortIdx = -1;
     int requestConnectSrc = -1;
     int requestConnectDst = -1;
+    int requestConnectSrcPort = -1;
+    int requestConnectDstPort = -1;
 
     // Drawing
     /** @brief Renders the background grid and bounding box. */

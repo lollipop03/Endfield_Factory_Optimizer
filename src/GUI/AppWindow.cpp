@@ -5,6 +5,18 @@
 #include <unordered_map>
 #include <cmath>
 
+static int hitPort(const FacilityNode& n, float gx, float gy, bool isOutput) {
+    auto ports = isOutput ? n.getWorldOutputs() : n.getWorldInputs();
+    for (size_t i = 0; i < ports.size(); ++i) {
+        float cx = ports[i].x + 0.5f + ports[i].dx * 0.5f;
+        float cy = ports[i].y + 0.5f + ports[i].dy * 0.5f;
+        if ((gx - cx) * (gx - cx) + (gy - cy) * (gy - cy) < 0.35f * 0.35f) {
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
 void AppWindow::init() {
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT);
     InitWindow(SCREEN_W, SCREEN_H, "Endfield Factory Optimizer");
@@ -40,6 +52,7 @@ void AppWindow::handleInteraction(std::vector<FacilityNode>& nodes) {
 
     if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT) && connectingSrcNodeId != -1) {
         connectingSrcNodeId = -1;
+        connectingSrcPortIdx = -1;
     }
 
     if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
@@ -52,8 +65,15 @@ void AppWindow::handleInteraction(std::vector<FacilityNode>& nodes) {
             float gy = mouseWorldPos.y / CELL_SIZE;
 
             int dstNodeId = -1;
+            int dstPortIdx = -1;
             for (int i = (int)nodes.size() - 1; i >= 0; i--) {
                 const auto& n = nodes[i];
+                int inPortIdx = hitPort(n, gx, gy, false);
+                if (inPortIdx != -1) {
+                    dstNodeId = i;
+                    dstPortIdx = inPortIdx;
+                    break;
+                }
                 if (gx >= n.x && gx <= n.x + n.getW() && gy >= n.y && gy <= n.y + n.getH()) {
                     dstNodeId = i;
                     break;
@@ -63,8 +83,11 @@ void AppWindow::handleInteraction(std::vector<FacilityNode>& nodes) {
             if (dstNodeId != -1 && dstNodeId != connectingSrcNodeId) {
                 requestConnectSrc = connectingSrcNodeId;
                 requestConnectDst = dstNodeId;
+                requestConnectSrcPort = connectingSrcPortIdx;
+                requestConnectDstPort = dstPortIdx;
             }
             connectingSrcNodeId = -1;
+            connectingSrcPortIdx = -1;
         }
     }
 
@@ -100,9 +123,20 @@ void AppWindow::handleInteraction(std::vector<FacilityNode>& nodes) {
         // Find if a node was clicked
         draggedNodeId = -1;
         connectingSrcNodeId = -1;
+        connectingSrcPortIdx = -1;
         int clickedNodeId = -1;
+        int clickedOutPortIdx = -1;
         for (int i = (int)nodes.size() - 1; i >= 0; i--) { // Reverse order for top-most selection
             const auto& n = nodes[i];
+            
+            // Check port hit first
+            int outPortIdx = hitPort(n, gx, gy, true); // true = Output ports
+            if (outPortIdx != -1) {
+                clickedNodeId = i;
+                clickedOutPortIdx = outPortIdx;
+                break;
+            }
+
             if (gx >= n.x && gx <= n.x + n.getW() &&
                 gy >= n.y && gy <= n.y + n.getH()) {
                 clickedNodeId = i;
@@ -111,8 +145,9 @@ void AppWindow::handleInteraction(std::vector<FacilityNode>& nodes) {
             }
         }
         if (clickedNodeId != -1) {
-            if (IsKeyDown(KEY_LEFT_SHIFT)) {
+            if (IsKeyDown(KEY_LEFT_SHIFT) || clickedOutPortIdx != -1) {
                 connectingSrcNodeId = clickedNodeId;
+                connectingSrcPortIdx = clickedOutPortIdx;
             } else {
                 draggedNodeId = clickedNodeId;
             }
@@ -179,6 +214,27 @@ void AppWindow::drawFacilities(const std::vector<FacilityNode>& nodes) {
         int fontSize = 10;
         int textW = MeasureText(label, fontSize);
         DrawText(label, (int)(pos.x + w/2.0f - textW/2.0f), (int)(pos.y + h/2.0f - fontSize/2.0f), fontSize, WHITE);
+
+        // Draw ports
+        Vector2 mouseWorldPos = GetScreenToWorld2D(GetMousePosition(), camera);
+        float gx = mouseWorldPos.x / CELL_SIZE;
+        float gy = mouseWorldPos.y / CELL_SIZE;
+
+        auto inPorts = n.getWorldInputs();
+        for (size_t i = 0; i < inPorts.size(); ++i) {
+            const auto& p = inPorts[i];
+            Vector2 pp = gridToScreen(p.x + 0.5f + p.dx * 0.5f, p.y + 0.5f + p.dy * 0.5f);
+            float hw = ((float)i == (float)hitPort(n, gx, gy, false)) ? 1.5f : 1.0f;
+            DrawCircleV(pp, (CELL_SIZE * 0.15f) * hw, {100, 220, 100, 255}); // Green input
+        }
+
+        auto outPorts = n.getWorldOutputs();
+        for (size_t i = 0; i < outPorts.size(); ++i) {
+            const auto& p = outPorts[i];
+            Vector2 pp = gridToScreen(p.x + 0.5f + p.dx * 0.5f, p.y + 0.5f + p.dy * 0.5f);
+            float hw = ((float)i == (float)hitPort(n, gx, gy, true)) ? 1.5f : 1.0f;
+            DrawCircleV(pp, (CELL_SIZE * 0.15f) * hw, {220, 100, 100, 255}); // Red output
+        }
     }
 }
 
@@ -201,6 +257,13 @@ void AppWindow::drawConnections(const std::vector<FacilityNode>& nodes, const st
     if (connectingSrcNodeId != -1 && connectingSrcNodeId < (int)nodes.size()) {
         const auto& srcNode = nodes[connectingSrcNodeId];
         Vector2 start = gridToScreen(srcNode.centerX(), srcNode.centerY());
+        if (connectingSrcPortIdx != -1) {
+            auto outPorts = srcNode.getWorldOutputs();
+            if (connectingSrcPortIdx < (int)outPorts.size()) {
+                const auto& p = outPorts[connectingSrcPortIdx];
+                start = gridToScreen(p.x + 0.5f + p.dx * 0.5f, p.y + 0.5f + p.dy * 0.5f);
+            }
+        }
         Vector2 end = GetScreenToWorld2D(GetMousePosition(), camera);
         DrawLineEx(start, end, 2.0f, {100, 200, 255, 180});
     }

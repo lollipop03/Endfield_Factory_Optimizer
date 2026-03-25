@@ -77,9 +77,13 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         Port bestSrc = {0,0};
         Port bestDst = {0,0};
         int minDist = 1e9;
-        for (auto po : srcOuts) {
+        for (size_t i = 0; i < srcOuts.size(); i++) {
+            if (net.srcPortIdx != -1 && net.srcPortIdx != (int)i) continue;
+            auto po = srcOuts[i];
             if (usedPorts.count({po.x, po.y})) continue;
-            for (auto pi : dstIns) {
+            for (size_t j = 0; j < dstIns.size(); j++) {
+                if (net.dstPortIdx != -1 && net.dstPortIdx != (int)j) continue;
+                auto pi = dstIns[j];
                 if (usedPorts.count({pi.x, pi.y})) continue;
                 int d = std::abs(po.x - pi.x) + std::abs(po.y - pi.y);
                 if (d < minDist) { minDist = d; bestSrc = po; bestDst = pi; }

@@ -7,7 +7,7 @@
 using json = nlohmann::json;
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(FacilityNode, id, typeId, baseW, baseH, x, y, rotation, recipeId, connectedNodeIds)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(LogicNet, srcId, dstId, itemId)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(LogicNet, srcId, dstId, itemId, srcPortIdx, dstPortIdx)
 
 bool BlueprintParser::saveLayout(const Layout& layout, const std::string& path) {
     try {

@@ -248,18 +248,27 @@ int main() {
         if (appWindow.requestConnectSrc != -1 && appWindow.requestConnectDst != -1) {
             int s = appWindow.requestConnectSrc;
             int d = appWindow.requestConnectDst;
+            int sPort = appWindow.requestConnectSrcPort;
+            int dPort = appWindow.requestConnectDstPort;
             appWindow.requestConnectSrc = -1;
             appWindow.requestConnectDst = -1;
+            appWindow.requestConnectSrcPort = -1;
+            appWindow.requestConnectDstPort = -1;
 
             if (s >= 0 && s < (int)nodes.size() && d >= 0 && d < (int)nodes.size() && s != d) {
                 bool exists = false;
                 for (const auto& net : nets) {
-                    if (net.srcId == s && net.dstId == d) { exists = true; break; }
+                    if (net.srcId == s && net.dstId == d && net.srcPortIdx == sPort && net.dstPortIdx == dPort) { 
+                        exists = true; 
+                        break; 
+                    }
                 }
                 if (!exists) {
                     LogicNet newNet;
                     newNet.srcId = s;
                     newNet.dstId = d;
+                    newNet.srcPortIdx = sPort;
+                    newNet.dstPortIdx = dPort;
                     newNet.itemId = "manual_link";
                     
                     const auto* srcRecipe = GameData::instance().getRecipe(nodes[s].recipeId);
