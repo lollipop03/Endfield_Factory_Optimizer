@@ -65,7 +65,7 @@ public:
     /** @brief Renders a preview outline snapping to the grid when dragging a facility from the UI. */
     void drawDragPreview(const std::string& typeId);
     /** @brief Renders the logical 'as-the-crow-flies' connection lines. */
-    void drawConnections(const std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets);
+    void drawConnections(const std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets, const std::vector<RoutedNet>& routedNets);
     /** @brief Renders the actual A* orthogonal belt paths. */
     void drawRoutes(const std::vector<RoutedNet>& routedNets);
 

@@ -361,7 +361,7 @@ int main() {
         BeginMode2D(appWindow.camera);
         {
             appWindow.drawGrid(grid);
-            appWindow.drawConnections(nodes, nets);
+            appWindow.drawConnections(nodes, nets, routedNets);
             appWindow.drawRoutes(routedNets);
             appWindow.drawFacilities(nodes);
             

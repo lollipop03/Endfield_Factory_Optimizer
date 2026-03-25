@@ -291,8 +291,17 @@ void AppWindow::drawFacilities(const std::vector<FacilityNode>& nodes) {
     }
 }
 
-void AppWindow::drawConnections(const std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets) {
-    for (const auto& net : nets) {
+void AppWindow::drawConnections(const std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets, const std::vector<RoutedNet>& routedNets) {
+    for (size_t i = 0; i < nets.size(); i++) {
+        const auto& net = nets[i];
+        bool success = true;
+        for (const auto& r : routedNets) {
+            if (r.netIdx == (int)i) {
+                success = r.success;
+                break;
+            }
+        }
+
         const FacilityNode* a = nullptr;
         const FacilityNode* b = nullptr;
         for (const auto& n : nodes) {
@@ -304,7 +313,9 @@ void AppWindow::drawConnections(const std::vector<FacilityNode>& nodes, const st
         Vector2 start = gridToScreen(a->centerX(), a->centerY());
         Vector2 end = gridToScreen(b->centerX(), b->centerY());
 
-        DrawLineEx(start, end, 1.0f, {255, 255, 100, 60});
+        Color col = success ? Color{255, 255, 100, 60} : Color{255, 50, 50, 200};
+        float thick = success ? 1.0f : 3.0f;
+        DrawLineEx(start, end, thick, col);
     }
 
     if (interact.connectingSrcNodeIdx != -1 && interact.connectingSrcNodeIdx < (int)nodes.size()) {
