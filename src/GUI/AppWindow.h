@@ -37,6 +37,7 @@ public:
     // Connection state
     int connectingSrcNodeIdx = -1;
     int connectingSrcPortIdx = -1;
+    bool connectingSrcIsOutput = false;
 
     struct ConnectRequest {
         int srcNodeIdx = -1;

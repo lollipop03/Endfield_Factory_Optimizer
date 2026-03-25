@@ -97,19 +97,26 @@ void AppWindow::handleInteraction(std::vector<FacilityNode>& nodes) {
             int dstPortIdx = -1;
             for (int i = (int)nodes.size() - 1; i >= 0; i--) {
                 const auto& n = nodes[i];
-                int inPortIdx = hitPort(n, gx, gy, false);
-                if (inPortIdx != -1) {
+                int portHit = hitPort(n, gx, gy, !connectingSrcIsOutput);
+                if (portHit != -1) {
                     dstNodeIdx = i;
-                    dstPortIdx = inPortIdx;
+                    dstPortIdx = portHit;
                     break;
                 }
             }
 
             if (dstNodeIdx != -1 && dstNodeIdx != connectingSrcNodeIdx) {
-                reqConnect.srcNodeIdx = connectingSrcNodeIdx;
-                reqConnect.dstNodeIdx = dstNodeIdx;
-                reqConnect.srcPortIdx = connectingSrcPortIdx;
-                reqConnect.dstPortIdx = dstPortIdx;
+                if (connectingSrcIsOutput) {
+                    reqConnect.srcNodeIdx = connectingSrcNodeIdx;
+                    reqConnect.dstNodeIdx = dstNodeIdx;
+                    reqConnect.srcPortIdx = connectingSrcPortIdx;
+                    reqConnect.dstPortIdx = dstPortIdx;
+                } else {
+                    reqConnect.srcNodeIdx = dstNodeIdx;
+                    reqConnect.dstNodeIdx = connectingSrcNodeIdx;
+                    reqConnect.srcPortIdx = dstPortIdx;
+                    reqConnect.dstPortIdx = connectingSrcPortIdx;
+                }
             }
             connectingSrcNodeIdx = -1;
             connectingSrcPortIdx = -1;
@@ -149,14 +156,25 @@ void AppWindow::handleInteraction(std::vector<FacilityNode>& nodes) {
         connectingSrcNodeIdx = -1;
         connectingSrcPortIdx = -1;
         int clickedNodeIdx = -1;
-        int clickedOutPortIdx = -1;
+        int clickedPortIdx = -1;
+        bool isOut = false;
+        
         for (int i = (int)nodes.size() - 1; i >= 0; i--) { 
             const auto& n = nodes[i];
             
             int outPortIdx = hitPort(n, gx, gy, true); 
             if (outPortIdx != -1) {
                 clickedNodeIdx = i;
-                clickedOutPortIdx = outPortIdx;
+                clickedPortIdx = outPortIdx;
+                isOut = true;
+                break;
+            }
+
+            int inPortIdx = hitPort(n, gx, gy, false);
+            if (inPortIdx != -1) {
+                clickedNodeIdx = i;
+                clickedPortIdx = inPortIdx;
+                isOut = false;
                 break;
             }
 
@@ -168,9 +186,10 @@ void AppWindow::handleInteraction(std::vector<FacilityNode>& nodes) {
             }
         }
         if (clickedNodeIdx != -1) {
-            if (clickedOutPortIdx != -1) {
+            if (clickedPortIdx != -1) {
                 connectingSrcNodeIdx = clickedNodeIdx;
-                connectingSrcPortIdx = clickedOutPortIdx;
+                connectingSrcPortIdx = clickedPortIdx;
+                connectingSrcIsOutput = isOut;
             } else {
                 draggedNodeIdx = clickedNodeIdx;
             }
@@ -287,11 +306,20 @@ void AppWindow::drawConnections(const std::vector<FacilityNode>& nodes, const st
         const auto& srcNode = nodes[connectingSrcNodeIdx];
         Vector2 start = gridToScreen(srcNode.centerX(), srcNode.centerY());
         if (connectingSrcPortIdx != -1) {
-            auto outPorts = srcNode.getWorldOutputs();
-            if (connectingSrcPortIdx < (int)outPorts.size()) {
-                const auto& p = outPorts[connectingSrcPortIdx];
-                Vector2 c = getPortCenter(p);
-                start = gridToScreen(c.x, c.y);
+            if (connectingSrcIsOutput) {
+                auto outPorts = srcNode.getWorldOutputs();
+                if (connectingSrcPortIdx < (int)outPorts.size()) {
+                    const auto& p = outPorts[connectingSrcPortIdx];
+                    Vector2 c = getPortCenter(p);
+                    start = gridToScreen(c.x, c.y);
+                }
+            } else {
+                auto inPorts = srcNode.getWorldInputs();
+                if (connectingSrcPortIdx < (int)inPorts.size()) {
+                    const auto& p = inPorts[connectingSrcPortIdx];
+                    Vector2 c = getPortCenter(p);
+                    start = gridToScreen(c.x, c.y);
+                }
             }
         }
         Vector2 end = GetScreenToWorld2D(GetMousePosition(), camera);
