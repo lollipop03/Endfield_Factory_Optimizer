@@ -52,159 +52,164 @@ void AppWindow::endFrame() {
 }
 
 void AppWindow::handleInteraction(std::vector<FacilityNode>& nodes) {
-    releasedNodeIdx = -1;
+    interact.releasedNodeIdx = -1;
     reqConnect.clear();
+    reqDelete.clear();
 
-    if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) {
-        if (connectingSrcNodeIdx != -1) {
-            connectingSrcNodeIdx = -1;
-            connectingSrcPortIdx = -1;
-        } else {
-            Vector2 mouseWorldPos = GetScreenToWorld2D(GetMousePosition(), camera);
-            float gx = mouseWorldPos.x / CELL_SIZE;
-            float gy = mouseWorldPos.y / CELL_SIZE;
-
-            for (int i = (int)nodes.size() - 1; i >= 0; i--) {
-                const auto& n = nodes[i];
-                int outIdx = hitPort(n, gx, gy, true);
-                if (outIdx != -1) {
-                    reqDelete.nodeIdx = i;
-                    reqDelete.portIdx = outIdx;
-                    reqDelete.isOutput = true;
-                    break;
-                }
-                int inIdx = hitPort(n, gx, gy, false);
-                if (inIdx != -1) {
-                    reqDelete.nodeIdx = i;
-                    reqDelete.portIdx = inIdx;
-                    reqDelete.isOutput = false;
-                    break;
-                }
-            }
-        }
-    }
-
-    if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
-        releasedNodeIdx = draggedNodeIdx;
-        draggedNodeIdx = -1;
-
-        if (connectingSrcNodeIdx != -1) {
-            Vector2 mouseWorldPos = GetScreenToWorld2D(GetMousePosition(), camera);
-            float gx = mouseWorldPos.x / CELL_SIZE;
-            float gy = mouseWorldPos.y / CELL_SIZE;
-
-            int dstNodeIdx = -1;
-            int dstPortIdx = -1;
-            for (int i = (int)nodes.size() - 1; i >= 0; i--) {
-                const auto& n = nodes[i];
-                int portHit = hitPort(n, gx, gy, !connectingSrcIsOutput);
-                if (portHit != -1) {
-                    dstNodeIdx = i;
-                    dstPortIdx = portHit;
-                    break;
-                }
-            }
-
-            if (dstNodeIdx != -1 && dstNodeIdx != connectingSrcNodeIdx) {
-                if (connectingSrcIsOutput) {
-                    reqConnect.srcNodeIdx = connectingSrcNodeIdx;
-                    reqConnect.dstNodeIdx = dstNodeIdx;
-                    reqConnect.srcPortIdx = connectingSrcPortIdx;
-                    reqConnect.dstPortIdx = dstPortIdx;
-                } else {
-                    reqConnect.srcNodeIdx = dstNodeIdx;
-                    reqConnect.dstNodeIdx = connectingSrcNodeIdx;
-                    reqConnect.srcPortIdx = dstPortIdx;
-                    reqConnect.dstPortIdx = connectingSrcPortIdx;
-                }
-            }
-            connectingSrcNodeIdx = -1;
-            connectingSrcPortIdx = -1;
-        }
-    }
-
-    if (ImGui::GetIO().WantCaptureMouse && draggedNodeIdx == -1 && connectingSrcNodeIdx == -1) return;
-
-    // Zoom with scroll wheel
-    float wheel = GetMouseWheelMove();
-    if (wheel != 0) {
-        // Zoom toward mouse position
-        Vector2 mouseWorldPos = GetScreenToWorld2D(GetMousePosition(), camera);
-        camera.zoom += wheel * 0.1f * camera.zoom;
-        if (camera.zoom < 0.1f) camera.zoom = 0.1f;
-        if (camera.zoom > 10.0f) camera.zoom = 10.0f;
-        // Adjust offset to zoom toward mouse
-        Vector2 mouseWorldPosAfter = GetScreenToWorld2D(GetMousePosition(), camera);
-        camera.target.x += mouseWorldPos.x - mouseWorldPosAfter.x;
-        camera.target.y += mouseWorldPos.y - mouseWorldPosAfter.y;
-    }
-
-    // Standard Pan with middle/right mouse button
-    if (IsMouseButtonDown(MOUSE_BUTTON_MIDDLE) || IsMouseButtonDown(MOUSE_BUTTON_RIGHT)) {
-        Vector2 delta = GetMouseDelta();
-        camera.target.x -= delta.x / camera.zoom;
-        camera.target.y -= delta.y / camera.zoom;
-    }
-
-    // Left-click Interaction: Dragging nodes or Background Panning
     Vector2 mouseWorldPos = GetScreenToWorld2D(GetMousePosition(), camera);
     float gx = mouseWorldPos.x / CELL_SIZE;
     float gy = mouseWorldPos.y / CELL_SIZE;
 
+    if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) {
+        handleRightClick(nodes, gx, gy);
+    }
+
+    if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
+        handleLeftClickReleased(nodes, gx, gy);
+    }
+
+    if (ImGui::GetIO().WantCaptureMouse && interact.draggedNodeIdx == -1 && interact.connectingSrcNodeIdx == -1) return;
+
+    handleCameraControls();
+
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-        draggedNodeIdx = -1;
-        connectingSrcNodeIdx = -1;
-        connectingSrcPortIdx = -1;
-        int clickedNodeIdx = -1;
-        int clickedPortIdx = -1;
-        bool isOut = false;
-        
-        for (int i = (int)nodes.size() - 1; i >= 0; i--) { 
-            const auto& n = nodes[i];
-            
-            int outPortIdx = hitPort(n, gx, gy, true); 
-            if (outPortIdx != -1) {
-                clickedNodeIdx = i;
-                clickedPortIdx = outPortIdx;
-                isOut = true;
-                break;
-            }
-
-            int inPortIdx = hitPort(n, gx, gy, false);
-            if (inPortIdx != -1) {
-                clickedNodeIdx = i;
-                clickedPortIdx = inPortIdx;
-                isOut = false;
-                break;
-            }
-
-            if (gx >= n.x && gx <= n.x + n.getW() &&
-                gy >= n.y && gy <= n.y + n.getH()) {
-                clickedNodeIdx = i;
-                dragOffset = {gx - n.x, gy - n.y};
-                break;
-            }
-        }
-        if (clickedNodeIdx != -1) {
-            if (clickedPortIdx != -1) {
-                connectingSrcNodeIdx = clickedNodeIdx;
-                connectingSrcPortIdx = clickedPortIdx;
-                connectingSrcIsOutput = isOut;
-            } else {
-                draggedNodeIdx = clickedNodeIdx;
-            }
-        }
+        handleLeftClickPressed(nodes, gx, gy);
     }
 
     if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
-        if (draggedNodeIdx != -1) {
-            nodes[draggedNodeIdx].x = (int)round(gx - dragOffset.x);
-            nodes[draggedNodeIdx].y = (int)round(gy - dragOffset.y);
-        } else if (connectingSrcNodeIdx == -1) {
-            Vector2 delta = GetMouseDelta();
-            camera.target.x -= delta.x / camera.zoom;
-            camera.target.y -= delta.y / camera.zoom;
+        handleLeftClickDown(nodes, gx, gy);
+    }
+}
+
+void AppWindow::handleRightClick(const std::vector<FacilityNode>& nodes, float gx, float gy) {
+    if (interact.connectingSrcNodeIdx != -1) {
+        interact.clearConnect();
+    } else {
+        for (int i = (int)nodes.size() - 1; i >= 0; i--) {
+            const auto& n = nodes[i];
+            int outIdx = hitPort(n, gx, gy, true);
+            if (outIdx != -1) {
+                reqDelete.nodeIdx = i;
+                reqDelete.portIdx = outIdx;
+                reqDelete.isOutput = true;
+                break;
+            }
+            int inIdx = hitPort(n, gx, gy, false);
+            if (inIdx != -1) {
+                reqDelete.nodeIdx = i;
+                reqDelete.portIdx = inIdx;
+                reqDelete.isOutput = false;
+                break;
+            }
         }
+    }
+}
+
+void AppWindow::handleLeftClickReleased(const std::vector<FacilityNode>& nodes, float gx, float gy) {
+    interact.releasedNodeIdx = interact.draggedNodeIdx;
+    interact.draggedNodeIdx = -1;
+
+    if (interact.connectingSrcNodeIdx != -1) {
+        int dstNodeIdx = -1;
+        int dstPortIdx = -1;
+        for (int i = (int)nodes.size() - 1; i >= 0; i--) {
+            const auto& n = nodes[i];
+            int portHit = hitPort(n, gx, gy, !interact.connectingSrcIsOutput);
+            if (portHit != -1) {
+                dstNodeIdx = i;
+                dstPortIdx = portHit;
+                break;
+            }
+        }
+
+        if (dstNodeIdx != -1 && dstNodeIdx != interact.connectingSrcNodeIdx) {
+            if (interact.connectingSrcIsOutput) {
+                reqConnect.srcNodeIdx = interact.connectingSrcNodeIdx;
+                reqConnect.dstNodeIdx = dstNodeIdx;
+                reqConnect.srcPortIdx = interact.connectingSrcPortIdx;
+                reqConnect.dstPortIdx = dstPortIdx;
+            } else {
+                reqConnect.srcNodeIdx = dstNodeIdx;
+                reqConnect.dstNodeIdx = interact.connectingSrcNodeIdx;
+                reqConnect.srcPortIdx = dstPortIdx;
+                reqConnect.dstPortIdx = interact.connectingSrcPortIdx;
+            }
+        }
+        interact.clearConnect();
+    }
+}
+
+void AppWindow::handleLeftClickPressed(const std::vector<FacilityNode>& nodes, float gx, float gy) {
+    interact.clearDrag();
+    interact.clearConnect();
+    int clickedNodeIdx = -1;
+    int clickedPortIdx = -1;
+    bool isOut = false;
+    
+    for (int i = (int)nodes.size() - 1; i >= 0; i--) { 
+        const auto& n = nodes[i];
+        
+        int outPortIdx = hitPort(n, gx, gy, true); 
+        if (outPortIdx != -1) {
+            clickedNodeIdx = i;
+            clickedPortIdx = outPortIdx;
+            isOut = true;
+            break;
+        }
+
+        int inPortIdx = hitPort(n, gx, gy, false);
+        if (inPortIdx != -1) {
+            clickedNodeIdx = i;
+            clickedPortIdx = inPortIdx;
+            isOut = false;
+            break;
+        }
+
+        if (gx >= n.x && gx <= n.x + n.getW() &&
+            gy >= n.y && gy <= n.y + n.getH()) {
+            clickedNodeIdx = i;
+            interact.dragOffset = {gx - n.x, gy - n.y};
+            break;
+        }
+    }
+    if (clickedNodeIdx != -1) {
+        if (clickedPortIdx != -1) {
+            interact.connectingSrcNodeIdx = clickedNodeIdx;
+            interact.connectingSrcPortIdx = clickedPortIdx;
+            interact.connectingSrcIsOutput = isOut;
+        } else {
+            interact.draggedNodeIdx = clickedNodeIdx;
+        }
+    }
+}
+
+void AppWindow::handleLeftClickDown(std::vector<FacilityNode>& nodes, float gx, float gy) {
+    if (interact.draggedNodeIdx != -1) {
+        nodes[interact.draggedNodeIdx].x = (int)round(gx - interact.dragOffset.x);
+        nodes[interact.draggedNodeIdx].y = (int)round(gy - interact.dragOffset.y);
+    } else if (interact.connectingSrcNodeIdx == -1) {
+        Vector2 delta = GetMouseDelta();
+        camera.target.x -= delta.x / camera.zoom;
+        camera.target.y -= delta.y / camera.zoom;
+    }
+}
+
+void AppWindow::handleCameraControls() {
+    float wheel = GetMouseWheelMove();
+    if (wheel != 0) {
+        Vector2 mouseWorldPos = GetScreenToWorld2D(GetMousePosition(), camera);
+        camera.zoom += wheel * 0.1f * camera.zoom;
+        if (camera.zoom < 0.1f) camera.zoom = 0.1f;
+        if (camera.zoom > 10.0f) camera.zoom = 10.0f;
+        Vector2 mouseWorldPosAfter = GetScreenToWorld2D(GetMousePosition(), camera);
+        camera.target.x += mouseWorldPos.x - mouseWorldPosAfter.x;
+        camera.target.y += mouseWorldPos.y - mouseWorldPosAfter.y;
+    }
+    
+    if (IsMouseButtonDown(MOUSE_BUTTON_MIDDLE) || IsMouseButtonDown(MOUSE_BUTTON_RIGHT)) {
+        Vector2 delta = GetMouseDelta();
+        camera.target.x -= delta.x / camera.zoom;
+        camera.target.y -= delta.y / camera.zoom;
     }
 }
 
@@ -302,21 +307,21 @@ void AppWindow::drawConnections(const std::vector<FacilityNode>& nodes, const st
         DrawLineEx(start, end, 1.0f, {255, 255, 100, 60});
     }
 
-    if (connectingSrcNodeIdx != -1 && connectingSrcNodeIdx < (int)nodes.size()) {
-        const auto& srcNode = nodes[connectingSrcNodeIdx];
+    if (interact.connectingSrcNodeIdx != -1 && interact.connectingSrcNodeIdx < (int)nodes.size()) {
+        const auto& srcNode = nodes[interact.connectingSrcNodeIdx];
         Vector2 start = gridToScreen(srcNode.centerX(), srcNode.centerY());
-        if (connectingSrcPortIdx != -1) {
-            if (connectingSrcIsOutput) {
+        if (interact.connectingSrcPortIdx != -1) {
+            if (interact.connectingSrcIsOutput) {
                 auto outPorts = srcNode.getWorldOutputs();
-                if (connectingSrcPortIdx < (int)outPorts.size()) {
-                    const auto& p = outPorts[connectingSrcPortIdx];
+                if (interact.connectingSrcPortIdx < (int)outPorts.size()) {
+                    const auto& p = outPorts[interact.connectingSrcPortIdx];
                     Vector2 c = getPortCenter(p);
                     start = gridToScreen(c.x, c.y);
                 }
             } else {
                 auto inPorts = srcNode.getWorldInputs();
-                if (connectingSrcPortIdx < (int)inPorts.size()) {
-                    const auto& p = inPorts[connectingSrcPortIdx];
+                if (interact.connectingSrcPortIdx < (int)inPorts.size()) {
+                    const auto& p = inPorts[interact.connectingSrcPortIdx];
                     Vector2 c = getPortCenter(p);
                     start = gridToScreen(c.x, c.y);
                 }

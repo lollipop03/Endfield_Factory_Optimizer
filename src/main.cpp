@@ -231,32 +231,32 @@ int main() {
 
         // --- Interactive mouse controls ---
         int oldX = -1, oldY = -1;
-        if (appWindow.draggedNodeIdx != -1) {
-            oldX = nodes[appWindow.draggedNodeIdx].x;
-            oldY = nodes[appWindow.draggedNodeIdx].y;
+        if (appWindow.interact.draggedNodeIdx != -1) {
+            oldX = nodes[appWindow.interact.draggedNodeIdx].x;
+            oldY = nodes[appWindow.interact.draggedNodeIdx].y;
         }
 
         appWindow.handleInteraction(nodes);
 
-        if (appWindow.releasedNodeIdx != -1) {
+        if (appWindow.interact.releasedNodeIdx != -1) {
             Vector2 mouseScreen = GetMousePosition();
             bool droppedOnUI = (mouseScreen.x >= 10 && mouseScreen.x <= 360 && mouseScreen.y >= 10 && mouseScreen.y <= 710);
             if (droppedOnUI) {
-                int delId = nodes[appWindow.releasedNodeIdx].id;
+                int delId = nodes[appWindow.interact.releasedNodeIdx].id;
                 nets.erase(std::remove_if(nets.begin(), nets.end(),
                     [delId](const LogicNet& net) { return net.srcId == delId || net.dstId == delId; }
                 ), nets.end());
-                nodes.erase(nodes.begin() + appWindow.releasedNodeIdx);
+                nodes.erase(nodes.begin() + appWindow.interact.releasedNodeIdx);
                 
                 sa.init(nodes, nets, grid);
                 gui.isStale = true;
                 updateRoutes();
-            } else if (oldX != -1 && (nodes[appWindow.releasedNodeIdx].x != oldX || nodes[appWindow.releasedNodeIdx].y != oldY)) {
+            } else if (oldX != -1 && (nodes[appWindow.interact.releasedNodeIdx].x != oldX || nodes[appWindow.interact.releasedNodeIdx].y != oldY)) {
                 gui.isStale = true;
                 updateRoutes();
             }
-        } else if (appWindow.draggedNodeIdx != -1) {
-            if (nodes[appWindow.draggedNodeIdx].x != oldX || nodes[appWindow.draggedNodeIdx].y != oldY) {
+        } else if (appWindow.interact.draggedNodeIdx != -1) {
+            if (nodes[appWindow.interact.draggedNodeIdx].x != oldX || nodes[appWindow.interact.draggedNodeIdx].y != oldY) {
                 gui.isStale = true;
                 updateRoutes();
             }

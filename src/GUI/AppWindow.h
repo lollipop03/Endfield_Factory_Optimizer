@@ -27,17 +27,18 @@ public:
     /** @brief Handles mouse interaction (panning, zooming, dragging nodes). */
     void handleInteraction(std::vector<FacilityNode>& nodes);
 
-    // Drag and drop state
-    int draggedNodeIdx = -1;
-    Vector2 dragOffset = {0, 0};
+    struct InteractionState {
+        int draggedNodeIdx = -1;
+        Vector2 dragOffset = {0, 0};
+        int releasedNodeIdx = -1;
 
-    // Interaction state
-    int releasedNodeIdx = -1;
+        int connectingSrcNodeIdx = -1;
+        int connectingSrcPortIdx = -1;
+        bool connectingSrcIsOutput = false;
 
-    // Connection state
-    int connectingSrcNodeIdx = -1;
-    int connectingSrcPortIdx = -1;
-    bool connectingSrcIsOutput = false;
+        void clearDrag() { draggedNodeIdx = -1; dragOffset = {0, 0}; }
+        void clearConnect() { connectingSrcNodeIdx = -1; connectingSrcPortIdx = -1; connectingSrcIsOutput = false; }
+    } interact;
 
     struct ConnectRequest {
         int srcNodeIdx = -1;
@@ -71,4 +72,10 @@ public:
 private:
     Color getFacilityColor(const std::string& typeId) const;
     Vector2 gridToScreen(float gx, float gy) const;
+
+    void handleRightClick(const std::vector<FacilityNode>& nodes, float gx, float gy);
+    void handleLeftClickReleased(const std::vector<FacilityNode>& nodes, float gx, float gy);
+    void handleLeftClickPressed(const std::vector<FacilityNode>& nodes, float gx, float gy);
+    void handleLeftClickDown(std::vector<FacilityNode>& nodes, float gx, float gy);
+    void handleCameraControls();
 };
