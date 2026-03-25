@@ -74,10 +74,6 @@ void AppWindow::handleInteraction(std::vector<FacilityNode>& nodes) {
                     dstPortIdx = inPortIdx;
                     break;
                 }
-                if (gx >= n.x && gx <= n.x + n.getW() && gy >= n.y && gy <= n.y + n.getH()) {
-                    dstNodeId = i;
-                    break;
-                }
             }
 
             if (dstNodeId != -1 && dstNodeId != connectingSrcNodeId) {
@@ -145,7 +141,7 @@ void AppWindow::handleInteraction(std::vector<FacilityNode>& nodes) {
             }
         }
         if (clickedNodeId != -1) {
-            if (IsKeyDown(KEY_LEFT_SHIFT) || clickedOutPortIdx != -1) {
+            if (clickedOutPortIdx != -1) {
                 connectingSrcNodeId = clickedNodeId;
                 connectingSrcPortIdx = clickedOutPortIdx;
             } else {
