@@ -295,9 +295,14 @@ void AppWindow::drawConnections(const std::vector<FacilityNode>& nodes, const st
     for (size_t i = 0; i < nets.size(); i++) {
         const auto& net = nets[i];
         bool success = true;
+        int rSrcPort = net.srcPortIdx;
+        int rDstPort = net.dstPortIdx;
+
         for (const auto& r : routedNets) {
             if (r.netIdx == (int)i) {
                 success = r.success;
+                if (r.srcPortIdx != -1) rSrcPort = r.srcPortIdx;
+                if (r.dstPortIdx != -1) rDstPort = r.dstPortIdx;
                 break;
             }
         }
@@ -313,9 +318,31 @@ void AppWindow::drawConnections(const std::vector<FacilityNode>& nodes, const st
         Vector2 start = gridToScreen(a->centerX(), a->centerY());
         Vector2 end = gridToScreen(b->centerX(), b->centerY());
 
-        Color col = success ? Color{255, 255, 100, 60} : Color{255, 50, 50, 200};
-        float thick = success ? 1.0f : 3.0f;
-        DrawLineEx(start, end, thick, col);
+        if (rSrcPort >= 0) {
+            auto outPorts = a->getWorldOutputs();
+            if (rSrcPort < (int)outPorts.size()) {
+                Vector2 c = getPortCenter(outPorts[rSrcPort]);
+                start = gridToScreen(c.x, c.y);
+            }
+        }
+        
+        if (rDstPort >= 0) {
+            auto inPorts = b->getWorldInputs();
+            if (rDstPort < (int)inPorts.size()) {
+                Vector2 c = getPortCenter(inPorts[rDstPort]);
+                end = gridToScreen(c.x, c.y);
+            }
+        }
+
+        if (success) {
+            DrawLineEx(start, end, 1.0f, {255, 255, 100, 60});
+        } else {
+            Vector2 mid = {start.x, end.y};
+            DrawLineEx(start, mid, 3.0f, {255, 50, 50, 200});
+            DrawLineEx(mid, end, 3.0f, {255, 50, 50, 200});
+            DrawCircleV(start, 3.5f, {255, 50, 50, 255});
+            DrawCircleV(end, 3.5f, {255, 50, 50, 255});
+        }
     }
 
     if (interact.connectingSrcNodeIdx != -1 && interact.connectingSrcNodeIdx < (int)nodes.size()) {
