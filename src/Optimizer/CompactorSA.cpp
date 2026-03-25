@@ -197,12 +197,16 @@ float CompactorSA::calcConnectionPenalty() const {
     return violations;
 }
 
+std::vector<RoutedNet> CompactorSA::evaluateRoutes(const std::vector<FacilityNode>& nodesToRoute) const {
+    return Router::routeAll(nodesToRoute, *nets, grid->width, grid->height, config.zeta, config.eta, config.enableDynamicPorts);
+}
+
 void CompactorSA::recalculateNetMetrics(int& outUnrouted, float& outBends, float& outIntersections) const {
     outUnrouted = (int)nets->size();
     outBends = 0;
     outIntersections = 0;
     if (grid && config.epsilon > 0) {
-        auto routes = Router::routeAll(workingNodes, *nets, grid->width, grid->height, config.zeta, config.eta);
+        auto routes = evaluateRoutes(workingNodes);
         for (const auto& r : routes) {
             if (r.success) {
                 outUnrouted--;
@@ -391,7 +395,7 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
     float nextConn = 0; // Simplified or redundant if unrouted handles it
     
     int nextUnrouted; float nextBends, nextIntersects;
-    auto routes = Router::routeAll(state.nodes, *nets, grid->width, grid->height, config.zeta, config.eta);
+    auto routes = evaluateRoutes(state.nodes);
     nextUnrouted = (int)nets->size();
     nextBends = 0; nextIntersects = 0;
     for(const auto& r : routes) {

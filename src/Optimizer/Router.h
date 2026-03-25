@@ -11,6 +11,8 @@ struct RoutedNet {
     int length = 0;
     int bends = 0;
     int intersections = 0;
+    int srcPortIdx = -1;
+    int dstPortIdx = -1;
 };
 
 /** @brief Global A* pathfinder for orthogonal conveyor belt routing. */
@@ -21,5 +23,6 @@ public:
                                            const std::vector<LogicNet>& nets, 
                                            int gridW, int gridH,
                                            float bendWeight = 10.0f,
-                                           float intersectWeight = 20.0f);
+                                           float intersectWeight = 20.0f,
+                                           bool enableDynamicPorts = true);
 };

@@ -2,6 +2,7 @@
 #include "../Core/FacilityNode.h"
 #include "../Core/LogicNet.h"
 #include "FixedOutlineGrid.h"
+#include "Router.h"
 #include <vector>
 #include <random>
 #include <cmath>
@@ -30,6 +31,7 @@ public:
         float epsilon = 500.0f; // unrouted net penalty weight
         float zeta = 10.0f;     // bend count penalty weight
         float eta = 20.0f;      // intersection count penalty weight
+        bool enableDynamicPorts = true; // allow routing port swaps
     };
 
     struct ThreadState {
@@ -113,6 +115,7 @@ public:
     float calcConnectionPenalty() const;
 
     void recalculateNetMetrics(int& outUnrouted, float& outBends, float& outIntersections) const;
+    std::vector<RoutedNet> evaluateRoutes(const std::vector<FacilityNode>& nodesToRoute) const;
 
     std::vector<FacilityNode> initialState_;
     std::mt19937 rng_;

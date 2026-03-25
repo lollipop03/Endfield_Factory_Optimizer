@@ -64,6 +64,7 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
     ImGui::SeparatorText("Controls");
     ImGui::Checkbox("Auto-Shrink Box", &autoShrink);
     ImGui::Checkbox("Enable LP Compaction", &enableLP);
+    ImGui::Checkbox("Dynamic Port Routing", &saConfig.enableDynamicPorts);
 
     if (!sa.isRunning && !sa.isParallelRunning) {
         if (ImGui::Button("Start ST-SA", ImVec2(120, 0))) {

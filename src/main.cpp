@@ -16,6 +16,96 @@
 // Constant for headless initialization steps
 const int HEADLESS_STEPS = 50;
 
+static bool processConnectionRequest(std::vector<FacilityNode>& nodes, std::vector<LogicNet>& nets, AppWindow::ConnectRequest& req) {
+    if (!req.active()) return false;
+
+    int sIdx = req.srcNodeIdx;
+    int dIdx = req.dstNodeIdx;
+    int sPort = req.srcPortIdx;
+    int dPort = req.dstPortIdx;
+    req.clear();
+
+    if (sIdx >= 0 && sIdx < (int)nodes.size() && dIdx >= 0 && dIdx < (int)nodes.size() && sIdx != dIdx) {
+        int sId = nodes[sIdx].id;
+        int dId = nodes[dIdx].id;
+        bool exists = false;
+        for (const auto& net : nets) {
+            if (net.srcId == sId && net.dstId == dId && net.srcPortIdx == sPort && net.dstPortIdx == dPort) { 
+                exists = true; 
+                break; 
+            }
+        }
+        if (!exists) {
+            LogicNet newNet;
+            newNet.srcId = sId;
+            newNet.dstId = dId;
+            newNet.srcPortIdx = sPort;
+            newNet.dstPortIdx = dPort;
+            newNet.itemId = "manual_link";
+            
+            const auto* srcRecipe = GameData::instance().getRecipe(nodes[sIdx].recipeId);
+            const auto* dstRecipe = GameData::instance().getRecipe(nodes[dIdx].recipeId);
+            if (srcRecipe && dstRecipe) {
+                for (const auto& out : srcRecipe->outputs) {
+                    bool found = false;
+                    for (const auto& in : dstRecipe->inputs) {
+                        if (in.itemId == out.itemId) {
+                            newNet.itemId = out.itemId;
+                            found = true; break;
+                        }
+                    }
+                    if (found) break;
+                }
+            }
+            
+            nets.push_back(newNet);
+            nodes[sIdx].connectedNodeIds.push_back(dId);
+            nodes[dIdx].connectedNodeIds.push_back(sId);
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool processDeleteRequest(std::vector<FacilityNode>& nodes, std::vector<LogicNet>& nets, AppWindow::DeleteRequest& req) {
+    if (!req.active()) return false;
+
+    int nIdx = req.nodeIdx;
+    int pIdx = req.portIdx;
+    bool isOut = req.isOutput;
+    req.clear();
+
+    if (nIdx >= 0 && nIdx < (int)nodes.size()) {
+        int facId = nodes[nIdx].id;
+        std::vector<LogicNet> toDelete;
+        
+        auto it = std::remove_if(nets.begin(), nets.end(), [&](const LogicNet& net) {
+            bool match = isOut ? (net.srcId == facId && net.srcPortIdx == pIdx) 
+                               : (net.dstId == facId && net.dstPortIdx == pIdx);
+            if (match) toDelete.push_back(net);
+            return match;
+        });
+        
+        if (it != nets.end()) {
+            nets.erase(it, nets.end());
+            for (const auto& dnet : toDelete) {
+                for (auto& node : nodes) {
+                    if (node.id == dnet.srcId) {
+                        auto rit = std::find(node.connectedNodeIds.begin(), node.connectedNodeIds.end(), dnet.dstId);
+                        if (rit != node.connectedNodeIds.end()) node.connectedNodeIds.erase(rit);
+                    }
+                    if (node.id == dnet.dstId) {
+                        auto rit = std::find(node.connectedNodeIds.begin(), node.connectedNodeIds.end(), dnet.srcId);
+                        if (rit != node.connectedNodeIds.end()) node.connectedNodeIds.erase(rit);
+                    }
+                }
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
 int main() {
     // Initialize game data singleton
     GameData::instance();
@@ -42,6 +132,11 @@ int main() {
 
     // Start with empty layout
     sa.init(nodes, nets, grid);
+
+    auto updateRoutes = [&]() {
+        routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta, gui.saConfig.enableDynamicPorts);
+    };
+
     auto applyLPAndShrink = [&]() {
         if (gui.enableLP) {
             float overlap = sa.calcOverlapArea();
@@ -68,7 +163,7 @@ int main() {
         }
 
         // ALWAYS recalculate routing to match the updated nodes!
-        routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
+        updateRoutes();
     };
 
     // Main loop
@@ -161,7 +256,7 @@ int main() {
             sa.getLatestNodes(nodes);
 
             gui.isStale = true;
-            routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
+            updateRoutes();
 
             // Auto-Shrink logic (Main thread oversees this to avoid grid races)
             if (gui.autoShrink) {
@@ -204,6 +299,19 @@ int main() {
             }
             gui.gridWidth = grid.width;
             gui.gridHeight = grid.height;
+
+            // Permanently update net ports if changed (auto-optimize port swaps)
+            bool portChanged = false;
+            for (const auto& rNet : routedNets) {
+                if (rNet.success && rNet.netIdx >= 0 && rNet.netIdx < (int)nets.size()) {
+                    if (nets[rNet.netIdx].srcPortIdx != rNet.srcPortIdx || nets[rNet.netIdx].dstPortIdx != rNet.dstPortIdx) {
+                        nets[rNet.netIdx].srcPortIdx = rNet.srcPortIdx;
+                        nets[rNet.netIdx].dstPortIdx = rNet.dstPortIdx;
+                        portChanged = true;
+                    }
+                }
+            }
+            if (portChanged) gui.isStale = true;
         }
 
         if (gui.requestUndo) {
@@ -213,80 +321,51 @@ int main() {
 
         // --- Interactive mouse controls ---
         int oldX = -1, oldY = -1;
-        if (appWindow.draggedNodeId != -1) {
-            oldX = nodes[appWindow.draggedNodeId].x;
-            oldY = nodes[appWindow.draggedNodeId].y;
+        if (appWindow.interact.draggedNodeIdx != -1) {
+            oldX = nodes[appWindow.interact.draggedNodeIdx].x;
+            oldY = nodes[appWindow.interact.draggedNodeIdx].y;
         }
 
         appWindow.handleInteraction(nodes);
 
-        if (appWindow.releasedNodeId != -1) {
+        if (appWindow.interact.releasedNodeIdx != -1) {
             Vector2 mouseScreen = GetMousePosition();
             bool droppedOnUI = (mouseScreen.x >= 10 && mouseScreen.x <= 360 && mouseScreen.y >= 10 && mouseScreen.y <= 710);
-            if (droppedOnUI) { // Deleted by dropping on UI
-                int delId = nodes[appWindow.releasedNodeId].id;
+            if (droppedOnUI) {
+                int delId = nodes[appWindow.interact.releasedNodeIdx].id;
                 nets.erase(std::remove_if(nets.begin(), nets.end(),
                     [delId](const LogicNet& net) { return net.srcId == delId || net.dstId == delId; }
                 ), nets.end());
-                nodes.erase(nodes.begin() + appWindow.releasedNodeId);
+                nodes.erase(nodes.begin() + appWindow.interact.releasedNodeIdx);
                 
                 sa.init(nodes, nets, grid);
                 gui.isStale = true;
-                routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
-            } else if (oldX != -1 && (nodes[appWindow.releasedNodeId].x != oldX || nodes[appWindow.releasedNodeId].y != oldY)) {
+                updateRoutes();
+            } else if (oldX != -1 && (nodes[appWindow.interact.releasedNodeIdx].x != oldX || nodes[appWindow.interact.releasedNodeIdx].y != oldY)) {
                 gui.isStale = true;
-                routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
+                updateRoutes();
             }
-        } else if (appWindow.draggedNodeId != -1) {
-            if (nodes[appWindow.draggedNodeId].x != oldX || nodes[appWindow.draggedNodeId].y != oldY) {
+        } else if (appWindow.interact.draggedNodeIdx != -1) {
+            if (nodes[appWindow.interact.draggedNodeIdx].x != oldX || nodes[appWindow.interact.draggedNodeIdx].y != oldY) {
                 gui.isStale = true;
-                routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
+                updateRoutes();
             }
         }
 
         // Process drag-and-drop connections
-        if (appWindow.requestConnectSrc != -1 && appWindow.requestConnectDst != -1) {
-            int s = appWindow.requestConnectSrc;
-            int d = appWindow.requestConnectDst;
-            appWindow.requestConnectSrc = -1;
-            appWindow.requestConnectDst = -1;
+        if (processConnectionRequest(nodes, nets, appWindow.reqConnect)) {
+            sa.stop();
+            sa.init(nodes, nets, grid);
+            gui.isStale = true;
+            updateRoutes();
+        }
 
-            if (s >= 0 && s < (int)nodes.size() && d >= 0 && d < (int)nodes.size() && s != d) {
-                bool exists = false;
-                for (const auto& net : nets) {
-                    if (net.srcId == s && net.dstId == d) { exists = true; break; }
-                }
-                if (!exists) {
-                    LogicNet newNet;
-                    newNet.srcId = s;
-                    newNet.dstId = d;
-                    newNet.itemId = "manual_link";
-                    
-                    const auto* srcRecipe = GameData::instance().getRecipe(nodes[s].recipeId);
-                    const auto* dstRecipe = GameData::instance().getRecipe(nodes[d].recipeId);
-                    if (srcRecipe && dstRecipe) {
-                        for (const auto& out : srcRecipe->outputs) {
-                            bool found = false;
-                            for (const auto& in : dstRecipe->inputs) {
-                                if (in.itemId == out.itemId) {
-                                    newNet.itemId = out.itemId;
-                                    found = true; break;
-                                }
-                            }
-                            if (found) break;
-                        }
-                    }
-                    
-                    nets.push_back(newNet);
-                    nodes[s].connectedNodeIds.push_back(d);
-                    nodes[d].connectedNodeIds.push_back(s);
-                    
-                    sa.stop();
-                    sa.init(nodes, nets, grid);
-                    gui.isStale = true;
-                    routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
-                }
-            }
+        // Process deletion of connections via right-click
+        if (processDeleteRequest(nodes, nets, appWindow.reqDelete)) {
+            sa.stop();
+            sa.init(nodes, nets, grid);
+            gui.isStale = true;
+            updateRoutes();
         }
 
         // --- Render ---
@@ -295,7 +374,7 @@ int main() {
         BeginMode2D(appWindow.camera);
         {
             appWindow.drawGrid(grid);
-            appWindow.drawConnections(nodes, nets);
+            appWindow.drawConnections(nodes, nets, routedNets);
             appWindow.drawRoutes(routedNets);
             appWindow.drawFacilities(nodes);
             
