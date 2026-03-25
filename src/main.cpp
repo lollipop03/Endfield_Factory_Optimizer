@@ -231,66 +231,68 @@ int main() {
 
         // --- Interactive mouse controls ---
         int oldX = -1, oldY = -1;
-        if (appWindow.draggedNodeId != -1) {
-            oldX = nodes[appWindow.draggedNodeId].x;
-            oldY = nodes[appWindow.draggedNodeId].y;
+        if (appWindow.draggedNodeIdx != -1) {
+            oldX = nodes[appWindow.draggedNodeIdx].x;
+            oldY = nodes[appWindow.draggedNodeIdx].y;
         }
 
         appWindow.handleInteraction(nodes);
 
-        if (appWindow.releasedNodeId != -1) {
+        if (appWindow.releasedNodeIdx != -1) {
             Vector2 mouseScreen = GetMousePosition();
             bool droppedOnUI = (mouseScreen.x >= 10 && mouseScreen.x <= 360 && mouseScreen.y >= 10 && mouseScreen.y <= 710);
-            if (droppedOnUI) { // Deleted by dropping on UI
-                int delId = nodes[appWindow.releasedNodeId].id;
+            if (droppedOnUI) {
+                int delId = nodes[appWindow.releasedNodeIdx].id;
                 nets.erase(std::remove_if(nets.begin(), nets.end(),
                     [delId](const LogicNet& net) { return net.srcId == delId || net.dstId == delId; }
                 ), nets.end());
-                nodes.erase(nodes.begin() + appWindow.releasedNodeId);
+                nodes.erase(nodes.begin() + appWindow.releasedNodeIdx);
                 
                 sa.init(nodes, nets, grid);
                 gui.isStale = true;
                 updateRoutes();
-            } else if (oldX != -1 && (nodes[appWindow.releasedNodeId].x != oldX || nodes[appWindow.releasedNodeId].y != oldY)) {
+            } else if (oldX != -1 && (nodes[appWindow.releasedNodeIdx].x != oldX || nodes[appWindow.releasedNodeIdx].y != oldY)) {
                 gui.isStale = true;
                 updateRoutes();
             }
-        } else if (appWindow.draggedNodeId != -1) {
-            if (nodes[appWindow.draggedNodeId].x != oldX || nodes[appWindow.draggedNodeId].y != oldY) {
+        } else if (appWindow.draggedNodeIdx != -1) {
+            if (nodes[appWindow.draggedNodeIdx].x != oldX || nodes[appWindow.draggedNodeIdx].y != oldY) {
                 gui.isStale = true;
                 updateRoutes();
             }
         }
 
         // Process drag-and-drop connections
-        if (appWindow.requestConnectSrc != -1 && appWindow.requestConnectDst != -1) {
-            int s = appWindow.requestConnectSrc;
-            int d = appWindow.requestConnectDst;
+        if (appWindow.requestConnectSrcIdx != -1 && appWindow.requestConnectDstIdx != -1) {
+            int sIdx = appWindow.requestConnectSrcIdx;
+            int dIdx = appWindow.requestConnectDstIdx;
             int sPort = appWindow.requestConnectSrcPort;
             int dPort = appWindow.requestConnectDstPort;
-            appWindow.requestConnectSrc = -1;
-            appWindow.requestConnectDst = -1;
+            appWindow.requestConnectSrcIdx = -1;
+            appWindow.requestConnectDstIdx = -1;
             appWindow.requestConnectSrcPort = -1;
             appWindow.requestConnectDstPort = -1;
 
-            if (s >= 0 && s < (int)nodes.size() && d >= 0 && d < (int)nodes.size() && s != d) {
+            if (sIdx >= 0 && sIdx < (int)nodes.size() && dIdx >= 0 && dIdx < (int)nodes.size() && sIdx != dIdx) {
+                int sId = nodes[sIdx].id;
+                int dId = nodes[dIdx].id;
                 bool exists = false;
                 for (const auto& net : nets) {
-                    if (net.srcId == s && net.dstId == d && net.srcPortIdx == sPort && net.dstPortIdx == dPort) { 
+                    if (net.srcId == sId && net.dstId == dId && net.srcPortIdx == sPort && net.dstPortIdx == dPort) { 
                         exists = true; 
                         break; 
                     }
                 }
                 if (!exists) {
                     LogicNet newNet;
-                    newNet.srcId = s;
-                    newNet.dstId = d;
+                    newNet.srcId = sId;
+                    newNet.dstId = dId;
                     newNet.srcPortIdx = sPort;
                     newNet.dstPortIdx = dPort;
                     newNet.itemId = "manual_link";
                     
-                    const auto* srcRecipe = GameData::instance().getRecipe(nodes[s].recipeId);
-                    const auto* dstRecipe = GameData::instance().getRecipe(nodes[d].recipeId);
+                    const auto* srcRecipe = GameData::instance().getRecipe(nodes[sIdx].recipeId);
+                    const auto* dstRecipe = GameData::instance().getRecipe(nodes[dIdx].recipeId);
                     if (srcRecipe && dstRecipe) {
                         for (const auto& out : srcRecipe->outputs) {
                             bool found = false;
@@ -305,8 +307,8 @@ int main() {
                     }
                     
                     nets.push_back(newNet);
-                    nodes[s].connectedNodeIds.push_back(d);
-                    nodes[d].connectedNodeIds.push_back(s);
+                    nodes[sIdx].connectedNodeIds.push_back(dId);
+                    nodes[dIdx].connectedNodeIds.push_back(sId);
                     
                     sa.stop();
                     sa.init(nodes, nets, grid);
@@ -317,14 +319,14 @@ int main() {
         }
 
         // Process deletion of connections via right-click
-        if (appWindow.requestDeletePortConnsNodeId != -1) {
-            int nId = appWindow.requestDeletePortConnsNodeId;
+        if (appWindow.requestDeletePortConnsNodeIdx != -1) {
+            int nIdx = appWindow.requestDeletePortConnsNodeIdx;
             int pIdx = appWindow.requestDeletePortConnsPortIdx;
             bool isOut = appWindow.requestDeletePortIsOutput;
-            appWindow.requestDeletePortConnsNodeId = -1;
+            appWindow.requestDeletePortConnsNodeIdx = -1;
 
-            if (nId >= 0 && nId < (int)nodes.size()) {
-                int facId = nodes[nId].id;
+            if (nIdx >= 0 && nIdx < (int)nodes.size()) {
+                int facId = nodes[nIdx].id;
                 std::vector<LogicNet> toDelete;
                 
                 auto it = std::remove_if(nets.begin(), nets.end(), [&](const LogicNet& net) {

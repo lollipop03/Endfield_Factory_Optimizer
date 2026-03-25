@@ -27,19 +27,22 @@ public:
     /** @brief Handles mouse interaction (panning, zooming, dragging nodes). */
     void handleInteraction(std::vector<FacilityNode>& nodes);
 
-    // Interaction state
-    int draggedNodeId = -1;
-    int releasedNodeId = -1;
+    // Drag and drop state
+    int draggedNodeIdx = -1;
     Vector2 dragOffset = {0, 0};
 
-    int connectingSrcNodeId = -1;
+    // Interaction state
+    int releasedNodeIdx = -1;
+
+    // Connection state
+    int connectingSrcNodeIdx = -1;
     int connectingSrcPortIdx = -1;
-    int requestConnectSrc = -1;
-    int requestConnectDst = -1;
+    int requestConnectSrcIdx = -1;
+    int requestConnectDstIdx = -1;
     int requestConnectSrcPort = -1;
     int requestConnectDstPort = -1;
 
-    int requestDeletePortConnsNodeId = -1;
+    int requestDeletePortConnsNodeIdx = -1;
     int requestDeletePortConnsPortIdx = -1;
     bool requestDeletePortIsOutput = false;
 
