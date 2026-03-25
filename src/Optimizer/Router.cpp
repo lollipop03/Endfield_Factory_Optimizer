@@ -24,7 +24,8 @@ struct AState {
 std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes, 
                                         const std::vector<LogicNet>& nets, 
                                         int gridW, int gridH,
-                                        float bendWeight, float intersectWeight) {
+                                        float bendWeight, float intersectWeight,
+                                        bool enableDynamicPorts) {
     std::vector<RoutedNet> results;
     
     int maxW = gridW, maxH = gridH;
@@ -65,6 +66,13 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         results.push_back(rn);
     }
 
+    std::map<std::pair<int, int>, std::string> srcPortItem;
+    std::map<std::pair<int, int>, std::string> dstPortItem;
+    for (const auto& n : nets) {
+        if (n.srcPortIdx != -1) srcPortItem[{n.srcId, n.srcPortIdx}] = n.itemId;
+        if (n.dstPortIdx != -1) dstPortItem[{n.dstId, n.dstPortIdx}] = n.itemId;
+    }
+
     for (int netIdx : netOrder) {
         const auto& net = nets[netIdx];
         const FacilityNode* src = nodeById[net.srcId];
@@ -76,20 +84,44 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
 
         Port bestSrc = {0,0};
         Port bestDst = {0,0};
-        int minDist = 1e9;
+        int bestSrcIdx = -1;
+        int bestDstIdx = -1;
+        float minDist = 1e9f;
+
         for (size_t i = 0; i < srcOuts.size(); i++) {
-            if (net.srcPortIdx != -1 && net.srcPortIdx != (int)i) continue;
+            if (!enableDynamicPorts && net.srcPortIdx != -1 && net.srcPortIdx != (int)i) continue;
+            auto itSrc = srcPortItem.find({net.srcId, (int)i});
+            if (itSrc != srcPortItem.end() && itSrc->second != net.itemId) continue;
+
             auto po = srcOuts[i];
             if (usedPorts.count({po.x, po.y})) continue;
+
             for (size_t j = 0; j < dstIns.size(); j++) {
-                if (net.dstPortIdx != -1 && net.dstPortIdx != (int)j) continue;
+                if (!enableDynamicPorts && net.dstPortIdx != -1 && net.dstPortIdx != (int)j) continue;
+                auto itDst = dstPortItem.find({net.dstId, (int)j});
+                if (itDst != dstPortItem.end() && itDst->second != net.itemId) continue;
+
                 auto pi = dstIns[j];
                 if (usedPorts.count({pi.x, pi.y})) continue;
-                int d = std::abs(po.x - pi.x) + std::abs(po.y - pi.y);
-                if (d < minDist) { minDist = d; bestSrc = po; bestDst = pi; }
+
+                float d = (float)(std::abs(po.x - pi.x) + std::abs(po.y - pi.y));
+                if (net.srcPortIdx == (int)i) d -= 0.1f;
+                if (net.dstPortIdx == (int)j) d -= 0.1f;
+
+                if (d < minDist) { 
+                    minDist = d; 
+                    bestSrc = po; 
+                    bestDst = pi; 
+                    bestSrcIdx = (int)i;
+                    bestDstIdx = (int)j;
+                }
             }
         }
-        if (minDist == 1e9) continue; 
+        if (minDist == 1e9f) continue; 
+        
+        auto& currentRoute = results[netIdx];
+        currentRoute.srcPortIdx = bestSrcIdx;
+        currentRoute.dstPortIdx = bestDstIdx;
         
         usedPorts.insert({bestSrc.x, bestSrc.y});
         usedPorts.insert({bestDst.x, bestDst.y});

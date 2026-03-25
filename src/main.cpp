@@ -42,6 +42,11 @@ int main() {
 
     // Start with empty layout
     sa.init(nodes, nets, grid);
+
+    auto updateRoutes = [&]() {
+        routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta, gui.saConfig.enableDynamicPorts);
+    };
+
     auto applyLPAndShrink = [&]() {
         if (gui.enableLP) {
             float overlap = sa.calcOverlapArea();
@@ -68,7 +73,7 @@ int main() {
         }
 
         // ALWAYS recalculate routing to match the updated nodes!
-        routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
+        updateRoutes();
     };
 
     // Main loop
@@ -161,7 +166,7 @@ int main() {
             sa.getLatestNodes(nodes);
 
             gui.isStale = true;
-            routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
+            updateRoutes();
 
             // Auto-Shrink logic (Main thread oversees this to avoid grid races)
             if (gui.autoShrink) {
@@ -204,6 +209,19 @@ int main() {
             }
             gui.gridWidth = grid.width;
             gui.gridHeight = grid.height;
+
+            // Permanently update net ports if changed (auto-optimize port swaps)
+            bool portChanged = false;
+            for (const auto& rNet : routedNets) {
+                if (rNet.success && rNet.netIdx >= 0 && rNet.netIdx < (int)nets.size()) {
+                    if (nets[rNet.netIdx].srcPortIdx != rNet.srcPortIdx || nets[rNet.netIdx].dstPortIdx != rNet.dstPortIdx) {
+                        nets[rNet.netIdx].srcPortIdx = rNet.srcPortIdx;
+                        nets[rNet.netIdx].dstPortIdx = rNet.dstPortIdx;
+                        portChanged = true;
+                    }
+                }
+            }
+            if (portChanged) gui.isStale = true;
         }
 
         if (gui.requestUndo) {
@@ -232,15 +250,15 @@ int main() {
                 
                 sa.init(nodes, nets, grid);
                 gui.isStale = true;
-                routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
+                updateRoutes();
             } else if (oldX != -1 && (nodes[appWindow.releasedNodeId].x != oldX || nodes[appWindow.releasedNodeId].y != oldY)) {
                 gui.isStale = true;
-                routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
+                updateRoutes();
             }
         } else if (appWindow.draggedNodeId != -1) {
             if (nodes[appWindow.draggedNodeId].x != oldX || nodes[appWindow.draggedNodeId].y != oldY) {
                 gui.isStale = true;
-                routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
+                updateRoutes();
             }
         }
 
@@ -293,7 +311,7 @@ int main() {
                     sa.stop();
                     sa.init(nodes, nets, grid);
                     gui.isStale = true;
-                    routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta);
+                    updateRoutes();
                 }
             }
         }
