@@ -57,6 +57,12 @@ public:
         void clear() { nodeIdx = -1; portIdx = -1; }
     } reqDelete;
 
+    struct RotateRequest {
+        int nodeIdx = -1;
+        bool active() const { return nodeIdx != -1; }
+        void clear() { nodeIdx = -1; }
+    } reqRotate;
+
     // Drawing
     /** @brief Renders the background grid and bounding box. */
     void drawGrid(const FixedOutlineGrid& grid);

@@ -55,6 +55,7 @@ void AppWindow::handleInteraction(std::vector<FacilityNode>& nodes) {
     interact.releasedNodeIdx = -1;
     reqConnect.clear();
     reqDelete.clear();
+    reqRotate.clear();
 
     Vector2 mouseWorldPos = GetScreenToWorld2D(GetMousePosition(), camera);
     float gx = mouseWorldPos.x / CELL_SIZE;
@@ -99,6 +100,11 @@ void AppWindow::handleRightClick(const std::vector<FacilityNode>& nodes, float g
                 reqDelete.nodeIdx = i;
                 reqDelete.portIdx = inIdx;
                 reqDelete.isOutput = false;
+                break;
+            }
+            if (gx >= n.x && gx <= n.x + n.getW() &&
+                gy >= n.y && gy <= n.y + n.getH()) {
+                reqRotate.nodeIdx = i;
                 break;
             }
         }
