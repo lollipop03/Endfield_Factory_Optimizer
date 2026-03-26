@@ -106,6 +106,19 @@ static bool processDeleteRequest(std::vector<FacilityNode>& nodes, std::vector<L
     return false;
 }
 
+static bool processRotateRequest(std::vector<FacilityNode>& nodes, AppWindow::RotateRequest& req) {
+    if (!req.active()) return false;
+
+    int nIdx = req.nodeIdx;
+    req.clear();
+
+    if (nIdx >= 0 && nIdx < (int)nodes.size()) {
+        nodes[nIdx].rotation = (nodes[nIdx].rotation + 90) % 360;
+        return true;
+    }
+    return false;
+}
+
 int main() {
     // Initialize game data singleton
     GameData::instance();
@@ -362,6 +375,14 @@ int main() {
 
         // Process deletion of connections via right-click
         if (processDeleteRequest(nodes, nets, appWindow.reqDelete)) {
+            sa.stop();
+            sa.init(nodes, nets, grid);
+            gui.isStale = true;
+            updateRoutes();
+        }
+
+        // Process rotation of facility via right-click
+        if (processRotateRequest(nodes, appWindow.reqRotate)) {
             sa.stop();
             sa.init(nodes, nets, grid);
             gui.isStale = true;
