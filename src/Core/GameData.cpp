@@ -51,7 +51,9 @@ void GameData::loadData() {
                 ft.gridH = item["gridH"];
 
                 // Set up ports based on size and type
-                if (ft.gridW == 3 && ft.gridH == 1) {
+                if (ft.id == PYLON_ID) {
+                    // Pylons have no IO ports
+                } else if (ft.gridW == 3 && ft.gridH == 1) {
                     // 3x1 Loader/Unloader: middle is port
                     if (ft.id.find("LOADER") != std::string::npos) {
                         ft.inputPorts.push_back({1, 0, 0, -1}); // Input on top

@@ -20,6 +20,9 @@ struct Port {
     }
 };
 
+static constexpr float PYLON_RANGE = 6.0f;
+static constexpr const char* PYLON_ID = "ITEM_PORT_POWER_DIFFUSER_1";
+
 /** @brief Metadata for a facility ingame. */
 struct FacilityType {
     std::string id;

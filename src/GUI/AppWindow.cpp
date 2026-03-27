@@ -266,6 +266,20 @@ void AppWindow::drawFacilities(const std::vector<FacilityNode>& nodes) {
         int textW = MeasureText(label, fontSize);
         DrawText(label, (int)(pos.x + w/2.0f - textW/2.0f), (int)(pos.y + h/2.0f - fontSize/2.0f), fontSize, WHITE);
 
+        // Draw Pylon supply range (12x12 blue boundary)
+        if (n.typeId == PYLON_ID) {
+            float range = PYLON_RANGE;
+            float cx = n.centerX();
+            float cy = n.centerY();
+            
+            Vector2 rangeTL = gridToScreen(cx - range, cy - range);
+            Vector2 rangeBR = gridToScreen(cx + range, cy + range);
+            
+            Color blueRange = {80, 160, 255, 40}; // subtle blue fill
+            DrawRectangleV(rangeTL, {rangeBR.x - rangeTL.x, rangeBR.y - rangeTL.y}, blueRange);
+            DrawRectangleLinesEx({rangeTL.x, rangeTL.y, rangeBR.x - rangeTL.x, rangeBR.y - rangeTL.y}, 2.0f, {100, 200, 255, 150});
+        }
+
         // Draw ports
         Vector2 mouseWorldPos = GetScreenToWorld2D(GetMousePosition(), camera);
         float gx = mouseWorldPos.x / CELL_SIZE;
@@ -425,6 +439,7 @@ Color AppWindow::getFacilityColor(const std::string& typeId) const {
         {"ITEM_PORT_MIX_POOL_1",       {150, 100, 200, 255}},   // lavender
         {"ITEM_PORT_THICKENER_1",      {200, 150, 100, 255}},   // tan
         {"ITEM_PORT_XIRANITE_OVEN_1",  {255, 50, 150, 255}},    // magenta
+        {"ITEM_PORT_POWER_DIFFUSER_1", {50, 150, 255, 255}},    // sky blue
     };
 
     auto it = colorMap.find(typeId);
