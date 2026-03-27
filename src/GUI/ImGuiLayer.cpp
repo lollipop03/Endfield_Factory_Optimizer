@@ -132,11 +132,11 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
         ImGui::Text("  Wire Length: %.1f", sa.calcWireLength());
         ImGui::Text("  Overlap Area: %.0f", sa.calcOverlapArea());
         ImGui::Text("  OOB Penalty: %.0f", grid.calcOutOfBoundsPenalty(nodes));
-        float conn = sa.calcConnectionPenalty();
-        ImGui::Text("  Conn. Violations: %.0f", conn);
+        ImGui::Text("  Conn. Violations: %.0f", sa.calcConnectionPenalty());
         ImGui::Text("  Routing Failures: %d", sa.currentState.curUnrouted);
         ImGui::Text("  Bends Count: %.0f", sa.currentState.curBends);
         ImGui::Text("  Intersects Count: %.0f", sa.currentState.curIntersections);
+        ImGui::Text("  Unpowered Penalty: %.0f", sa.currentState.curPowerPenalty);
     }
 
     ImGui::Separator();
