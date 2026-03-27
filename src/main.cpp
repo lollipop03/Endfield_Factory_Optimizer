@@ -169,9 +169,10 @@ int main() {
                 if (maxY > 0) grid.height = maxY;
             }
             
+            sa.currentState.nodes = nodes;
             sa.refreshState();
-            sa.bestValidState = nodes;
-            sa.bestState = nodes;
+            sa.bestValidState = sa.currentState;
+            sa.bestState = sa.currentState;
             }
         }
 
@@ -225,9 +226,9 @@ int main() {
             gui.requestReset = false;
         }
         if (gui.requestApplyBest) {
-            if (!sa.bestState.empty()) {
-                nodes = sa.bestState;
-                sa.currentEnergy = sa.bestEnergy;
+            if (!sa.bestState.nodes.empty()) {
+                nodes = sa.bestState.nodes;
+                sa.currentState = sa.bestState;
             }
             gui.requestApplyBest = false;
         }
@@ -277,7 +278,7 @@ int main() {
                 float oob = grid.calcOutOfBoundsPenalty(nodes);
                 float spacing = sa.calcConnectionPenalty();
 
-                if (overlap == 0 && oob == 0 && spacing == 0 && sa.curUnrouted == 0) {
+                if (overlap == 0 && oob == 0 && spacing == 0 && sa.currentState.curUnrouted == 0) {
                     // Try to shrink width or height
                     if (grid.width > 5 && grid.height > 5) {
                         if (sa.iterationCount.load() % 200 == 0) grid.width--;
@@ -288,9 +289,8 @@ int main() {
                         sa.refreshState(); // Recalculate with new grid
 
                         // Since we shrunk, the current valid state (if overlap==0) is the new Best Valid for these dimensions
-                        if (sa.curOverlap == 0 && sa.curOOB == 0 && sa.curUnrouted == 0) {
-                            sa.bestValidState = sa.workingNodes;
-                            sa.bestValidEnergy = sa.currentEnergy;
+                        if (sa.currentState.curOverlap == 0 && sa.currentState.curOOB == 0 && sa.currentState.curUnrouted == 0) {
+                            sa.bestValidState = sa.currentState;
                             sa.bestValidGridWidth = grid.width;
                             sa.bestValidGridHeight = grid.height;
                         }
