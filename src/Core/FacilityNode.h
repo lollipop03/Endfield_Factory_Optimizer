@@ -37,8 +37,10 @@ struct FacilityNode {
     /** @return Logical port positions before rotation. */
     std::vector<Port> getLocalInputs() const {
         const auto* ft = GameData::instance().getFacilityType(typeId);
-        if (ft && !ft->inputPorts.empty()) return ft->inputPorts;
+        // If the facility type is known, always trust its port definition (even if empty)
+        if (ft) return ft->inputPorts;
 
+        // Fallback for completely unknown facility types
         std::vector<Port> res;
         if (baseH > baseW) {
             for (int y = 0; y < baseH; y++) res.push_back({0, y, -1, 0});
@@ -50,8 +52,10 @@ struct FacilityNode {
 
     std::vector<Port> getLocalOutputs() const {
         const auto* ft = GameData::instance().getFacilityType(typeId);
-        if (ft && !ft->outputPorts.empty()) return ft->outputPorts;
+        // If the facility type is known, always trust its port definition (even if empty)
+        if (ft) return ft->outputPorts;
 
+        // Fallback for completely unknown facility types
         std::vector<Port> res;
         if (baseH > baseW) {
             for (int y = 0; y < baseH; y++) res.push_back({baseW - 1, y, 1, 0});

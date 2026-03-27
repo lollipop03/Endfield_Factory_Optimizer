@@ -51,12 +51,15 @@ void GameData::loadData() {
                 ft.gridH = item["gridH"];
 
                 // Set up ports based on size and type
-                if (ft.gridW == 3 && ft.gridH == 1) {
+                if (ft.id.find("POWER_DIFFUSER") != std::string::npos) {
+                    // Pylons have no IO ports
+                } else if (ft.gridW == 3 && ft.gridH == 1) {
                     // 3x1 Loader/Unloader: middle is port
-                    if (ft.id.find("LOADER") != std::string::npos) {
-                        ft.inputPorts.push_back({1, 0, 0, -1}); // Input on top
-                    } else if (ft.id.find("UNLOADER") != std::string::npos) {
+                    // unload should be stated first
+                    if (ft.id.find("UNLOADER") != std::string::npos) {
                         ft.outputPorts.push_back({1, 0, 0, 1}); // Output on bottom
+                    } else if (ft.id.find("LOADER") != std::string::npos) {
+                        ft.inputPorts.push_back({1, 0, 0, -1}); // Input on top
                     }
                 } else {
                     // All other sizes: entire side

@@ -31,20 +31,29 @@ public:
         float epsilon = 500.0f; // unrouted net penalty weight
         float zeta = 10.0f;     // bend count penalty weight
         float eta = 20.0f;      // intersection count penalty weight
+        float theta = 100.0f;  // power supply penalty weight
         bool enableDynamicPorts = true; // allow routing port swaps
     };
 
-    struct ThreadState {
+    struct LayoutState {
         std::vector<FacilityNode> nodes;
+        float energy = 0.0f;
         float curWireLen = 0.0f;
         float curOverlap = 0.0f;
         float curOOB = 0.0f;
         float curConn = 0.0f;
+        float curPowerPenalty = 0.0f;
         int curUnrouted = 0;
         float curBends = 0.0f;
         float curIntersections = 0.0f;
-        float energy = 0.0f;
+
+        void clear() {
+            nodes.clear();
+            energy = 1e18f;
+        }
     };
+
+    struct ThreadState : public LayoutState {};
 
     SAConfig config;
     float temperature = 1000.0f;
@@ -56,17 +65,14 @@ public:
 
     bool isRunning = false;
     std::atomic<int> iterationCount{0};
-    float currentEnergy = 0.0f;
-    float bestEnergy = 1e18f;
-    std::vector<FacilityNode> bestState;
-    float bestValidEnergy = 1e18f;
-    std::vector<FacilityNode> bestValidState;
+
+    LayoutState currentState;
+    LayoutState bestState;
+    LayoutState bestValidState;
+
     int bestValidGridWidth = -1;
     int bestValidGridHeight = -1;
     std::vector<FacilityNode> snapshotState;
-    float curBends = 0.0f;
-    float curIntersections = 0.0f;
-    int curUnrouted = 0;
 
     int threadCount = 4;
     mutable std::atomic<bool> isParallelRunning{false};
@@ -75,12 +81,6 @@ public:
     mutable std::mutex stateMutex; // Protects current nodes and energy for cooperative mode
     mutable std::mutex workerMutex; // Protects activeWorkerStates list
     std::vector<const ThreadState*> activeWorkerStates; // Pointers to local worker states for real-time polling
-
-    std::vector<FacilityNode> workingNodes;
-    float curWireLen = 0.0f;
-    float curOverlap = 0.0f;
-    float curOOB = 0.0f;
-    float curConn = 0.0f;
 
     CompactorSA() : rng_(std::random_device{}()) {}
 
@@ -113,6 +113,9 @@ public:
     float calcOverlapAreaForNode(const FacilityNode& node, int skipIdx) const;
     /** @return Penalty for ports being inside buildings or disconnected. */
     float calcConnectionPenalty() const;
+    /** @return Penalty for facilities not being within a pylon's range. */
+    float calcPowerPenalty() const;
+    float calcPowerPenalty(const std::vector<FacilityNode>& nodes) const;
 
     void recalculateNetMetrics(int& outUnrouted, float& outBends, float& outIntersections) const;
     std::vector<RoutedNet> evaluateRoutes(const std::vector<FacilityNode>& nodesToRoute) const;
