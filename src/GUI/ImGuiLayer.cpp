@@ -90,7 +90,7 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
         }
     }
 
-    if (sa.bestEnergy < 1e17f) {
+    if (sa.bestState.energy < 1e17f) {
         if (ImGui::Button("Apply Best Result", ImVec2(-1, 0))) {
             requestApplyBest = true;
         }
@@ -100,7 +100,7 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
     ImGui::SeparatorText("Stats");
     ImGui::Text("Temperature: %.2f", sa.temperature);
     ImGui::Text("Iteration:   %d", sa.iterationCount.load());
-    ImGui::Text("Energy:      %.2f", sa.currentEnergy);
+    ImGui::Text("Energy:      %.2f", sa.currentState.energy);
 
     ImGui::Text("Status:      ");
     ImGui::SameLine();
@@ -115,16 +115,16 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
         float oob = sa.grid ? sa.grid->calcOutOfBoundsPenalty(nodes) : 0.0f;
         float conn = sa.calcConnectionPenalty();
 
-        if (overlap > 0 || oob > 0 || conn > 0 || sa.curUnrouted > 0) {
+        if (overlap > 0 || oob > 0 || conn > 0 || sa.currentState.curUnrouted > 0) {
             ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "FAIL"); // red
         } else {
             ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.3f, 1.0f), "SUCCESS"); // green
         }
     }
-    ImGui::Text("Best Energy: %.1f", sa.bestEnergy);
-    if (sa.bestValidEnergy < 1e17f) {
+    ImGui::Text("Best Energy: %.1f", sa.bestState.energy);
+    if (sa.bestValidState.energy < 1e17f) {
         ImGui::SameLine();
-        ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.3f, 1.0f), " (Valid: %.1f)", sa.bestValidEnergy);
+        ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.3f, 1.0f), " (Valid: %.1f)", sa.bestValidState.energy);
     }
 
     // Breakdown
@@ -134,9 +134,9 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
         ImGui::Text("  OOB Penalty: %.0f", grid.calcOutOfBoundsPenalty(nodes));
         float conn = sa.calcConnectionPenalty();
         ImGui::Text("  Conn. Violations: %.0f", conn);
-        ImGui::Text("  Routing Failures: %d", sa.curUnrouted);
-        ImGui::Text("  Bends Count: %.0f", sa.curBends);
-        ImGui::Text("  Intersects Count: %.0f", sa.curIntersections);
+        ImGui::Text("  Routing Failures: %d", sa.currentState.curUnrouted);
+        ImGui::Text("  Bends Count: %.0f", sa.currentState.curBends);
+        ImGui::Text("  Intersects Count: %.0f", sa.currentState.curIntersections);
     }
 
     ImGui::Separator();
