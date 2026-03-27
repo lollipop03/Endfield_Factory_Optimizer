@@ -31,6 +31,7 @@ public:
         float epsilon = 500.0f; // unrouted net penalty weight
         float zeta = 10.0f;     // bend count penalty weight
         float eta = 20.0f;      // intersection count penalty weight
+        float theta = 100.0f;  // power supply penalty weight
         bool enableDynamicPorts = true; // allow routing port swaps
     };
 
@@ -40,6 +41,7 @@ public:
         float curOverlap = 0.0f;
         float curOOB = 0.0f;
         float curConn = 0.0f;
+        float curPowerPenalty = 0.0f;
         int curUnrouted = 0;
         float curBends = 0.0f;
         float curIntersections = 0.0f;
@@ -81,6 +83,7 @@ public:
     float curOverlap = 0.0f;
     float curOOB = 0.0f;
     float curConn = 0.0f;
+    float curPowerPenalty = 0.0f;
 
     CompactorSA() : rng_(std::random_device{}()) {}
 
@@ -113,6 +116,9 @@ public:
     float calcOverlapAreaForNode(const FacilityNode& node, int skipIdx) const;
     /** @return Penalty for ports being inside buildings or disconnected. */
     float calcConnectionPenalty() const;
+    /** @return Penalty for facilities not being within a pylon's range. */
+    float calcPowerPenalty() const;
+    float calcPowerPenalty(const std::vector<FacilityNode>& nodes) const;
 
     void recalculateNetMetrics(int& outUnrouted, float& outBends, float& outIntersections) const;
     std::vector<RoutedNet> evaluateRoutes(const std::vector<FacilityNode>& nodesToRoute) const;
