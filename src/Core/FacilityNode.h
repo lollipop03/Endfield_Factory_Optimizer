@@ -37,7 +37,11 @@ struct FacilityNode {
     /** @return Logical port positions before rotation. */
     std::vector<Port> getLocalInputs() const {
         const auto* ft = GameData::instance().getFacilityType(typeId);
-        if (ft && !ft->inputPorts.empty()) return ft->inputPorts;
+        if (!ft || ft->inputPorts.empty()) {
+            if (!ft || typeId.find("POWER_DIFFUSER") != std::string::npos) return {};
+        } else {
+            return ft->inputPorts;
+        }
 
         std::vector<Port> res;
         if (baseH > baseW) {
@@ -50,7 +54,11 @@ struct FacilityNode {
 
     std::vector<Port> getLocalOutputs() const {
         const auto* ft = GameData::instance().getFacilityType(typeId);
-        if (ft && !ft->outputPorts.empty()) return ft->outputPorts;
+        if (!ft || ft->outputPorts.empty()) {
+            if (!ft || typeId.find("POWER_DIFFUSER") != std::string::npos) return {};
+        } else {
+            return ft->outputPorts;
+        }
 
         std::vector<Port> res;
         if (baseH > baseW) {
