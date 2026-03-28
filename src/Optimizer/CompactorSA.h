@@ -9,6 +9,8 @@
 #include <mutex>
 #include <atomic>
 
+class CompactorMT;
+
 /** 
  * @class CompactorSA
  * @brief Simulated Annealing core optimization engine for factory compaction.
@@ -37,7 +39,7 @@ public:
 
     struct LayoutState {
         std::vector<FacilityNode> nodes;
-        float energy = 0.0f;
+        float energy = 1e18f;
         float curWireLen = 0.0f;
         float curOverlap = 0.0f;
         float curOOB = 0.0f;
@@ -46,22 +48,38 @@ public:
         int curUnrouted = 0;
         float curBends = 0.0f;
         float curIntersections = 0.0f;
-
+        
         void clear() {
             nodes.clear();
             energy = 1e18f;
         }
+
+        void copyFrom(const LayoutState& other) {
+            nodes = other.nodes;
+            energy = other.energy;
+            curWireLen = other.curWireLen;
+            curOverlap = other.curOverlap;
+            curOOB = other.curOOB;
+            curConn = other.curConn;
+            curPowerPenalty = other.curPowerPenalty;
+            curUnrouted = other.curUnrouted;
+            curBends = other.curBends;
+            curIntersections = other.curIntersections;
+        }
     };
 
-    struct ThreadState : public LayoutState {};
+    /** @brief Thread-local state for worker threads. */
+    struct ThreadState : public LayoutState {
+        float lastAcceptEnergy = 1e18f;
+        
+        void copyFrom(const LayoutState& other) {
+            LayoutState::copyFrom(other);
+            lastAcceptEnergy = other.energy;
+        }
+    };
 
     SAConfig config;
     float temperature = 1000.0f;
-
-    // State
-    const std::vector<LogicNet>* nets = nullptr;
-    std::vector<std::pair<int, int>> mappedNetIndices;
-    FixedOutlineGrid* grid = nullptr;
 
     bool isRunning = false;
     std::atomic<int> iterationCount{0};
@@ -73,14 +91,6 @@ public:
     int bestValidGridWidth = -1;
     int bestValidGridHeight = -1;
     std::vector<FacilityNode> snapshotState;
-
-    int threadCount = 4;
-    mutable std::atomic<bool> isParallelRunning{false};
-    mutable std::atomic<bool> requestAbort{false};
-    
-    mutable std::mutex stateMutex; // Protects current nodes and energy for cooperative mode
-    mutable std::mutex workerMutex; // Protects activeWorkerStates list
-    std::vector<const ThreadState*> activeWorkerStates; // Pointers to local worker states for real-time polling
 
     CompactorSA() : rng_(std::random_device{}()) {}
 
@@ -97,10 +107,18 @@ public:
 
     /** @brief Executes a fixed number of cooling steps. */
     void runBatch(int stepsPerFrame);
-    /** @brief Runs the optimizer in parallel using cooperative threads. */
-    void runParallel(int nthreads, int totalSteps);
     /** @brief Runs the optimizer without UI updates (init feature). */
     void runHeadless(int totalSteps);
+
+    // --- MT-SA Bridge Methods (Thread-Safe) ---
+    /** @brief Synchronizes local worker state with global best if global is better. */
+    void syncPull(ThreadState& local, float& outT);
+    /** @brief Pushes a local improvement to the global state if it is better. */
+    void syncPush(const ThreadState& local);
+
+    // --- Core Operations ---
+    /** @brief Internal core perturbation logic used by single-threaded and parallel optimizers. */
+    void perturbLocal(ThreadState& state, float T, std::mt19937& localRng);
 
     // --- Energy Components ---
     /** @brief Recomputes all energy components fully and refreshes tracked state ($E = \alpha L + \beta O + \gamma B ...$). */
@@ -123,9 +141,15 @@ public:
     std::vector<FacilityNode> initialState_;
     std::mt19937 rng_;
 
+    // State
+    const std::vector<LogicNet>* nets = nullptr;
+    std::vector<std::pair<int, int>> mappedNetIndices;
+    FixedOutlineGrid* grid = nullptr;
+
+private:
     void stopAndRestoreBest();
     void perturbRandom();
-    void perturbLocal(ThreadState& state, float T, std::mt19937& localRng);
     void undoPerturb(int nodeIdx, int oldX, int oldY, int oldRot);
-    void parallelWorker(int seed, int stepsPerThread);
+
+    mutable std::mutex stateMutex; // Protects current nodes and energy
 };

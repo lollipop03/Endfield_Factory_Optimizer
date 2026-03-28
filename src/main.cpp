@@ -6,6 +6,7 @@
 #include "Optimizer/Router.h"
 #include "GUI/AppWindow.h"
 #include "GUI/ImGuiLayer.h"
+#include "Optimizer/CompactorMT.h"
 
 #include "raylib.h"
 #include "imgui.h"
@@ -137,6 +138,7 @@ int main() {
     std::vector<LogicNet> nets;
     FixedOutlineGrid grid(initialGridW, initialGridH);
     CompactorSA sa;
+    CompactorMT mt;
     ImGuiLayer gui;
     std::vector<RoutedNet> routedNets;
 
@@ -149,6 +151,7 @@ int main() {
 
     auto refreshOptimizer = [&]() {
         sa.stop();
+        mt.stop();
         sa.init(nodes, nets, grid);
         gui.isStale = true;
         updateRoutes();
@@ -222,6 +225,7 @@ int main() {
         }
         if (gui.requestStop) {
             sa.stop();
+            mt.stop();
             gui.requestStop = false;
         }
         if (gui.requestReset) {
@@ -250,27 +254,27 @@ int main() {
             gui.requestLoad = false;
         }
 
-        if (gui.requestParallel && !sa.isParallelRunning) {
+        if (gui.requestParallel && !mt.isRunning()) {
             sa.config = gui.saConfig;
-            sa.threadCount = gui.threadCount;
             sa.temperature = gui.saConfig.initialTemp; 
             // Launch parallel SA in a background thread
-            std::thread([&sa, &gui]() {
-                sa.runParallel(gui.threadCount, 500000); // Higher step count for parallel
+            std::thread([&sa, &mt, &gui]() {
+                mt.runParallel(sa, gui.threadCount, 500000); 
             }).detach();
             gui.requestParallel = false;
         }
 
         // --- Run SA batch (non-blocking, per frame) ---
         static bool wasRunning = false;
-        if (sa.isRunning || sa.isParallelRunning) {
+        if (sa.isRunning || mt.isRunning()) {
             wasRunning = true;
             if (sa.isRunning) {
                 sa.runBatch(gui.stepsPerFrame);
             }
             
             // Thread-safe update from SA internal state
-            sa.getLatestNodes(nodes);
+            if (mt.isRunning()) mt.getLatestNodes(sa, nodes);
+            else sa.getLatestNodes(nodes);
 
             gui.isStale = true;
             updateRoutes();
@@ -384,7 +388,7 @@ int main() {
 
         // ImGui overlay
         rlImGuiBegin();
-        gui.render(sa, grid, nodes, nets, routedNets);
+        gui.render(sa, mt, grid, nodes, nets, routedNets);
         rlImGuiEnd();
 
         appWindow.endFrame();
