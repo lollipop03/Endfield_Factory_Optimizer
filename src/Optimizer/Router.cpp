@@ -54,7 +54,7 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         const auto* bDst = nodeById[nets[b].dstId];
         float distA = (aSrc && aDst) ? std::abs(aSrc->centerX() - aDst->centerX()) + std::abs(aSrc->centerY() - aDst->centerY()) : 0;
         float distB = (bSrc && bDst) ? std::abs(bSrc->centerX() - bDst->centerX()) + std::abs(bSrc->centerY() - bDst->centerY()) : 0;
-        return distA > distB; // Longest manhattan distance first
+        return distA < distB; // Shortest manhattan distance first
     });
 
     // Pre-allocate results with failed status
