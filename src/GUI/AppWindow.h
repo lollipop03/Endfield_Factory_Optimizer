@@ -34,7 +34,7 @@ public:
     };
 
     /** @brief Handles mouse interaction (panning, zooming, dragging nodes). */
-    InteractionResult handleInteraction(std::vector<FacilityNode>& nodes);
+    InteractionResult handleInteraction(std::vector<FacilityNode>& nodes, Rectangle guiRect);
 
     struct InteractionState {
         int draggedNodeIdx = -1;
