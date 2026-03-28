@@ -130,10 +130,6 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
             bestSrc.x >= maxW || bestSrc.y >= maxH || bestDst.x >= maxW || bestDst.y >= maxH) continue;
 
         if (bestSrc.x + bestSrc.dx == bestDst.x && bestSrc.y + bestSrc.dy == bestDst.y) {
-            auto& rNet = results[netIdx];
-            rNet.success = true;
-            rNet.path = {bestSrc, bestDst};
-            rNet.length = 2;
             continue;
         }
 
@@ -194,6 +190,12 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                 if (nx < 0 || nx >= maxW || ny < 0 || ny >= maxH) continue;
 
                 int nextDir = (dx[i] != 0) ? 1 : 2; 
+
+                // Enforce "one straight outside" rule for the start 
+                // (the move from the first belt cell must match the port exit direction)
+                if (current.x == startX && current.y == startY) {
+                    if (nextDir != current.dir) continue;
+                }
                 
                 if (gridMap[ny][nx].hasBuilding) continue;
 

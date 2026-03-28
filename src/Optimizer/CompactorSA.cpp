@@ -52,7 +52,7 @@ void CompactorSA::start() {
 
     // If initial is already valid, save it
     refreshState();
-    if (currentState.curOverlap == 0 && currentState.curOOB == 0 && currentState.curConn == 0 && currentState.curUnrouted == 0 && currentState.curPowerPenalty == 0) {
+    if (currentState.curOverlap == 0 && currentState.curOOB == 0 && currentState.curUnrouted == 0 && currentState.curPowerPenalty == 0) {
         bestValidState = currentState;
         bestValidGridWidth = grid ? grid->width : -1;
         bestValidGridHeight = grid ? grid->height : -1;
@@ -148,29 +148,6 @@ float CompactorSA::calcOverlapAreaForNode(const FacilityNode& node, int skipIdx)
     return total;
 }
 
-float CompactorSA::calcConnectionPenalty() const {
-    float violations = 0.0f;
-    for (const auto& netP : mappedNetIndices) {
-        const auto& a = currentState.nodes[netP.first];
-        const auto& b = currentState.nodes[netP.second];
-
-        int ax1 = a.x, ax2 = a.x + a.getW();
-        int ay1 = a.y, ay2 = a.y + a.getH();
-        int bx1 = b.x, bx2 = b.x + b.getW();
-        int by1 = b.y, by2 = b.y + b.getH();
-
-        // Check horizontal overlap and vertical gap
-        int overlapX = std::max(0, std::min(ax2, bx2) - std::max(ax1, bx1));
-        int gapY = std::max(0, std::max(ay1 - by2, by1 - ay2));
-        if (overlapX > 0 && gapY < 1) violations += 1.0f;
-
-        // Check vertical overlap and horizontal gap
-        int overlapY = std::max(0, std::min(ay2, by2) - std::max(ay1, by1));
-        int gapX = std::max(0, std::max(ax1 - bx2, bx1 - ax2));
-        if (overlapY > 0 && gapX < 1) violations += 1.0f;
-    }
-    return violations;
-}
 
 float CompactorSA::calcPowerPenalty() const {
     return calcPowerPenalty(currentState.nodes);
@@ -231,12 +208,11 @@ void CompactorSA::refreshState() {
     currentState.curWireLen = calcWireLength();
     currentState.curOverlap = calcOverlapArea();
     currentState.curOOB = grid ? grid->calcOutOfBoundsPenalty(currentState.nodes) : 0.0f;
-    currentState.curConn = calcConnectionPenalty();
     currentState.curPowerPenalty = calcPowerPenalty();
     
     recalculateNetMetrics(currentState.curUnrouted, currentState.curBends, currentState.curIntersections);
     
-    currentState.energy = config.alpha * currentState.curWireLen + config.beta * currentState.curOverlap + config.gamma * currentState.curOOB + config.delta * currentState.curConn + 
+    currentState.energy = config.alpha * currentState.curWireLen + config.beta * currentState.curOverlap + config.gamma * currentState.curOOB + 
                     config.epsilon * (float)currentState.curUnrouted + config.zeta * currentState.curBends + config.eta * currentState.curIntersections +
                     config.theta * currentState.curPowerPenalty;
 }
@@ -384,7 +360,6 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
                        std::abs(state.nodes[netP.first].y - state.nodes[netP.second].y);
     }
     
-    float nextConn = 0; // Simplified or redundant if unrouted handles it
     float nextPower = calcPowerPenalty(state.nodes);
     
     int nextUnrouted; float nextBends, nextIntersects;
@@ -397,7 +372,7 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
         }
     }
 
-    float nextEnergy = config.alpha * nextWireLen + config.beta * nextOverlap + config.gamma * nextOOB + config.delta * nextConn + 
+    float nextEnergy = config.alpha * nextWireLen + config.beta * nextOverlap + config.gamma * nextOOB + 
                        config.epsilon * (float)nextUnrouted + config.zeta * nextBends + config.eta * nextIntersects +
                        config.theta * nextPower;
 
@@ -409,7 +384,6 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
         state.curOverlap = nextOverlap;
         state.curOOB = nextOOB;
         state.curWireLen = nextWireLen;
-        state.curConn = nextConn;
         state.curUnrouted = nextUnrouted;
         state.curBends = nextBends;
         state.curIntersections = nextIntersects;

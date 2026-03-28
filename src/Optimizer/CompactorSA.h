@@ -29,7 +29,6 @@ public:
         float alpha = 1.0f;   // wire length weight
         float beta = 100.0f;  // overlap penalty weight
         float gamma = 50.0f;  // out-of-bounds penalty weight
-        float delta = 30.0f;  // connection spacing penalty weight
         float epsilon = 500.0f; // unrouted net penalty weight
         float zeta = 10.0f;     // bend count penalty weight
         float eta = 20.0f;      // intersection count penalty weight
@@ -43,7 +42,6 @@ public:
         float curWireLen = 0.0f;
         float curOverlap = 0.0f;
         float curOOB = 0.0f;
-        float curConn = 0.0f;
         float curPowerPenalty = 0.0f;
         int curUnrouted = 0;
         float curBends = 0.0f;
@@ -60,7 +58,6 @@ public:
             curWireLen = other.curWireLen;
             curOverlap = other.curOverlap;
             curOOB = other.curOOB;
-            curConn = other.curConn;
             curPowerPenalty = other.curPowerPenalty;
             curUnrouted = other.curUnrouted;
             curBends = other.curBends;
@@ -129,8 +126,6 @@ public:
     float calcOverlapArea() const;
     /** @return Area of overlap for a single building against all others. */
     float calcOverlapAreaForNode(const FacilityNode& node, int skipIdx) const;
-    /** @return Penalty for ports being inside buildings or disconnected. */
-    float calcConnectionPenalty() const;
     /** @return Penalty for facilities not being within a pylon's range. */
     float calcPowerPenalty() const;
     float calcPowerPenalty(const std::vector<FacilityNode>& nodes) const;
