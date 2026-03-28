@@ -211,9 +211,6 @@ int main() {
             nodes.push_back(newNode);
             
             refreshOptimizer();
-            
-            gui.requestAddFacility = false;
-            gui.dragFacilityId = "";
         }
         if (gui.requestStart) {
             grid.width = gui.gridWidth;
@@ -221,27 +218,22 @@ int main() {
             sa.temperature = gui.saConfig.initialTemp;
             sa.config = gui.saConfig;
             sa.start();
-            gui.requestStart = false;
         }
         if (gui.requestStop) {
             sa.stop();
             mt.stop();
-            gui.requestStop = false;
         }
         if (gui.requestReset) {
             sa.reset();
-            gui.requestReset = false;
         }
         if (gui.requestApplyBest) {
             if (!sa.bestState.nodes.empty()) {
                 nodes = sa.bestState.nodes;
                 sa.currentState = sa.bestState;
             }
-            gui.requestApplyBest = false;
         }
         if (gui.requestSave) {
             BlueprintParser::saveLayout({nodes, nets}, gui.filename);
-            gui.requestSave = false;
         }
         if (gui.requestLoad) {
             BlueprintParser::Layout layout;
@@ -251,7 +243,6 @@ int main() {
                 nets = std::move(layout.nets);
                 refreshOptimizer();
             }
-            gui.requestLoad = false;
         }
 
         if (gui.requestParallel && !mt.isRunning()) {
@@ -261,7 +252,6 @@ int main() {
             std::thread([&sa, &mt, &gui]() {
                 mt.runParallel(sa, gui.threadCount, 500000); 
             }).detach();
-            gui.requestParallel = false;
         }
 
         // --- Run SA batch (non-blocking, per frame) ---
@@ -336,11 +326,10 @@ int main() {
 
         if (gui.requestUndo) {
             sa.restoreSnapshot();
-            gui.requestUndo = false;
         }
 
         // --- Interactive mouse controls ---
-        auto res = appWindow.handleInteraction(nodes);
+        auto res = appWindow.handleInteraction(nodes, gui.panelRect);
 
         if (res.nodeDeleted) {
             int delId = res.targetNodeId;
