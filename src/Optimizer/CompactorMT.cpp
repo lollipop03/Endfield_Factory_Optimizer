@@ -11,6 +11,11 @@ void CompactorMT::runParallel(CompactorSA& sa, int nthreads, int totalSteps) {
     isParallelRunning = true;
     requestAbort = false;
     
+    // Initialize state for parallel run
+    sa.temperature = sa.config.initialTemp;
+    sa.iterationCount = 0;
+    sa.bestValidState.clear();
+
     sa.refreshState();
 
     workerStates.clear();
@@ -75,14 +80,21 @@ void CompactorMT::parallelWorker(CompactorSA& sa, int seed, int stepsPerThread, 
         for (int r = 0; r < 100 && stepsCompleted < stepsPerThread; r++) {
             float preEnergy = local.energy;
             sa.perturbLocal(local, localT, localRng);
+            
+            // Distributed cooling per step across threads (alpha^(1/k))
+            localT *= kthread; 
+            
             stepsCompleted++;
             sa.iterationCount++;
 
             if (local.energy < preEnergy) {
-                // Potential improvement, sync-push
-                sa.syncPush(local);
+                // Potential improvement, sync-push state AND progress
+                sa.syncPush(local, localT);
             }
         }
+        
+        // Sync final cooling progress for the block to global temperature
+        sa.syncPush(local, localT);
 
         // Adaptive cooling sync
         // Note: in parallel SA, global T cooling is usually handled by workers collectively
