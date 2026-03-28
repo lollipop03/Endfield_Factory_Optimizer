@@ -13,9 +13,6 @@
 #include <thread>
 #include <algorithm>
 
-// Constant for headless initialization steps
-const int HEADLESS_STEPS = 50;
-
 static bool processConnectionRequest(std::vector<FacilityNode>& nodes, std::vector<LogicNet>& nets, AppWindow::ConnectRequest& req) {
     if (!req.active()) return false;
 
@@ -150,6 +147,13 @@ int main() {
         routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta, gui.saConfig.enableDynamicPorts);
     };
 
+    auto refreshOptimizer = [&]() {
+        sa.stop();
+        sa.init(nodes, nets, grid);
+        gui.isStale = true;
+        updateRoutes();
+    };
+
     auto applyLPAndShrink = [&]() {
         if (gui.enableLP) {
             float overlap = sa.calcOverlapArea();
@@ -203,8 +207,7 @@ int main() {
             }
             nodes.push_back(newNode);
             
-            sa.init(nodes, nets, grid);
-            gui.isStale = true;
+            refreshOptimizer();
             
             gui.requestAddFacility = false;
             gui.dragFacilityId = "";
@@ -242,7 +245,7 @@ int main() {
                 sa.stop();
                 nodes = std::move(layout.nodes);
                 nets = std::move(layout.nets);
-                sa.init(nodes, nets, grid);
+                refreshOptimizer();
             }
             gui.requestLoad = false;
         }
@@ -333,60 +336,34 @@ int main() {
         }
 
         // --- Interactive mouse controls ---
-        int oldX = -1, oldY = -1;
-        if (appWindow.interact.draggedNodeIdx != -1) {
-            oldX = nodes[appWindow.interact.draggedNodeIdx].x;
-            oldY = nodes[appWindow.interact.draggedNodeIdx].y;
-        }
+        auto res = appWindow.handleInteraction(nodes);
 
-        appWindow.handleInteraction(nodes);
-
-        if (appWindow.interact.releasedNodeIdx != -1) {
-            Vector2 mouseScreen = GetMousePosition();
-            bool droppedOnUI = (mouseScreen.x >= 10 && mouseScreen.x <= 360 && mouseScreen.y >= 10 && mouseScreen.y <= 710);
-            if (droppedOnUI) {
-                int delId = nodes[appWindow.interact.releasedNodeIdx].id;
-                nets.erase(std::remove_if(nets.begin(), nets.end(),
-                    [delId](const LogicNet& net) { return net.srcId == delId || net.dstId == delId; }
-                ), nets.end());
-                nodes.erase(nodes.begin() + appWindow.interact.releasedNodeIdx);
-                
-                sa.init(nodes, nets, grid);
-                gui.isStale = true;
-                updateRoutes();
-            } else if (oldX != -1 && (nodes[appWindow.interact.releasedNodeIdx].x != oldX || nodes[appWindow.interact.releasedNodeIdx].y != oldY)) {
-                gui.isStale = true;
-                updateRoutes();
-            }
-        } else if (appWindow.interact.draggedNodeIdx != -1) {
-            if (nodes[appWindow.interact.draggedNodeIdx].x != oldX || nodes[appWindow.interact.draggedNodeIdx].y != oldY) {
-                gui.isStale = true;
-                updateRoutes();
-            }
+        if (res.nodeDeleted) {
+            int delId = res.targetNodeId;
+            nets.erase(std::remove_if(nets.begin(), nets.end(),
+                [delId](const LogicNet& net) { return net.srcId == delId || net.dstId == delId; }
+            ), nets.end());
+            nodes.erase(nodes.begin() + res.targetNodeIdx);
+            
+            refreshOptimizer();
+        } else if (res.nodeMoved) {
+            gui.isStale = true;
+            updateRoutes();
         }
 
         // Process drag-and-drop connections
         if (processConnectionRequest(nodes, nets, appWindow.reqConnect)) {
-            sa.stop();
-            sa.init(nodes, nets, grid);
-            gui.isStale = true;
-            updateRoutes();
+            refreshOptimizer();
         }
 
         // Process deletion of connections via right-click
         if (processDeleteRequest(nodes, nets, appWindow.reqDelete)) {
-            sa.stop();
-            sa.init(nodes, nets, grid);
-            gui.isStale = true;
-            updateRoutes();
+            refreshOptimizer();
         }
 
         // Process rotation of facility via right-click
         if (processRotateRequest(nodes, appWindow.reqRotate)) {
-            sa.stop();
-            sa.init(nodes, nets, grid);
-            gui.isStale = true;
-            updateRoutes();
+            refreshOptimizer();
         }
 
         // --- Render ---
