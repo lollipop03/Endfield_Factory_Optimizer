@@ -213,6 +213,8 @@ void CompactorSA::syncState(const std::vector<FacilityNode>& externalNodes, cons
     currentState.curOverlap = calcOverlapArea();
     currentState.curOOB = grid ? grid->calcOutOfBoundsPenalty(currentState.nodes) : 0.0f;
     currentState.curPowerPenalty = calcPowerPenalty();
+    currentState.gridW = grid ? grid->width : -1;
+    currentState.gridH = grid ? grid->height : -1;
 
     // Routing stats
     if (!routedNets.empty()) {
@@ -242,6 +244,8 @@ void CompactorSA::refreshState() {
     currentState.curOverlap = calcOverlapArea();
     currentState.curOOB = grid ? grid->calcOutOfBoundsPenalty(currentState.nodes) : 0.0f;
     currentState.curPowerPenalty = calcPowerPenalty();
+    currentState.gridW = grid ? grid->width : -1;
+    currentState.gridH = grid ? grid->height : -1;
     
     recalculateNetMetrics(currentState.curUnrouted, currentState.curBends, currentState.curIntersections);
     
