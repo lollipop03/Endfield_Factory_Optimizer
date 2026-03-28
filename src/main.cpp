@@ -161,9 +161,8 @@ int main() {
         if (gui.enableLP) {
             float overlap = sa.calcOverlapArea();
             float oob = grid.calcOutOfBoundsPenalty(nodes);
-            float conn = sa.calcConnectionPenalty();
             
-            if (overlap == 0 && oob == 0 && conn == 0) {
+            if (overlap == 0 && oob == 0) {
             CompactorLP::compact(nodes, nets);
             
             if (gui.autoShrink) {
@@ -273,9 +272,8 @@ int main() {
             if (gui.autoShrink) {
                 float overlap = sa.calcOverlapArea();
                 float oob = grid.calcOutOfBoundsPenalty(nodes);
-                float spacing = sa.calcConnectionPenalty();
 
-                if (overlap == 0 && oob == 0 && spacing == 0 && sa.currentState.curUnrouted == 0) {
+                if (overlap == 0 && oob == 0 && sa.currentState.curUnrouted == 0) {
                     // Try to shrink width or height
                     if (grid.width > 5 && grid.height > 5) {
                         if (sa.iterationCount.load() % 200 == 0) grid.width--;

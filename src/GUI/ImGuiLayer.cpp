@@ -122,9 +122,8 @@ void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const Fixe
     } else {
         float overlap = sa.calcOverlapArea();
         float oob = sa.grid ? sa.grid->calcOutOfBoundsPenalty(nodes) : 0.0f;
-        float conn = sa.calcConnectionPenalty();
 
-        if (overlap > 0 || oob > 0 || conn > 0 || sa.currentState.curUnrouted > 0) {
+        if (overlap > 0 || oob > 0 || sa.currentState.curUnrouted > 0) {
             ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "FAIL"); // red
         } else {
             ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.3f, 1.0f), "SUCCESS"); // green
@@ -141,7 +140,6 @@ void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const Fixe
         ImGui::Text("  Wire Length: %.1f", sa.calcWireLength());
         ImGui::Text("  Overlap Area: %.0f", sa.calcOverlapArea());
         ImGui::Text("  OOB Penalty: %.0f", grid.calcOutOfBoundsPenalty(nodes));
-        ImGui::Text("  Conn. Violations: %.0f", sa.calcConnectionPenalty());
         ImGui::Text("  Routing Failures: %d", sa.currentState.curUnrouted);
         ImGui::Text("  Bends Count: %.0f", sa.currentState.curBends);
         ImGui::Text("  Intersects Count: %.0f", sa.currentState.curIntersections);
