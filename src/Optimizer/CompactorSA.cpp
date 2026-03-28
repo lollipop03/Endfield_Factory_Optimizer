@@ -437,8 +437,14 @@ void CompactorSA::syncPull(ThreadState& local, float& outT) {
     outT = temperature;
 }
 
-void CompactorSA::syncPush(const ThreadState& local) {
+void CompactorSA::syncPush(const ThreadState& local, float localT) {
     std::lock_guard<std::mutex> lock(stateMutex);
+    
+    // Always track the coolest (most advanced) temperature among workers
+    if (localT < this->temperature) {
+        this->temperature = localT;
+    }
+
     // Only update if local state is better than current global state
     if (local.energy < currentState.energy) {
         currentState.copyFrom(local);

@@ -113,8 +113,8 @@ public:
     // --- MT-SA Bridge Methods (Thread-Safe) ---
     /** @brief Synchronizes local worker state with global best if global is better. */
     void syncPull(ThreadState& local, float& outT);
-    /** @brief Pushes a local improvement to the global state if it is better. */
-    void syncPush(const ThreadState& local);
+    /** @brief Pushes a local improvement to the global state if it is better. Synchronizes temperature. */
+    void syncPush(const ThreadState& local, float localT);
 
     // --- Core Operations ---
     /** @brief Internal core perturbation logic used by single-threaded and parallel optimizers. */
