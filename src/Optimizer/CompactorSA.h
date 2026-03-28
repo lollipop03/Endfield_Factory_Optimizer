@@ -102,6 +102,9 @@ public:
     /** @brief Restores the last manual snapshot. */
     void restoreSnapshot();
 
+    /** @brief Synchronizes the internal state with external nodes and routing results. */
+    void syncState(const std::vector<FacilityNode>& externalNodes, const std::vector<RoutedNet>& routedNets = {});
+
     /** @brief Executes a fixed number of cooling steps. */
     void runBatch(int stepsPerFrame);
     /** @brief Runs the optimizer without UI updates (init feature). */
