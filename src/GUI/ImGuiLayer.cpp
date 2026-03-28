@@ -11,11 +11,21 @@ void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const Fixe
     requestStop = false;
     requestReset = false;
     requestApplyBest = false;
+    requestParallel = false;
+    requestSave = false;
+    requestLoad = false;
+    requestUndo = false;
+    requestAddFacility = false;
 
     ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(350, 700), ImGuiCond_Always);
 
     ImGui::Begin("Endfield Factory Optimizer", nullptr, ImGuiWindowFlags_NoResize); // Fix width by disabling manual resize
+    
+    // Update panelRect for AppWindow drop-to-delete check
+    ImVec2 pos = ImGui::GetWindowPos();
+    ImVec2 size = ImGui::GetWindowSize();
+    panelRect = { pos.x, pos.y, size.x, size.y };
 
     ImGui::PushItemWidth(ImGui::GetWindowWidth() * 0.5f); // Limit items to 60% of window width
 
@@ -160,11 +170,13 @@ void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const Fixe
             requestAddFacility = true;
             dropPos = GetMousePosition();
         } else {
-            dragFacilityId = ""; // Clear if dropped invalidly
+            dragFacilityId = ""; // Clear if dropped invalidly (e.g. over UI)
         }
     }
+    
+    // Safety cleanup: keep dragFacilityId only if a request is pending for main()
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && !requestAddFacility) {
-        dragFacilityId = ""; // Ensure it's cleared when not dragging
+        dragFacilityId = "";
     }
 
     ImGui::PopItemWidth();

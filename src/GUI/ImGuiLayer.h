@@ -38,6 +38,9 @@ public:
 
     char filename[128] = "layout.json";
 
+    // --- GUI Layout Tracking ---
+    Rectangle panelRect = {0, 0, 0, 0};
+
     // --- Drag and Drop State ---
     bool requestAddFacility = false;
     std::string dragFacilityId;
