@@ -147,6 +147,9 @@ int main() {
 
     auto updateRoutes = [&]() {
         routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta, gui.saConfig.enableDynamicPorts);
+        if (!sa.isRunning && !mt.isRunning()) {
+            sa.syncState(nodes, routedNets);
+        }
     };
 
     auto refreshOptimizer = [&]() {
@@ -175,8 +178,7 @@ int main() {
                 if (maxY > 0) grid.height = maxY;
             }
             
-            sa.currentState.nodes = nodes;
-            sa.refreshState();
+            sa.syncState(nodes, routedNets);
             sa.bestValidState = sa.currentState;
             sa.bestState = sa.currentState;
             }
@@ -298,6 +300,7 @@ int main() {
             grid.width = gui.gridWidth;
             grid.height = gui.gridHeight;
             sa.temperature = std::max(sa.temperature * 10.0f, sa.config.initialTemp);
+            sa.syncState(nodes, routedNets); // Ensure OOB and stats are updated for new grid size
             gui.boundsChanged = false;
         } else if (!sa.isRunning) {
             if (wasRunning) {
@@ -338,6 +341,7 @@ int main() {
             
             refreshOptimizer();
         } else if (res.nodeMoved) {
+            sa.syncState(nodes); // Keep basic stats up to date while dragging
             gui.isStale = true;
             updateRoutes();
         }
