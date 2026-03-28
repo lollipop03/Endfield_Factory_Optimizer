@@ -3,7 +3,7 @@
 #include "imgui.h"
 #include "../Core/GameData.h"
 
-void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
+void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const FixedOutlineGrid& grid,
                         const std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets,
                         const std::vector<RoutedNet>& routedNets) {
     // Reset action flags
@@ -66,7 +66,7 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
     ImGui::Checkbox("Enable LP Compaction", &enableLP);
     ImGui::Checkbox("Dynamic Port Routing", &saConfig.enableDynamicPorts);
 
-    if (!sa.isRunning && !sa.isParallelRunning) {
+    if (!sa.isRunning && !mt.isRunning()) {
         if (ImGui::Button("Start ST-SA", ImVec2(120, 0))) {
             requestStart = true;
             isStale = false;
@@ -84,9 +84,8 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
             }
         }
     } else {
-        if (ImGui::Button(sa.isParallelRunning ? "Abort Parallel SA" : "Stop Single-Thread", ImVec2(-1, 0))) {
-            if (sa.isRunning) requestStop = true;
-            if (sa.isParallelRunning) sa.requestAbort = true;
+        if (ImGui::Button(mt.isRunning() ? "Abort Parallel SA" : "Stop Single-Thread", ImVec2(-1, 0))) {
+            requestStop = true;
         }
     }
 
@@ -106,8 +105,8 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
     ImGui::SameLine();
     if (sa.isRunning) {
         ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.0f, 1.0f), "OPTIMIZING (ST)");
-    } else if (sa.isParallelRunning) {
-        ImGui::TextColored(ImVec4(0.0f, 0.8f, 1.0f, 1.0f), "OPTIMIZING (MT: %d)", sa.threadCount);
+    } else if (mt.isRunning()) {
+        ImGui::TextColored(ImVec4(0.0f, 0.8f, 1.0f, 1.0f), "OPTIMIZING (MT: %d)", threadCount);
     } else if (isStale) {
         ImGui::TextColored(ImVec4(0.7f, 0.7f, 0.7f, 1.0f), "NO"); // gray
     } else {

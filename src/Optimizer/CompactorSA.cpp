@@ -10,7 +10,6 @@
 #include <cmath>
 #include <random>
 #include <set>
-#include <thread>
 #include <utility>
 
 void CompactorSA::init(const std::vector<FacilityNode>& n, const std::vector<LogicNet>& ne, FixedOutlineGrid& g) {
@@ -40,23 +39,6 @@ void CompactorSA::init(const std::vector<FacilityNode>& n, const std::vector<Log
 }
 
 void CompactorSA::getLatestNodes(std::vector<FacilityNode>& outNodes) const {
-    if (isParallelRunning) {
-        std::lock_guard<std::mutex> wlock(workerMutex);
-        const ThreadState* bestActive = nullptr;
-        float minEnergy = 1e18f;
-
-        for (const auto* ws : activeWorkerStates) {
-            if (ws && ws->energy < minEnergy) {
-                minEnergy = ws->energy;
-                bestActive = ws;
-            }
-        }
-
-        if (bestActive && minEnergy < currentState.energy) {
-            outNodes = bestActive->nodes;
-            return;
-        }
-    }
     std::lock_guard<std::mutex> lock(stateMutex);
     outNodes = currentState.nodes;
 }
@@ -438,99 +420,41 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
     }
 }
 
-void CompactorSA::runParallel(int nthreads, int totalSteps) {
-    if (!nets || !grid) return;
-    if (isParallelRunning) return;
-
-    threadCount = std::max(1, nthreads);
-    isParallelRunning = true;
-    requestAbort = false;
-    
-    refreshState();
-
-    {
-        std::lock_guard<std::mutex> lock(workerMutex);
-        activeWorkerStates.clear();
-    }
-
-    std::vector<std::thread> workers;
-    for (int i = 0; i < threadCount; i++) {
-        workers.emplace_back(&CompactorSA::parallelWorker, this, (int)std::random_device{}() + i, totalSteps / threadCount);
-    }
-
-    for (auto& t : workers) {
-        if (t.joinable()) t.join();
-    }
-
-    isParallelRunning = false;
-    refreshState(); // Final refresh to sync UI members
-}
-
-void CompactorSA::parallelWorker(int seed, int stepsPerThread) {
-    std::mt19937 localRng(seed);
-    ThreadState local;
-    
-    {
-        std::lock_guard<std::mutex> wlock(workerMutex);
-        activeWorkerStates.push_back(&local);
-    }
-
-    float localT;
-
-    {
-        std::lock_guard<std::mutex> lock(stateMutex);
-        static_cast<LayoutState&>(local) = currentState;
-        localT = temperature;
-    }
-
-    float kthread = std::pow(config.coolingRate, 1.0 / threadCount);
-
-    int stepsCompleted = 0;
-    while (!requestAbort && stepsCompleted < stepsPerThread) {
-        // Sync-Pull
-        {
-            std::lock_guard<std::mutex> lock(stateMutex);
-            if (currentState.energy < local.energy - 0.001f) {
-                static_cast<LayoutState&>(local) = currentState;
-            }
-            temperature *= kthread;
-            localT = temperature;
-            if (localT < config.minTemperature) break;
-        }
-
-        // Inner moves
-        for (int r = 0; r < 100 && stepsCompleted < stepsPerThread; r++) {
-            float preEnergy = local.energy;
-            perturbLocal(local, localT, localRng);
-            stepsCompleted++;
-            iterationCount++;
-
-            if (local.energy < preEnergy) {
-                // Potential improvement, sync-push
-                std::lock_guard<std::mutex> lock(stateMutex);
-                if (local.energy < currentState.energy) {
-                    currentState = local;
-
-                    if (currentState.energy < bestState.energy) {
-                        bestState = currentState;
-                    }
-                    if (local.curOverlap == 0 && local.curOOB == 0 && local.curUnrouted == 0 && local.curPowerPenalty == 0) {
-                        if (currentState.energy < bestValidState.energy) {
-                            bestValidState = currentState;
-                            bestValidGridWidth = grid->width;
-                            bestValidGridHeight = grid->height;
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 void CompactorSA::undoPerturb(int nodeIdx, int oldX, int oldY, int oldRot) {
     if (nodeIdx >= 0 && nodeIdx < (int)currentState.nodes.size()) {
         currentState.nodes[nodeIdx].x = oldX;
         currentState.nodes[nodeIdx].y = oldY;
         currentState.nodes[nodeIdx].rotation = oldRot;
+    }
+}
+void CompactorSA::syncPull(ThreadState& local, float& outT) {
+    std::lock_guard<std::mutex> lock(stateMutex);
+    // If global state is significantly better than local, pull it
+    if (currentState.energy < local.energy - 0.001f) {
+        local.copyFrom(currentState);
+    }
+    // Synchronize temperature
+    outT = temperature;
+}
+
+void CompactorSA::syncPush(const ThreadState& local) {
+    std::lock_guard<std::mutex> lock(stateMutex);
+    // Only update if local state is better than current global state
+    if (local.energy < currentState.energy) {
+        currentState.copyFrom(local);
+
+        // Update global best states
+        if (currentState.energy < bestState.energy) {
+            bestState.copyFrom(currentState);
+        }
+
+        // Validity check (overlap, OOB, unrouted, power)
+        if (local.curOverlap == 0 && local.curOOB == 0 && local.curUnrouted == 0 && local.curPowerPenalty == 0) {
+            if (currentState.energy < bestValidState.energy) {
+                bestValidState.copyFrom(currentState);
+                bestValidGridWidth = grid->width;
+                bestValidGridHeight = grid->height;
+            }
+        }
     }
 }
