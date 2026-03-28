@@ -204,7 +204,40 @@ void CompactorSA::recalculateNetMetrics(int& outUnrouted, float& outBends, float
     }
 }
 
+void CompactorSA::syncState(const std::vector<FacilityNode>& externalNodes, const std::vector<RoutedNet>& routedNets) {
+    std::lock_guard<std::mutex> lock(stateMutex);
+    currentState.nodes = externalNodes;
+    
+    // Basic stats from nodes
+    currentState.curWireLen = calcWireLength();
+    currentState.curOverlap = calcOverlapArea();
+    currentState.curOOB = grid ? grid->calcOutOfBoundsPenalty(currentState.nodes) : 0.0f;
+    currentState.curPowerPenalty = calcPowerPenalty();
+
+    // Routing stats
+    if (!routedNets.empty()) {
+        currentState.curUnrouted = (int)nets->size();
+        currentState.curBends = 0;
+        currentState.curIntersections = 0;
+        for (const auto& r : routedNets) {
+            if (r.success) {
+                currentState.curUnrouted--;
+                currentState.curBends += r.bends;
+                currentState.curIntersections += r.intersections;
+            }
+        }
+    } else {
+        recalculateNetMetrics(currentState.curUnrouted, currentState.curBends, currentState.curIntersections);
+    }
+
+    // Energy calculation
+    currentState.energy = config.alpha * currentState.curWireLen + config.beta * currentState.curOverlap + config.gamma * currentState.curOOB + 
+                    config.epsilon * (float)currentState.curUnrouted + config.zeta * currentState.curBends + config.eta * currentState.curIntersections +
+                    config.theta * currentState.curPowerPenalty;
+}
+
 void CompactorSA::refreshState() {
+    std::lock_guard<std::mutex> lock(stateMutex);
     currentState.curWireLen = calcWireLength();
     currentState.curOverlap = calcOverlapArea();
     currentState.curOOB = grid ? grid->calcOutOfBoundsPenalty(currentState.nodes) : 0.0f;
