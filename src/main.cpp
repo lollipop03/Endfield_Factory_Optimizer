@@ -231,6 +231,12 @@ int main() {
             if (!sa.bestState.nodes.empty()) {
                 nodes = sa.bestState.nodes;
                 sa.currentState = sa.bestState;
+                if (sa.currentState.gridW > 0) {
+                    grid.width = sa.currentState.gridW;
+                    grid.height = sa.currentState.gridH;
+                    gui.gridWidth = grid.width;
+                    gui.gridHeight = grid.height;
+                }
             }
         }
         if (gui.requestSave) {
@@ -276,9 +282,10 @@ int main() {
                 float oob = grid.calcOutOfBoundsPenalty(nodes);
 
                 if (overlap == 0 && oob == 0 && sa.currentState.curUnrouted == 0) {
-                    // Try to shrink width or height
+                    // Try to shrink width or height (alternate fairly every 200 iterations)
                     if (grid.width > 5 && grid.height > 5) {
-                        if (sa.iterationCount.load() % 200 == 0) grid.width--;
+                        long long iter = sa.iterationCount.load();
+                        if ((iter / 200) % 2 == 0) grid.width--;
                         else grid.height--;
                         
                         gui.gridWidth = grid.width;
@@ -299,7 +306,10 @@ int main() {
         if (gui.boundsChanged) {
             grid.width = gui.gridWidth;
             grid.height = gui.gridHeight;
-            sa.temperature = std::max(sa.temperature * 10.0f, sa.config.initialTemp);
+            // Only reheat if moving from a "working" (valid) state to potentially invalid
+            if (sa.currentState.curOverlap == 0 && sa.currentState.curOOB == 0) {
+                sa.temperature = std::max(sa.temperature * 10.0f, sa.config.initialTemp);
+            }
             sa.syncState(nodes, routedNets); // Ensure OOB and stats are updated for new grid size
             gui.boundsChanged = false;
         } else if (!sa.isRunning) {

@@ -46,6 +46,8 @@ public:
         int curUnrouted = 0;
         float curBends = 0.0f;
         float curIntersections = 0.0f;
+        int gridW = -1;
+        int gridH = -1;
         
         void clear() {
             nodes.clear();
@@ -62,6 +64,8 @@ public:
             curUnrouted = other.curUnrouted;
             curBends = other.curBends;
             curIntersections = other.curIntersections;
+            gridW = other.gridW;
+            gridH = other.gridH;
         }
     };
 
