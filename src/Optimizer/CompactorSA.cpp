@@ -29,11 +29,10 @@ void CompactorSA::init(const std::vector<FacilityNode>& n, const std::vector<Log
 
     initialState_ = currentState.nodes;
     refreshState();
-    bestState = currentState;
-    bestValidState.clear();
-    bestValidGridWidth = -1;
-    bestValidGridHeight = -1;
-    bestValidStateIsStale = false;
+    bestState.clear();
+    bestGridWidth = -1;
+    bestGridHeight = -1;
+    bestStateIsStale = false;
     iterationCount = 0;
     temperature = config.initialTemp;
     isRunning = false;
@@ -47,17 +46,17 @@ void CompactorSA::getLatestNodes(std::vector<FacilityNode>& outNodes) const {
 void CompactorSA::start() {
     isRunning = true;
     iterationCount = 0;
-    bestValidState.clear();
-    bestValidGridWidth = grid ? grid->width : -1;
-    bestValidGridHeight = grid ? grid->height : -1;
+    bestState.clear();
+    bestGridWidth = grid ? grid->width : -1;
+    bestGridHeight = grid ? grid->height : -1;
 
     // If initial is already valid, save it
     refreshState();
     if (currentState.curOverlap == 0 && currentState.curOOB == 0 && currentState.curUnrouted == 0 && currentState.curPowerPenalty == 0) {
-        bestValidState = currentState;
-        bestValidGridWidth = grid ? grid->width : -1;
-        bestValidGridHeight = grid ? grid->height : -1;
-        bestValidStateIsStale = false;
+        bestState = currentState;
+        bestGridWidth = grid ? grid->width : -1;
+        bestGridHeight = grid ? grid->height : -1;
+        bestStateIsStale = false;
     }
 
     snapshotState = currentState.nodes;
@@ -74,11 +73,10 @@ void CompactorSA::reset() {
     iterationCount = 0;
     
     refreshState();
-    bestState = currentState;
-    bestValidState.clear();
-    bestValidGridWidth = -1;
-    bestValidGridHeight = -1;
-    bestValidStateIsStale = false;
+    bestState.clear();
+    bestGridWidth = -1;
+    bestGridHeight = -1;
+    bestStateIsStale = false;
     snapshotState.clear();
 }
 
@@ -88,17 +86,16 @@ void CompactorSA::restoreSnapshot() {
         currentState.nodes = snapshotState;
         
         refreshState();
-        bestState = currentState;
         iterationCount = 0;
     }
 }
 
-void CompactorSA::invalidateBestValidState() {
-    bestValidStateIsStale = true;
+void CompactorSA::invalidateBestState() {
+    bestStateIsStale = true;
 }
 
-bool CompactorSA::hasBestValidState() const {
-    return (bestValidState.energy < 1e17f) && !bestValidStateIsStale;
+bool CompactorSA::hasBestState() const {
+    return (bestState.energy < 1e17f) && !bestStateIsStale;
 }
 
 float CompactorSA::calcWireLength() const {
@@ -303,9 +300,7 @@ void CompactorSA::runHeadless(int totalSteps) {
 }
 
 void CompactorSA::stopAndRestoreBest() {
-    if (!bestValidState.nodes.empty()) {
-        currentState = bestValidState;
-    } else {
+    if (!bestState.nodes.empty()) {
         currentState = bestState;
     }
     isRunning = false;
@@ -319,16 +314,12 @@ void CompactorSA::perturbRandom() {
 
     currentState = ts;
 
-    if (currentState.energy < bestState.energy) {
-        bestState = currentState;
-    }
-
     if (currentState.curOverlap == 0 && currentState.curOOB == 0 && currentState.curUnrouted == 0 && currentState.curPowerPenalty == 0) {
-        if (currentState.energy < bestValidState.energy) {
-            bestValidState = currentState;
-            bestValidGridWidth = grid->width;
-            bestValidGridHeight = grid->height;
-            bestValidStateIsStale = false;
+        if (currentState.energy < bestState.energy) {
+            bestState = currentState;
+            bestGridWidth = grid->width;
+            bestGridHeight = grid->height;
+            bestStateIsStale = false;
         }
     }
 }
@@ -472,17 +463,12 @@ void CompactorSA::syncPush(const ThreadState& local, float localT) {
     if (local.energy < currentState.energy) {
         currentState.copyFrom(local);
 
-        // Update global best states
-        if (currentState.energy < bestState.energy) {
-            bestState.copyFrom(currentState);
-        }
-
         // Validity check (overlap, OOB, unrouted, power)
         if (local.curOverlap == 0 && local.curOOB == 0 && local.curUnrouted == 0 && local.curPowerPenalty == 0) {
-            if (currentState.energy < bestValidState.energy) {
-                bestValidState.copyFrom(currentState);
-                bestValidGridWidth = grid->width;
-                bestValidGridHeight = grid->height;
+            if (currentState.energy < bestState.energy) {
+                bestState.copyFrom(currentState);
+                bestGridWidth = grid->width;
+                bestGridHeight = grid->height;
             }
         }
     }

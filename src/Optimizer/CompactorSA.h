@@ -87,11 +87,10 @@ public:
 
     LayoutState currentState;
     LayoutState bestState;
-    LayoutState bestValidState;
 
-    int bestValidGridWidth = -1;
-    int bestValidGridHeight = -1;
-    bool bestValidStateIsStale = false;
+    int bestGridWidth = -1;
+    int bestGridHeight = -1;
+    bool bestStateIsStale = false;
     std::vector<FacilityNode> snapshotState;
 
     CompactorSA() : rng_(std::random_device{}()) {}
@@ -107,10 +106,10 @@ public:
     /** @brief Restores the last manual snapshot. */
     void restoreSnapshot();
 
-    /** @brief Marks bestValidState as stale when nodes/nets are modified. */
-    void invalidateBestValidState();
-    /** @brief Checks if a valid, non-stale bestValidState exists. */
-    bool hasBestValidState() const;
+    /** @brief Marks bestState as stale when nodes/nets are modified. */
+    void invalidateBestState();
+    /** @brief Checks if a valid, non-stale bestState exists. */
+    bool hasBestState() const;
 
     /** @brief Synchronizes the internal state with external nodes and routing results. */
     void syncState(const std::vector<FacilityNode>& externalNodes, const std::vector<RoutedNet>& routedNets = {});

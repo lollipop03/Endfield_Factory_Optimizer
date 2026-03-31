@@ -14,7 +14,7 @@ void CompactorMT::runParallel(CompactorSA& sa, int nthreads, int totalSteps) {
     // Initialize state for parallel run
     sa.temperature = sa.config.initialTemp;
     sa.iterationCount = 0;
-    sa.bestValidState.clear();
+    sa.bestState.clear();
 
     sa.refreshState();
 
