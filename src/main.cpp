@@ -309,7 +309,7 @@ int main() {
                 float overlap = sa.calcOverlapArea();
                 float oob = grid.calcOutOfBoundsPenalty(nodes);
 
-                if (overlap == 0 && oob == 0 && sa.currentState.curUnrouted == 0) {
+                if (overlap == 0 && oob == 0 && sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0) {
                     // Try to shrink width or height (alternate fairly every 200 iterations)
                     if (grid.width > 5 && grid.height > 5) {
                         long long iter = sa.iterationCount.load();
@@ -321,7 +321,7 @@ int main() {
                         sa.refreshState(); // Recalculate with new grid
 
                         // Since we shrunk, the current valid state (if overlap==0) is the new Best Valid for these dimensions
-                        if (sa.currentState.curOverlap == 0 && sa.currentState.curOOB == 0 && sa.currentState.curUnrouted == 0) {
+                        if (sa.currentState.curOverlap == 0 && sa.currentState.curOOB == 0 && sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0) {
                             sa.bestValidState = sa.currentState;
                             sa.bestValidGridWidth = grid.width;
                             sa.bestValidGridHeight = grid.height;
