@@ -33,6 +33,7 @@ void CompactorSA::init(const std::vector<FacilityNode>& n, const std::vector<Log
     bestValidState.clear();
     bestValidGridWidth = -1;
     bestValidGridHeight = -1;
+    bestValidStateIsStale = false;
     iterationCount = 0;
     temperature = config.initialTemp;
     isRunning = false;
@@ -76,6 +77,7 @@ void CompactorSA::reset() {
     bestValidState.clear();
     bestValidGridWidth = -1;
     bestValidGridHeight = -1;
+    bestValidStateIsStale = false;
     snapshotState.clear();
 }
 
@@ -88,6 +90,14 @@ void CompactorSA::restoreSnapshot() {
         bestState = currentState;
         iterationCount = 0;
     }
+}
+
+void CompactorSA::invalidateBestValidState() {
+    bestValidStateIsStale = true;
+}
+
+bool CompactorSA::hasBestValidState() const {
+    return (bestValidState.energy < 1e17f) && !bestValidStateIsStale;
 }
 
 float CompactorSA::calcWireLength() const {
