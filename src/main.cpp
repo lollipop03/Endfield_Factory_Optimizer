@@ -342,7 +342,7 @@ int main() {
             grid.height = gui.gridHeight;
             // Only reheat if moving from a "working" (valid) state to potentially invalid
             if (sa.currentState.curOverlap == 0 && sa.currentState.curOOB == 0) {
-                sa.temperature = std::max(sa.temperature * 10.0f, sa.config.initialTemp);
+                sa.temperature = std::max(sa.temperature * 2.0f, sa.config.initialTemp);
             }
             sa.syncState(nodes, routedNets); // Ensure OOB and stats are updated for new grid size
             gui.boundsChanged = false;
