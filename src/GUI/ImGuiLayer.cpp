@@ -100,26 +100,20 @@ void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const Fixe
         }
     }
 
-    // Show "Apply Best Result" button if any result is available
-    bool hasValidResult = sa.hasBestValidState();
-    bool hasBestResult = sa.bestState.energy < 1e17f;
-
-    if (hasValidResult || hasBestResult) {
+    // Show "Apply Best Result" button if valid result is available
+    if (sa.hasBestState()) {
+        // Show grid dimensions if they differ from current
+        bool gridDiffers = (sa.bestGridWidth != grid.width || sa.bestGridHeight != grid.height);
+        
         std::string buttonText = "Apply Best Result";
-        if (hasValidResult) {
-            buttonText += " (Valid)"; // Fully valid result available
-        } else if (hasBestResult && sa.bestValidStateIsStale) {
-            buttonText += " (Stale)"; // Result may not match current config
+        if (gridDiffers) {
+            char buf[32];
+            snprintf(buf, sizeof(buf), " %dx%d", sa.bestGridWidth, sa.bestGridHeight);
+            buttonText += buf;
         }
         
         if (ImGui::Button(buttonText.c_str(), ImVec2(-1, 0))) {
             requestApplyBest = true;
-        }
-        
-        // Show grid size info for valid results
-        if (hasValidResult) {
-            ImGui::SameLine();
-            ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1.0f), "%dx%d", sa.bestValidGridWidth, sa.bestValidGridHeight);
         }
     }
 
@@ -147,10 +141,10 @@ void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const Fixe
             ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.3f, 1.0f), "SUCCESS"); // green
         }
     }
-    ImGui::Text("Best Energy: %.1f", sa.bestState.energy);
-    if (sa.bestValidState.energy < 1e17f) {
-        ImGui::SameLine();
-        ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.3f, 1.0f), " (Valid: %.1f)", sa.bestValidState.energy);
+    if (sa.bestState.energy < 1e17f) {
+        ImGui::Text("Best Energy: %.1f", sa.bestState.energy);
+    } else {
+        ImGui::Text("Best Energy: N/A");
     }
 
     // Breakdown
