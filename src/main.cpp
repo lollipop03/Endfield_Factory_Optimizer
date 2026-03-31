@@ -228,15 +228,42 @@ int main() {
             sa.reset();
         }
         if (gui.requestApplyBest) {
-            if (!sa.bestState.nodes.empty()) {
+            bool applied = false;
+            
+            // Prioritize bestValidState (fully valid) over bestState (lowest energy)
+            if (sa.hasBestValidState()) {
+                // Apply bestValidState (zero overlaps, OOB, and routing failures)
+                nodes = sa.bestValidState.nodes;
+                sa.currentState = sa.bestValidState;
+                
+                // Restore grid dimensions from when bestValidState was saved
+                if (sa.bestValidGridWidth > 0 && sa.bestValidGridHeight > 0) {
+                    grid.width = sa.bestValidGridWidth;
+                    grid.height = sa.bestValidGridHeight;
+                    gui.gridWidth = grid.width;
+                    gui.gridHeight = grid.height;
+                }
+                applied = true;
+            } 
+            else if (!sa.bestState.nodes.empty()) {
+                // Fallback: apply bestState (lowest energy, may be invalid)
                 nodes = sa.bestState.nodes;
                 sa.currentState = sa.bestState;
+                
                 if (sa.currentState.gridW > 0) {
                     grid.width = sa.currentState.gridW;
                     grid.height = sa.currentState.gridH;
                     gui.gridWidth = grid.width;
                     gui.gridHeight = grid.height;
                 }
+                applied = true;
+            }
+            
+            if (applied) {
+                // Recalculate routing and refresh state
+                updateRoutes();
+                sa.refreshState();
+                gui.isStale = false;
             }
         }
         if (gui.requestSave) {
