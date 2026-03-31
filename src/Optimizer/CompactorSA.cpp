@@ -174,19 +174,18 @@ float CompactorSA::calcPowerPenalty(const std::vector<FacilityNode>& nodes) cons
         if (!ft || ft->powerConsumption <= 0) continue;
 
         bool powered = false;
-        // Facility AABB
-        int fx1 = n.x, fy1 = n.y;
-        int fx2 = n.x + n.getW(), fy2 = n.y + n.getH();
 
         for (const auto* p : pylons) {
-            // Pylon power range AABB (expand pylon bounds by PYLON_RANGE)
-            int px1 = p->x - (int)PYLON_RANGE;
-            int py1 = p->y - (int)PYLON_RANGE;
-            int px2 = p->x + p->getW() + (int)PYLON_RANGE;
-            int py2 = p->y + p->getH() + (int)PYLON_RANGE;
+            // Create a temporary node representing the pylon's power range
+            FacilityNode rangeNode;
+            rangeNode.x = p->x - (int)PYLON_RANGE + 1;
+            rangeNode.y = p->y - (int)PYLON_RANGE + 1;
+            rangeNode.baseW = p->getW() + 2 * ((int)PYLON_RANGE - 1);
+            rangeNode.baseH = p->getH() + 2 * ((int)PYLON_RANGE - 1);
+            rangeNode.rotation = 0;
 
-            // Check AABB overlap
-            if (fx1 < px2 && fx2 > px1 && fy1 < py2 && fy2 > py1) {
+            // Check if facility overlaps with pylon's power range
+            if (n.overlapArea(rangeNode) > 0) {
                 powered = true;
                 break;
             }
