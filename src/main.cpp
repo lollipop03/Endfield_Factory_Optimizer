@@ -224,6 +224,31 @@ int main() {
         if (gui.requestStop) {
             sa.stop();
             mt.stop();
+            
+            // Auto-restore grid to bestValidState if current state is invalid
+            if (sa.hasBestValidState()) {
+                bool currentInvalid = (sa.currentState.curOverlap > 0 || 
+                                       sa.currentState.curOOB > 0 || 
+                                       sa.currentState.curUnrouted > 0 ||
+                                       sa.currentState.curPowerPenalty > 0);
+                
+                bool gridMismatch = (grid.width != sa.bestValidGridWidth || 
+                                     grid.height != sa.bestValidGridHeight);
+                
+                if (currentInvalid && gridMismatch) {
+                    // Restore grid to bestValidState dimensions
+                    grid.width = sa.bestValidGridWidth;
+                    grid.height = sa.bestValidGridHeight;
+                    gui.gridWidth = grid.width;
+                    gui.gridHeight = grid.height;
+                    
+                    // Restore nodes to bestValidState
+                    nodes = sa.bestValidState.nodes;
+                    sa.currentState = sa.bestValidState;
+                    updateRoutes();
+                    sa.refreshState();
+                }
+            }
         }
         if (gui.requestReset) {
             sa.reset();
