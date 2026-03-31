@@ -2,6 +2,7 @@
 #include "ImGuiLayer.h"
 #include "imgui.h"
 #include "../Core/GameData.h"
+#include <string>
 
 void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const FixedOutlineGrid& grid,
                         const std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets,
@@ -99,9 +100,26 @@ void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const Fixe
         }
     }
 
-    if (sa.bestState.energy < 1e17f) {
-        if (ImGui::Button("Apply Best Result", ImVec2(-1, 0))) {
+    // Show "Apply Best Result" button if any result is available
+    bool hasValidResult = sa.hasBestValidState();
+    bool hasBestResult = sa.bestState.energy < 1e17f;
+
+    if (hasValidResult || hasBestResult) {
+        std::string buttonText = "Apply Best Result";
+        if (hasValidResult) {
+            buttonText += " (Valid)"; // Fully valid result available
+        } else if (hasBestResult && sa.bestValidStateIsStale) {
+            buttonText += " (Stale)"; // Result may not match current config
+        }
+        
+        if (ImGui::Button(buttonText.c_str(), ImVec2(-1, 0))) {
             requestApplyBest = true;
+        }
+        
+        // Show grid size info for valid results
+        if (hasValidResult) {
+            ImGui::SameLine();
+            ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1.0f), "%dx%d", sa.bestValidGridWidth, sa.bestValidGridHeight);
         }
     }
 
