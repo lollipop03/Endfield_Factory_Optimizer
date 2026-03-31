@@ -96,12 +96,14 @@ bool CompactorLP::compact1D(std::vector<FacilityNode>& nodes, const std::vector<
         if (isXAxis) {
             if (nodes[i].x != pos[i]) {
                 nodes[i].x = pos[i];
+                nodes[i].invalidatePortCache();
                 changed = true;
                 moved++;
             }
         } else {
             if (nodes[i].y != pos[i]) {
                 nodes[i].y = pos[i];
+                nodes[i].invalidatePortCache();
                 changed = true;
                 moved++;
             }
