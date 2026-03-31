@@ -202,6 +202,7 @@ static bool processRotateRequest(std::vector<FacilityNode>& nodes, AppWindow::Ro
 
     if (nIdx >= 0 && nIdx < (int)nodes.size()) {
         nodes[nIdx].rotation = (nodes[nIdx].rotation + 90) % 360;
+        nodes[nIdx].invalidatePortCache();
         return true;
     }
     return false;

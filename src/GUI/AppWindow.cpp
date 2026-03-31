@@ -225,6 +225,7 @@ void AppWindow::handleLeftClickDown(std::vector<FacilityNode>& nodes, float gx, 
     if (interact.draggedNodeIdx != -1) {
         nodes[interact.draggedNodeIdx].x = (int)round(gx - interact.dragOffset.x);
         nodes[interact.draggedNodeIdx].y = (int)round(gy - interact.dragOffset.y);
+        nodes[interact.draggedNodeIdx].invalidatePortCache();
     } else if (interact.connectingSrcNodeIdx == -1) {
         Vector2 delta = GetMouseDelta();
         camera.target.x -= delta.x / camera.zoom;

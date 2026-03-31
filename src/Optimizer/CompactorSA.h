@@ -8,8 +8,43 @@
 #include <cmath>
 #include <mutex>
 #include <atomic>
+#include <array>
+#include <map>
+#include <memory>
+
+constexpr int PENALTY_SCALE = 1000;
+
+// Helper: Convert float penalty to scaled integer
+inline int toScaledInt(float value) {
+    return static_cast<int>(value * PENALTY_SCALE);
+}
+
+// Helper: Convert scaled integer back to float (for display/debugging)
+inline float toFloat(int scaledValue) {
+    return static_cast<float>(scaledValue) / PENALTY_SCALE;
+}
 
 class CompactorMT;
+
+/** 
+ * @struct PortPairCache
+ * @brief Caches best port pair selections for each net to avoid O(P²) recalculation.
+ * 
+ * Maps (netIdx) -> (srcPortIdx, dstPortIdx) for fast lookup.
+ * Entries are invalidated when source or destination nodes move.
+ */
+struct PortPairCache {
+    std::map<int, std::pair<int, int>> bestPairs; // netIdx -> (srcPortIdx, dstPortIdx)
+    void clear() { bestPairs.clear(); }
+    void invalidateNet(int netIdx) { bestPairs.erase(netIdx); }
+};
+
+struct NodeSnapshot {
+    int id;
+    uint16_t x;
+    uint16_t y;
+    uint8_t rotation;
+};
 
 /** 
  * @class CompactorSA
@@ -21,37 +56,48 @@ class CompactorMT;
  */
 class CompactorSA {
 public:
-    /** @brief Configuration weights and temperature parameters. */
+    // Forward declaration for Delta struct
+    struct Delta;
+
     struct SAConfig {
+        // Temperature parameters (float, used in SA acceptance formula)
         float initialTemp = 1000.0f;
         float coolingRate = 0.9995f;
         float minTemperature = 0.01f;
-        float alpha = 1.0f;   // wire length weight
-        float beta = 100.0f;  // overlap penalty weight
-        float gamma = 50.0f;  // out-of-bounds penalty weight
-        float epsilon = 500.0f; // unrouted net penalty weight
-        float zeta = 10.0f;     // bend count penalty weight
-        float eta = 20.0f;      // intersection count penalty weight
-        float theta = 100.0f;  // power supply penalty weight
+        float routingEvaluationTemp = 100.0f;
+
+        int alpha = 1000;      // wire length weight
+        int beta = 100000;     // overlap penalty weight
+        int gamma = 50000;     // out-of-bounds penalty weight
+        int epsilon = 500000;  // unrouted net penalty weight
+        int zeta = 10000;      // bend count penalty weight
+        int eta = 20000;       // intersection count penalty weight
+        int theta = 100000;    // power supply penalty weight
+        
+        // Feature flags
         bool enableDynamicPorts = true; // allow routing port swaps
+        bool useSimplifiedWireLength = true; // Use simplified (center-to-center) wire length during SA
     };
 
     struct LayoutState {
         std::vector<FacilityNode> nodes;
-        float energy = 1e18f;
-        float curWireLen = 0.0f;
-        float curOverlap = 0.0f;
-        float curOOB = 0.0f;
-        float curPowerPenalty = 0.0f;
+        int64_t energy = 1000000000000000LL;
+        int curWireLen = 0;
+        int curOverlap = 0;
+        int curOOB = 0;
+        int curPowerPenalty = 0;
         int curUnrouted = 0;
-        float curBends = 0.0f;
-        float curIntersections = 0.0f;
+        int curBends = 0;
+        int curIntersections = 0;
         int gridW = -1;
         int gridH = -1;
         
+        // Old node storage for efficient rollback without recalculation
+        std::array<FacilityNode, 2> oldNodes;
+        
         void clear() {
             nodes.clear();
-            energy = 1e18f;
+            energy = 1000000000000000LL;
         }
 
         void copyFrom(const LayoutState& other) {
@@ -67,11 +113,45 @@ public:
             gridW = other.gridW;
             gridH = other.gridH;
         }
+
+        /**
+         * @brief Applies a delta to the current state metrics.
+         * 
+         * Only the changed penalty components need to be recomputed. 
+         * 
+         * @param d Delta containing changes to each penalty component
+         */
+        void applyDelta(const Delta& d) {
+            curWireLen += d.wireLen;
+            curOverlap += d.overlap;
+            curOOB += d.oob;
+            curPowerPenalty += d.power;
+            curUnrouted += d.unrouted;
+            curBends += d.bends;
+            curIntersections += d.intersections;
+            // Recalculate total energy
+            // Note: config is not accessible here, so energy must be calculated externally
+        }
+    };
+
+    struct Delta {
+        int wireLen = 0;
+        int overlap = 0;
+        int oob = 0;
+        int power = 0;
+        int unrouted = 0;
+        int bends = 0;
+        int intersections = 0;
+        
+        void clear() {
+            wireLen = overlap = oob = power = bends = intersections = 0;
+            unrouted = 0;
+        }
     };
 
     /** @brief Thread-local state for worker threads. */
     struct ThreadState : public LayoutState {
-        float lastAcceptEnergy = 1e18f;
+        int64_t lastAcceptEnergy = 1000000000000000LL;
         
         void copyFrom(const LayoutState& other) {
             LayoutState::copyFrom(other);
@@ -132,18 +212,28 @@ public:
     // --- Energy Components ---
     /** @brief Recomputes all energy components fully and refreshes tracked state ($E = \alpha L + \beta O + \gamma B ...$). */
     void refreshState();
-    /** @return Total estimated wirelength across all nets. */
-    float calcWireLength() const;
+    /** @return Total estimated wirelength across all nets (with port matching and caching). */
+    int calcWireLength() const;
+    /** @return Total estimated wirelength using simplified center-to-center distance. */
+    int calcSimplifiedWireLength() const;
     /** @return Total area of all building overlaps. */
-    float calcOverlapArea() const;
+    int calcOverlapArea() const;
     /** @return Area of overlap for a single building against all others. */
-    float calcOverlapAreaForNode(const FacilityNode& node, int skipIdx) const;
+    int calcOverlapAreaForNode(const FacilityNode& node, int skipIdx) const;
     /** @return Penalty for facilities not being within a pylon's range. */
-    float calcPowerPenalty() const;
-    float calcPowerPenalty(const std::vector<FacilityNode>& nodes) const;
+    int calcPowerPenalty() const;
+    int calcPowerPenalty(const std::vector<FacilityNode>& nodes) const;
 
-    void recalculateNetMetrics(int& outUnrouted, float& outBends, float& outIntersections) const;
+    void recalculateNetMetrics(int& outUnrouted, int& outBends, int& outIntersections) const;
     std::vector<RoutedNet> evaluateRoutes(const std::vector<FacilityNode>& nodesToRoute) const;
+    std::vector<RoutedNet> evaluateRoutesIncremental(const std::vector<FacilityNode>& nodesToRoute,
+                                                     const std::vector<int>& changedNodeIds) const;
+    
+    /** @brief Fast conservative estimate of unroutable nets (used during high-temp lazy routing). */
+    int estimateUnroutableNets(const std::vector<FacilityNode>& nodes) const;
+
+    Delta calcWireLengthDelta(int nodeIdx, const FacilityNode& oldNode) const;
+    Delta calcPowerPenaltyDelta(int nodeIdx, const FacilityNode& oldNode) const;
 
     std::vector<FacilityNode> initialState_;
     std::mt19937 rng_;
@@ -152,6 +242,14 @@ public:
     const std::vector<LogicNet>* nets = nullptr;
     std::vector<std::pair<int, int>> mappedNetIndices;
     FixedOutlineGrid* grid = nullptr;
+    
+    // Port pair cache for wire length optimization
+    mutable PortPairCache portCache;
+    mutable RouteCache routeCache;
+    mutable std::mutex routeCacheMutex;
+    // Reused scratch buffers to reduce temporary allocations in hot paths.
+    mutable std::vector<RoutedNet> routeBuffer;
+    mutable std::vector<NodeSnapshot> nodeSnapshots;
 
 private:
     void stopAndRestoreBest();
