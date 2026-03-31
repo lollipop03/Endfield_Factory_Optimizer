@@ -211,6 +211,7 @@ int main() {
             }
             nodes.push_back(newNode);
             
+            sa.invalidateBestValidState();
             refreshOptimizer();
         }
         if (gui.requestStart) {
@@ -324,6 +325,7 @@ int main() {
                             sa.bestValidState = sa.currentState;
                             sa.bestValidGridWidth = grid.width;
                             sa.bestValidGridHeight = grid.height;
+                            sa.bestValidStateIsStale = false; // Fresh valid state
                         }
                     }
                 }
@@ -376,8 +378,10 @@ int main() {
             ), nets.end());
             nodes.erase(nodes.begin() + res.targetNodeIdx);
             
+            sa.invalidateBestValidState();
             refreshOptimizer();
         } else if (res.nodeMoved) {
+            sa.invalidateBestValidState();
             sa.syncState(nodes); // Keep basic stats up to date while dragging
             gui.isStale = true;
             updateRoutes();
@@ -385,16 +389,19 @@ int main() {
 
         // Process drag-and-drop connections
         if (processConnectionRequest(nodes, nets, appWindow.reqConnect)) {
+            sa.invalidateBestValidState();
             refreshOptimizer();
         }
 
         // Process deletion of connections via right-click
         if (processDeleteRequest(nodes, nets, appWindow.reqDelete)) {
+            sa.invalidateBestValidState();
             refreshOptimizer();
         }
 
         // Process rotation of facility via right-click
         if (processRotateRequest(nodes, appWindow.reqRotate)) {
+            sa.invalidateBestValidState();
             refreshOptimizer();
         }
 
