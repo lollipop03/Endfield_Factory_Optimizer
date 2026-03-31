@@ -91,6 +91,7 @@ public:
 
     int bestValidGridWidth = -1;
     int bestValidGridHeight = -1;
+    bool bestValidStateIsStale = false;
     std::vector<FacilityNode> snapshotState;
 
     CompactorSA() : rng_(std::random_device{}()) {}
@@ -105,6 +106,11 @@ public:
     void reset();
     /** @brief Restores the last manual snapshot. */
     void restoreSnapshot();
+
+    /** @brief Marks bestValidState as stale when nodes/nets are modified. */
+    void invalidateBestValidState();
+    /** @brief Checks if a valid, non-stale bestValidState exists. */
+    bool hasBestValidState() const;
 
     /** @brief Synchronizes the internal state with external nodes and routing results. */
     void syncState(const std::vector<FacilityNode>& externalNodes, const std::vector<RoutedNet>& routedNets = {});
