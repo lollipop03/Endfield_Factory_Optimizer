@@ -57,6 +57,7 @@ void CompactorSA::start() {
         bestValidState = currentState;
         bestValidGridWidth = grid ? grid->width : -1;
         bestValidGridHeight = grid ? grid->height : -1;
+        bestValidStateIsStale = false;
     }
 
     snapshotState = currentState.nodes;
@@ -327,6 +328,7 @@ void CompactorSA::perturbRandom() {
             bestValidState = currentState;
             bestValidGridWidth = grid->width;
             bestValidGridHeight = grid->height;
+            bestValidStateIsStale = false;
         }
     }
 }
