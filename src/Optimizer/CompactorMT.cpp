@@ -2,103 +2,134 @@
 #include <algorithm>
 #include <cmath>
 #include <thread>
+#include <random>
 
 void CompactorMT::runParallel(CompactorSA& sa, int nthreads, int totalSteps) {
-    if (!sa.nets || !sa.grid) return;
-    if (isParallelRunning) return;
+    if (!sa.nets || !sa.grid) {
+        return; // Invalid state, cannot run
+    }
+    
+    if (isParallelRunning.load(std::memory_order_relaxed)) {
+        return; // Already running
+    }
 
-    threadCount = std::max(1, nthreads);
-    isParallelRunning = true;
-    requestAbort = false;
+    threadCount = std::clamp(nthreads, 1, static_cast<int>(std::thread::hardware_concurrency()));
+    isParallelRunning.store(true, std::memory_order_relaxed);
+    requestAbort.store(false, std::memory_order_relaxed);
     
     // Initialize state for parallel run
     sa.temperature = sa.config.initialTemp;
-    sa.iterationCount = 0;
+    sa.iterationCount.store(0, std::memory_order_relaxed);
     sa.bestState.clear();
-
     sa.refreshState();
 
+    // Pre-allocate worker states (avoids allocation during optimization)
     workerStates.clear();
-    for (int i = 0; i < threadCount; i++) {
+    workerStates.reserve(threadCount);
+    for (int i = 0; i < threadCount; ++i) {
         auto state = std::make_unique<CompactorSA::ThreadState>();
         state->copyFrom(sa.currentState);
         workerStates.push_back(std::move(state));
     }
 
+    // Spawn worker threads
     std::vector<std::thread> workers;
-    for (int i = 0; i < threadCount; i++) {
-        workers.emplace_back(&CompactorMT::parallelWorker, this, std::ref(sa), (int)std::random_device{}() + i, totalSteps / threadCount, std::ref(*workerStates[i]));
+    workers.reserve(threadCount);
+    
+    std::random_device rd;
+    const int stepsPerThread = totalSteps / threadCount;
+    
+    for (int i = 0; i < threadCount; ++i) {
+        const int seed = static_cast<int>(rd()) + i; // Unique seed per thread
+        workers.emplace_back(
+            &CompactorMT::parallelWorker,
+            this,
+            std::ref(sa),
+            seed,
+            stepsPerThread,
+            std::ref(*workerStates[i])
+        );
     }
 
+    // Wait for all workers to complete
     for (auto& t : workers) {
-        if (t.joinable()) t.join();
+        if (t.joinable()) {
+            t.join();
+        }
     }
 
-    isParallelRunning = false;
+    isParallelRunning.store(false, std::memory_order_relaxed);
     sa.refreshState(); // Final refresh to sync UI members
 }
 
 void CompactorMT::getLatestNodes(const CompactorSA& sa, std::vector<FacilityNode>& outNodes) const {
-    if (isParallelRunning) {
-        const CompactorSA::ThreadState* bestActive = nullptr;
-        float minEnergy = 1e18f;
+    if (!isParallelRunning.load(std::memory_order_relaxed)) {
+        // Not running, use main SA state
+        sa.getLatestNodes(outNodes);
+        return;
+    }
+    
+    // Find best active worker state
+    const CompactorSA::ThreadState* bestActive = nullptr;
+    float minEnergy = std::numeric_limits<float>::max();
 
-        for (const auto& ws : workerStates) {
-            if (ws && ws->energy < minEnergy) {
-                minEnergy = ws->energy;
-                bestActive = ws.get();
-            }
-        }
-
-        // We can't safely compare with sa.currentState.energy without a mutex,
-        // so we just return the best active if found, or fallback to sa.getLatestNodes.
-        if (bestActive) {
-            outNodes = bestActive->nodes;
-            return;
+    for (const auto& ws : workerStates) {
+        if (ws && ws->energy < minEnergy) {
+            minEnergy = ws->energy;
+            bestActive = ws.get();
         }
     }
-    sa.getLatestNodes(outNodes);
+
+    if (bestActive) {
+        outNodes = bestActive->nodes;
+    } else {
+        // Fallback to main SA state
+        sa.getLatestNodes(outNodes);
+    }
 }
 
 void CompactorMT::parallelWorker(CompactorSA& sa, int seed, int stepsPerThread, CompactorSA::ThreadState& local) {
     std::mt19937 localRng(seed);
     float localT;
-    RouteCache localRouteCache(2048);
+    RouteCache localRouteCache(ROUTE_CACHE_SIZE);
 
+    // Initial state pull from main SA
     sa.syncPull(local, localT);
 
-    float kthread = std::pow(sa.config.coolingRate, 1.0 / threadCount);
+    // Distributed cooling: each thread applies cooling^(1/nthreads) per step
+    const float kthread = std::pow(sa.config.coolingRate, 1.0f / threadCount);
 
     int stepsCompleted = 0;
-    while (!requestAbort && stepsCompleted < stepsPerThread) {
-        // Periodic Sync-Pull
-        if (stepsCompleted % 100 == 0) {
+    
+    while (!requestAbort.load(std::memory_order_relaxed) && stepsCompleted < stepsPerThread) {
+        // Periodic synchronization with main SA state
+        if (stepsCompleted % SYNC_INTERVAL == 0) {
             sa.syncPull(local, localT);
-            if (localT < sa.config.minTemperature) break;
+            if (localT < sa.config.minTemperature) {
+                break; // Temperature too low, stop
+            }
         }
 
-        // Inner moves
-        for (int r = 0; r < 100 && stepsCompleted < stepsPerThread; r++) {
-            float preEnergy = local.energy;
+        // Inner optimization loop (batch of moves before next sync)
+        for (int r = 0; r < SYNC_INTERVAL && stepsCompleted < stepsPerThread; ++r) {
+            const float preEnergy = local.energy;
+            
+            // Perform local perturbation
             sa.perturbLocal(local, localT, localRng, &localRouteCache);
             
-            // Distributed cooling per step across threads (alpha^(1/k))
-            localT *= kthread; 
+            // Apply distributed cooling
+            localT *= kthread;
             
-            stepsCompleted++;
-            sa.iterationCount++;
+            ++stepsCompleted;
+            sa.iterationCount.fetch_add(1, std::memory_order_relaxed);
 
+            // If we found improvement, push it to global state
             if (local.energy < preEnergy) {
-                // Potential improvement, sync-push state AND progress
                 sa.syncPush(local, localT);
             }
         }
         
-        // Sync final cooling progress for the block to global temperature
+        // Sync final state after batch
         sa.syncPush(local, localT);
-
-        // Adaptive cooling sync
-        // Note: in parallel SA, global T cooling is usually handled by workers collectively
-        // but here we just follow the syncPull temperature.
     }
 }
