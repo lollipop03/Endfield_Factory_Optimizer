@@ -44,16 +44,10 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
 
     auto cellIdx = [maxW](int x, int y) { return y * maxW + x; };
     auto stateIdx = [maxW](int x, int y, int dir) { return (y * maxW + x) * 3 + dir; };
-    auto coordKey = [](int x, int y) -> int64_t {
-        return (static_cast<int64_t>(x) << 32) ^ static_cast<uint32_t>(y);
-    };
-    auto netPortKey = [](int nodeId, int portIdx) -> int64_t {
-        return (static_cast<int64_t>(nodeId) << 32) ^ static_cast<uint32_t>(portIdx);
-    };
 
     std::vector<RoutedNet> results(nets.size());
     std::vector<CellState> gridMap(maxW * maxH);
-    std::unordered_set<int64_t> usedPorts;
+    std::unordered_set<uint32_t> usedPorts;
     usedPorts.reserve(nets.size() * 4 + 1);
 
     std::unordered_map<int, const FacilityNode*> nodeById;
@@ -86,13 +80,17 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         results[i].success = false;
     }
 
-    std::unordered_map<int64_t, std::string> srcPortItem;
-    std::unordered_map<int64_t, std::string> dstPortItem;
+    std::unordered_map<uint32_t, std::string> srcPortItem;
+    std::unordered_map<uint32_t, std::string> dstPortItem;
     srcPortItem.reserve(nets.size());
     dstPortItem.reserve(nets.size());
+    auto packPair16 = [](int a, int b) -> uint32_t {
+        return (static_cast<uint32_t>(static_cast<uint16_t>(a)) << 16) |
+               static_cast<uint32_t>(static_cast<uint16_t>(b));
+    };
     for (const auto& n : nets) {
-        if (n.srcPortIdx != -1) srcPortItem[netPortKey(n.srcId, n.srcPortIdx)] = n.itemId;
-        if (n.dstPortIdx != -1) dstPortItem[netPortKey(n.dstId, n.dstPortIdx)] = n.itemId;
+        if (n.srcPortIdx != -1) srcPortItem[packPair16(n.srcId, n.srcPortIdx)] = n.itemId;
+        if (n.dstPortIdx != -1) dstPortItem[packPair16(n.dstId, n.dstPortIdx)] = n.itemId;
     }
 
     for (int netIdx : netOrder) {
@@ -112,19 +110,19 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
 
         for (size_t i = 0; i < srcOuts.size(); i++) {
             if (!enableDynamicPorts && net.srcPortIdx != -1 && net.srcPortIdx != (int)i) continue;
-            auto itSrc = srcPortItem.find(netPortKey(net.srcId, (int)i));
+            auto itSrc = srcPortItem.find(packPair16(net.srcId, (int)i));
             if (itSrc != srcPortItem.end() && itSrc->second != net.itemId) continue;
 
             auto po = srcOuts[i];
-            if (usedPorts.count(coordKey(po.x, po.y))) continue;
+            if (usedPorts.count(packPair16(po.x, po.y))) continue;
 
             for (size_t j = 0; j < dstIns.size(); j++) {
                 if (!enableDynamicPorts && net.dstPortIdx != -1 && net.dstPortIdx != (int)j) continue;
-                auto itDst = dstPortItem.find(netPortKey(net.dstId, (int)j));
+                auto itDst = dstPortItem.find(packPair16(net.dstId, (int)j));
                 if (itDst != dstPortItem.end() && itDst->second != net.itemId) continue;
 
                 auto pi = dstIns[j];
-                if (usedPorts.count(coordKey(pi.x, pi.y))) continue;
+                if (usedPorts.count(packPair16(pi.x, pi.y))) continue;
 
                 float d = (float)(std::abs(po.x - pi.x) + std::abs(po.y - pi.y));
                 if (net.srcPortIdx == (int)i) d -= 0.1f;
@@ -145,8 +143,8 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         currentRoute.srcPortIdx = bestSrcIdx;
         currentRoute.dstPortIdx = bestDstIdx;
         
-        usedPorts.insert(coordKey(bestSrc.x, bestSrc.y));
-        usedPorts.insert(coordKey(bestDst.x, bestDst.y));
+        usedPorts.insert(packPair16(bestSrc.x, bestSrc.y));
+        usedPorts.insert(packPair16(bestDst.x, bestDst.y));
 
         // Check cache if available
         if (cache != nullptr) {

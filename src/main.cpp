@@ -155,7 +155,7 @@ struct CLIArgs {
     bool headless = false;
     std::string inputFile = "layout.json";
     std::string outputFile = "optimized_layout.json";
-    long long iterations = 100000;
+    int iterations = 100000;
     float initialTemp = 1000.0f;
     float coolingRate = 0.9995f;
     int gridWidth = 30;
@@ -185,7 +185,7 @@ CLIArgs parseCLIArgs(int argc, char* argv[]) {
             args.outputFile = argv[++i];
         }
         else if (arg == "--iterations" && i + 1 < argc) {
-            args.iterations = std::stoll(argv[++i]);
+            args.iterations = std::stoi(argv[++i]);
         }
         else if (arg == "--temp" && i + 1 < argc) {
             args.initialTemp = std::stof(argv[++i]);
@@ -393,8 +393,8 @@ int runHeadless(const CLIArgs& args) {
     // Start optimization
     sa.start();
     
-    long long lastReport = 0;
-    long long reportInterval = args.iterations / 20; // Report 20 times during run
+    int lastReport = 0;
+    int reportInterval = args.iterations / 20; // Report 20 times during run
     if (reportInterval < 1000) reportInterval = 1000;
     
     // Run optimization loop
@@ -414,7 +414,7 @@ int runHeadless(const CLIArgs& args) {
             
             if (overlap == 0 && oob == 0 && sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0) {
                 if (grid.width > 5 && grid.height > 5) {
-                    long long iter = sa.iterationCount.load();
+                    int iter = sa.iterationCount.load();
                     if ((iter / 200) % 2 == 0) grid.width--;
                     else grid.height--;
                     sa.refreshState();
@@ -785,7 +785,7 @@ int main(int argc, char* argv[]) {
                 if (overlap == 0 && oob == 0 && sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0) {
                     // Try to shrink width or height (alternate fairly every 200 iterations)
                     if (grid.width > 5 && grid.height > 5) {
-                        long long iter = sa.iterationCount.load();
+                        int iter = sa.iterationCount.load();
                         if ((iter / 200) % 2 == 0) grid.width--;
                         else grid.height--;
                         

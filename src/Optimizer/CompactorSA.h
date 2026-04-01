@@ -67,13 +67,13 @@ public:
         float minTemperature = 0.01f;
         float routingEvaluationTemp = 100.0f;
 
-        int alpha = 1000;      // wire length weight
-        int beta = 100000;     // overlap penalty weight
-        int gamma = 50000;     // out-of-bounds penalty weight
-        int epsilon = 500000;  // unrouted net penalty weight
-        int zeta = 10000;      // bend count penalty weight
-        int eta = 20000;       // intersection count penalty weight
-        int theta = 100000;    // power supply penalty weight
+        int alpha = 1;      // wire length weight
+        int beta = 100;     // overlap penalty weight
+        int gamma = 50;     // out-of-bounds penalty weight
+        int epsilon = 500;  // unrouted net penalty weight
+        int zeta = 10;      // bend count penalty weight
+        int eta = 20;       // intersection count penalty weight
+        int theta = 100;    // power supply penalty weight
         
         // Feature flags
         bool enableDynamicPorts = true; // allow routing port swaps
