@@ -5,6 +5,13 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3")
 
+# Option to enable debug output (disabled by default for performance)
+option(ENABLE_DEBUG_OUTPUT "Enable detailed debug logging to stderr" OFF)
+if(ENABLE_DEBUG_OUTPUT)
+    add_compile_definitions(DEBUG_OUTPUT)
+    message(STATUS "Debug output enabled (DEBUG_OUTPUT defined)")
+endif()
+
 # --- Fetch Dependencies ---
 include(FetchContent)
 
