@@ -5,7 +5,6 @@
 #include "../Optimizer/FixedOutlineGrid.h"
 #include "../Optimizer/CompactorSA.h"
 #include "../Optimizer/Router.h"
-#include "../Optimizer/CompactorMT.h"
 #include <vector>
 
 /** @brief ImGui control panel for adjusting optimizer parameters and triggering actions. */
@@ -38,16 +37,13 @@ public:
 
     char filename[128] = "layout.json";
 
-    // --- GUI Layout Tracking ---
-    Rectangle panelRect = {0, 0, 0, 0};
-
     // --- Drag and Drop State ---
     bool requestAddFacility = false;
     std::string dragFacilityId;
     Vector2 dropPos = {0, 0};
 
     /** @brief Renders the floating ImGui interface with control widgets. */
-    void render(const CompactorSA& sa, const CompactorMT& mt, const FixedOutlineGrid& grid,
+    void render(const CompactorSA& sa, const FixedOutlineGrid& grid,
                 const std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets,
                 const std::vector<RoutedNet>& routedNets);
 };

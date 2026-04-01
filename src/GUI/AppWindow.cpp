@@ -51,8 +51,7 @@ void AppWindow::endFrame() {
     EndDrawing();
 }
 
-AppWindow::InteractionResult AppWindow::handleInteraction(std::vector<FacilityNode>& nodes, Rectangle guiRect) {
-    InteractionResult res;
+void AppWindow::handleInteraction(std::vector<FacilityNode>& nodes) {
     interact.releasedNodeIdx = -1;
     reqConnect.clear();
     reqDelete.clear();
@@ -62,20 +61,17 @@ AppWindow::InteractionResult AppWindow::handleInteraction(std::vector<FacilityNo
     float gx = mouseWorldPos.x / CELL_SIZE;
     float gy = mouseWorldPos.y / CELL_SIZE;
 
-    int draggedIdx = interact.draggedNodeIdx;
-    int oldX = -1, oldY = -1;
-    if (draggedIdx != -1 && draggedIdx < (int)nodes.size()) {
-        oldX = nodes[draggedIdx].x;
-        oldY = nodes[draggedIdx].y;
-    }
-
-    if (ImGui::GetIO().WantCaptureMouse && interact.draggedNodeIdx == -1 && interact.connectingSrcNodeIdx == -1) return res;
-
-    handleCameraControls();
-
     if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) {
         handleRightClick(nodes, gx, gy);
     }
+
+    if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
+        handleLeftClickReleased(nodes, gx, gy);
+    }
+
+    if (ImGui::GetIO().WantCaptureMouse && interact.draggedNodeIdx == -1 && interact.connectingSrcNodeIdx == -1) return;
+
+    handleCameraControls();
 
     if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         handleLeftClickPressed(nodes, gx, gy);
@@ -84,34 +80,6 @@ AppWindow::InteractionResult AppWindow::handleInteraction(std::vector<FacilityNo
     if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
         handleLeftClickDown(nodes, gx, gy);
     }
-
-    if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
-        handleLeftClickReleased(nodes, gx, gy);
-    }
-
-    // Check if node moved during this frame
-    if (draggedIdx != -1 && draggedIdx < (int)nodes.size()) {
-        if (nodes[draggedIdx].x != oldX || nodes[draggedIdx].y != oldY) {
-            res.nodeMoved = true;
-            res.targetNodeIdx = draggedIdx;
-            res.targetNodeId = nodes[draggedIdx].id;
-        }
-    }
-
-    // Check if node was released this frame
-    if (interact.releasedNodeIdx != -1 && interact.releasedNodeIdx < (int)nodes.size()) {
-        res.nodeDropped = true;
-        res.targetNodeIdx = interact.releasedNodeIdx;
-        res.targetNodeId = nodes[interact.releasedNodeIdx].id;
-        
-        // Check if dropped on UI (using tracked guiRect)
-        Vector2 mousePos = GetMousePosition();
-        if (ImGui::GetIO().WantCaptureMouse || CheckCollisionPointRec(mousePos, guiRect)) {
-            res.nodeDeleted = true;
-        }
-    }
-
-    return res;
 }
 
 void AppWindow::handleRightClick(const std::vector<FacilityNode>& nodes, float gx, float gy) {
@@ -225,7 +193,6 @@ void AppWindow::handleLeftClickDown(std::vector<FacilityNode>& nodes, float gx, 
     if (interact.draggedNodeIdx != -1) {
         nodes[interact.draggedNodeIdx].x = (int)round(gx - interact.dragOffset.x);
         nodes[interact.draggedNodeIdx].y = (int)round(gy - interact.dragOffset.y);
-        nodes[interact.draggedNodeIdx].invalidatePortCache();
     } else if (interact.connectingSrcNodeIdx == -1) {
         Vector2 delta = GetMouseDelta();
         camera.target.x -= delta.x / camera.zoom;

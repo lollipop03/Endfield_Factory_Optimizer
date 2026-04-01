@@ -10,7 +10,7 @@ _deps/
 *.exe
 *.out
 *.debug
-layout*.json
+layout.json
 
 # --- CMake ---
 CMakeCache.txt

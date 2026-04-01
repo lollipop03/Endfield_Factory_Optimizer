@@ -8,22 +8,12 @@ using json = nlohmann::json;
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(FacilityNode, id, typeId, baseW, baseH, x, y, rotation, recipeId, connectedNodeIds)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(LogicNet, srcId, dstId, itemId, srcPortIdx, dstPortIdx)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(BlueprintParser::LayoutStats,
-                                                energy, wireLength, overlap, outOfBounds, unrouted, bends,
-                                                intersections, powerPenalty, gridWidth, gridHeight, isValid)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(BlueprintParser::OptimizerStateMetadata,
-                                                hasState, currentState, hasBestValidState, bestValidState,
-                                                bestValidNodes, bestValidGridWidth, bestValidGridHeight,
-                                                bestValidStateIsStale, iteration, temperature, isRunning)
 
 bool BlueprintParser::saveLayout(const Layout& layout, const std::string& path) {
     try {
         json j;
         j["nodes"] = layout.nodes;
         j["nets"] = layout.nets;
-        if (layout.optimizerState.hasState || layout.optimizerState.hasBestValidState) {
-            j["optimizerState"] = layout.optimizerState;
-        }
 
         std::ofstream file(path);
         if (!file.is_open()) return false;
@@ -43,7 +33,6 @@ bool BlueprintParser::loadLayout(Layout& layout, const std::string& path) {
         json j = json::parse(file);
         layout.nodes = j.value("nodes", std::vector<FacilityNode>{});
         layout.nets = j.value("nets", std::vector<LogicNet>{});
-        layout.optimizerState = j.value("optimizerState", BlueprintParser::OptimizerStateMetadata{});
 
         return true;
     } catch (const std::exception& e) {

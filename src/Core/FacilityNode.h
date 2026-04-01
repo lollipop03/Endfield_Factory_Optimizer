@@ -11,15 +11,6 @@ struct FacilityNode {
     std::string recipeId;     // assigned recipe
     std::vector<int> connectedNodeIds;
 
-private:
-    mutable std::vector<Port> cachedWorldInputs;
-    mutable std::vector<Port> cachedWorldOutputs;
-    mutable bool inputsCacheValid = false;
-    mutable bool outputsCacheValid = false;
-    mutable int cachedX = -1, cachedY = -1, cachedRot = -1;
-
-public:
-
     /** @return Current width based on rotation. */
     int getW() const { return (rotation == 90 || rotation == 270) ? baseH : baseW; }
     /** @return Current height based on rotation. */
@@ -97,32 +88,6 @@ public:
         return res;
     }
 
-    std::vector<Port> getWorldInputs() const {
-        if (inputsCacheValid && cachedX == x && cachedY == y && cachedRot == rotation) {
-            return cachedWorldInputs;
-        }
-        cachedWorldInputs = getWorldPorts(getLocalInputs());
-        inputsCacheValid = true;
-        cachedX = x;
-        cachedY = y;
-        cachedRot = rotation;
-        return cachedWorldInputs;
-    }
-
-    std::vector<Port> getWorldOutputs() const {
-        if (outputsCacheValid && cachedX == x && cachedY == y && cachedRot == rotation) {
-            return cachedWorldOutputs;
-        }
-        cachedWorldOutputs = getWorldPorts(getLocalOutputs());
-        outputsCacheValid = true;
-        cachedX = x;
-        cachedY = y;
-        cachedRot = rotation;
-        return cachedWorldOutputs;
-    }
-
-    void invalidatePortCache() {
-        inputsCacheValid = false;
-        outputsCacheValid = false;
-    }
+    std::vector<Port> getWorldInputs() const { return getWorldPorts(getLocalInputs()); }
+    std::vector<Port> getWorldOutputs() const { return getWorldPorts(getLocalOutputs()); }
 };
