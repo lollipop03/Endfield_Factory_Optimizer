@@ -63,6 +63,7 @@ void CompactorMT::getLatestNodes(const CompactorSA& sa, std::vector<FacilityNode
 void CompactorMT::parallelWorker(CompactorSA& sa, int seed, int stepsPerThread, CompactorSA::ThreadState& local) {
     std::mt19937 localRng(seed);
     float localT;
+    RouteCache localRouteCache(2048);
 
     sa.syncPull(local, localT);
 
@@ -79,7 +80,7 @@ void CompactorMT::parallelWorker(CompactorSA& sa, int seed, int stepsPerThread, 
         // Inner moves
         for (int r = 0; r < 100 && stepsCompleted < stepsPerThread; r++) {
             float preEnergy = local.energy;
-            sa.perturbLocal(local, localT, localRng);
+            sa.perturbLocal(local, localT, localRng, &localRouteCache);
             
             // Distributed cooling per step across threads (alpha^(1/k))
             localT *= kthread; 
