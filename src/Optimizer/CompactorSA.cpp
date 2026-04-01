@@ -305,6 +305,11 @@ int CompactorSA::calcOverlapAreaForNode(const FacilityNode& node, int skipIdx) c
     return total;
 }
 
+float CompactorSA::calcConnectionPenalty() const {
+    float violations = 0.0f;
+    for (const auto& netP : mappedNetIndices) {
+        const auto& a = currentState.nodes[netP.first];
+        const auto& b = currentState.nodes[netP.second];
 
 int CompactorSA::calcPowerPenalty() const {
     return calcPowerPenalty(currentState.nodes);
@@ -367,6 +372,41 @@ int CompactorSA::calcPowerPenalty(const std::vector<FacilityNode>& nodes) const 
         }
 
         if (!powered) violations += 1;
+    }
+    return violations;
+}
+
+float CompactorSA::calcPowerPenalty() const {
+    return calcPowerPenalty(currentState.nodes);
+}
+
+float CompactorSA::calcPowerPenalty(const std::vector<FacilityNode>& nodes) const {
+    float violations = 0.0f;
+    std::vector<const FacilityNode*> pylons;
+    for (const auto& n : nodes) {
+        if (n.typeId == PYLON_ID) pylons.push_back(&n);
+    }
+
+    for (const auto& n : nodes) {
+        if (n.typeId == PYLON_ID) continue;
+        const auto* ft = GameData::instance().getFacilityType(n.typeId);
+        if (!ft || ft->powerConsumption <= 0) continue;
+
+        bool powered = false;
+        float fx = n.centerX();
+        float fy = n.centerY();
+
+        for (const auto* p : pylons) {
+            float px = p->centerX();
+            float py = p->centerY();
+
+            if (std::abs(fx - px) <= PYLON_RANGE && std::abs(fy - py) <= PYLON_RANGE) {
+                powered = true;
+                break;
+            }
+        }
+
+        if (!powered) violations += 1.0f;
     }
     return violations;
 }

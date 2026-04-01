@@ -160,6 +160,8 @@ public:
         }
     };
 
+    struct ThreadState : public LayoutState {};
+
     SAConfig config;
     float temperature = 1000.0f;
 
