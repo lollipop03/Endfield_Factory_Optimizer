@@ -5,8 +5,11 @@
 #include "Optimizer/CompactorSA.h"
 #include "Optimizer/CompactorLP.h"
 #include "Optimizer/Router.h"
+#include "Optimizer/StateHelpers.h"
 #include "GUI/AppWindow.h"
 #include "GUI/ImGuiLayer.h"
+#include "GUI/EventHandlers.h"
+#include "CLI/Arguments.h"
 #include "Optimizer/CompactorMT.h"
 
 #include "raylib.h"
@@ -18,335 +21,13 @@
 #include <cstring>
 #include <iostream>
 
-static BlueprintParser::LayoutStats makeStatsFromState(const CompactorSA::LayoutState& state) {
-    BlueprintParser::LayoutStats stats;
-    stats.energy = state.energy;
-    stats.wireLength = state.curWireLen;
-    stats.overlap = state.curOverlap;
-    stats.outOfBounds = state.curOOB;
-    stats.unrouted = state.curUnrouted;
-    stats.bends = state.curBends;
-    stats.intersections = state.curIntersections;
-    stats.powerPenalty = state.curPowerPenalty;
-    stats.gridWidth = state.gridW;
-    stats.gridHeight = state.gridH;
-    stats.isValid = (state.curOverlap == 0 && state.curOOB == 0 &&
-                     state.curUnrouted == 0 && state.curPowerPenalty == 0);
-    return stats;
-}
+using namespace OptimizerHelpers;
+using namespace GUIHandlers;
 
-static int calcOverlapAreaForNodes(const std::vector<FacilityNode>& nodes) {
-    int total = 0;
-    for (size_t i = 0; i < nodes.size(); ++i) {
-        for (size_t j = i + 1; j < nodes.size(); ++j) {
-            total += nodes[i].overlapArea(nodes[j]);
-        }
-    }
-    return total;
-}
-
-static bool reconcileBestValidState(CompactorSA& sa,
-                                    FixedOutlineGrid& grid,
-                                    const std::vector<LogicNet>& nets,
-                                    bool enableDynamicPorts) {
-    if (sa.bestState.nodes.empty()) {
-        return false;
-    }
-
-    const int bestW = sa.bestGridWidth > 0 ? sa.bestGridWidth : grid.width;
-    const int bestH = sa.bestGridHeight > 0 ? sa.bestGridHeight : grid.height;
-
-    auto bestRoutes = Router::routeAll(sa.bestState.nodes, nets, bestW, bestH,
-                                       sa.config.zeta, sa.config.eta, enableDynamicPorts);
-
-    int unrouted = 0;
-    int bends = 0;
-    int intersections = 0;
-    for (const auto& r : bestRoutes) {
-        if (!r.success) {
-            unrouted++;
-        } else {
-            bends += r.bends;
-            intersections += r.intersections;
-        }
-    }
-
-    const int overlap = calcOverlapAreaForNodes(sa.bestState.nodes);
-
-    const int prevW = grid.width;
-    const int prevH = grid.height;
-    grid.width = bestW;
-    grid.height = bestH;
-    const int oob = grid.calcOutOfBoundsPenalty(sa.bestState.nodes);
-    grid.width = prevW;
-    grid.height = prevH;
-
-    const int wireLen = sa.calcWireLength(sa.bestState.nodes);
-    const int power = sa.calcPowerPenalty(sa.bestState.nodes);
-    const int64_t energy = (int64_t)sa.config.alpha * wireLen +
-                           (int64_t)sa.config.beta * overlap +
-                           (int64_t)sa.config.gamma * oob +
-                           (int64_t)sa.config.epsilon * unrouted +
-                           (int64_t)sa.config.zeta * bends +
-                           (int64_t)sa.config.eta * intersections +
-                           (int64_t)sa.config.theta * power;
-
-    sa.bestState.curWireLen = wireLen;
-    sa.bestState.curOverlap = overlap;
-    sa.bestState.curOOB = oob;
-    sa.bestState.curUnrouted = unrouted;
-    sa.bestState.curBends = bends;
-    sa.bestState.curIntersections = intersections;
-    sa.bestState.curPowerPenalty = power;
-    sa.bestState.gridW = bestW;
-    sa.bestState.gridH = bestH;
-    sa.bestState.energy = energy;
-    sa.bestGridWidth = bestW;
-    sa.bestGridHeight = bestH;
-
-    const bool valid = (overlap == 0 && oob == 0 && unrouted == 0 && power == 0);
-    sa.bestStateIsStale = !valid;
-    return valid;
-}
-
-static void ensureBestValidState(CompactorSA& sa,
-                                 FixedOutlineGrid& grid,
-                                 const std::vector<LogicNet>& nets,
-                                 bool enableDynamicPorts) {
-    if (sa.bestState.nodes.empty()) {
-        return;
-    }
-    const bool valid = reconcileBestValidState(sa, grid, nets, enableDynamicPorts);
-    if (!valid) {
-        sa.bestState.clear();
-        sa.bestGridWidth = -1;
-        sa.bestGridHeight = -1;
-        sa.bestStateIsStale = false;
-    }
-}
-
-static BlueprintParser::OptimizerStateMetadata makeOptimizerStateMetadata(const CompactorSA& sa) {
-    BlueprintParser::OptimizerStateMetadata meta;
-    meta.hasState = true;
-    meta.currentState = makeStatsFromState(sa.currentState);
-    const bool bestLooksValid =
-        !sa.bestState.nodes.empty() &&
-        !sa.bestStateIsStale &&
-        sa.bestState.curOverlap == 0 &&
-        sa.bestState.curOOB == 0 &&
-        sa.bestState.curUnrouted == 0 &&
-        sa.bestState.curPowerPenalty == 0;
-    meta.hasBestValidState = bestLooksValid;
-    if (bestLooksValid) {
-        meta.bestValidState = makeStatsFromState(sa.bestState);
-        meta.bestValidNodes = sa.bestState.nodes;
-        meta.bestValidGridWidth = sa.bestGridWidth;
-        meta.bestValidGridHeight = sa.bestGridHeight;
-    }
-    meta.bestValidStateIsStale = sa.bestStateIsStale;
-    meta.iteration = sa.iterationCount.load();
-    meta.temperature = sa.temperature;
-    meta.isRunning = sa.isRunning;
-    return meta;
-}
-
-// Command-line argument structure
-struct CLIArgs {
-    bool headless = false;
-    std::string inputFile = "layout.json";
-    std::string outputFile = "optimized_layout.json";
-    int iterations = 100000;
-    float initialTemp = 1000.0f;
-    float coolingRate = 0.9995f;
-    int gridWidth = 30;
-    int gridHeight = 30;
-    bool showHelp = false;
-    bool autoShrink = false;
-    bool enableLP = false;
-    bool debugOutput = false;
-};
-
-// Parse command-line arguments
-CLIArgs parseCLIArgs(int argc, char* argv[]) {
-    CLIArgs args;
-    
-    for (int i = 1; i < argc; ++i) {
-        std::string arg = argv[i];
-        
-        if (arg == "--help" || arg == "-h") {
-            args.showHelp = true;
-        }
-        else if (arg == "--headless") {
-            args.headless = true;
-        }
-        else if (arg == "--input" && i + 1 < argc) {
-            args.inputFile = argv[++i];
-        }
-        else if (arg == "--output" && i + 1 < argc) {
-            args.outputFile = argv[++i];
-        }
-        else if (arg == "--iterations" && i + 1 < argc) {
-            args.iterations = std::stoi(argv[++i]);
-        }
-        else if (arg == "--temp" && i + 1 < argc) {
-            args.initialTemp = std::stof(argv[++i]);
-        }
-        else if (arg == "--cooling" && i + 1 < argc) {
-            args.coolingRate = std::stof(argv[++i]);
-        }
-        else if (arg == "--width" && i + 1 < argc) {
-            args.gridWidth = std::stoi(argv[++i]);
-        }
-        else if (arg == "--height" && i + 1 < argc) {
-            args.gridHeight = std::stoi(argv[++i]);
-        }
-        else if (arg == "--auto-shrink") {
-            args.autoShrink = true;
-        }
-        else if (arg == "--enable-lp") {
-            args.enableLP = true;
-        }
-        else if (arg == "--debug-output" || arg == "--debug") {
-            args.debugOutput = true;
-        }
-    }
-    
-    return args;
-}
-
-// Display usage information
-void printHelp() {
-    std::cout << "Endfield Factory Optimizer\n\n";
-    std::cout << "Usage:\n";
-    std::cout << "  Endfield_Factory_Optimizer [OPTIONS]\n\n";
-    std::cout << "Options:\n";
-    std::cout << "  --headless              Run optimization without GUI\n";
-    std::cout << "  --input FILE            Input layout file (default: layout.json)\n";
-    std::cout << "  --output FILE           Output layout file (default: optimized_layout.json)\n";
-    std::cout << "  --iterations N          Number of SA iterations (default: 100000)\n";
-    std::cout << "  --temp T                Initial temperature (default: 1000.0)\n";
-    std::cout << "  --cooling RATE          Cooling rate (default: 0.9995)\n";
-    std::cout << "  --width W               Grid width (default: 30)\n";
-    std::cout << "  --height H              Grid height (default: 30)\n";
-    std::cout << "  --auto-shrink           Enable automatic grid shrinking\n";
-    std::cout << "  --enable-lp             Enable LP compaction after SA\n";
-    std::cout << "  --debug-output, --debug Enable DEBUG_OUTPUT logs to stderr\n";
-    std::cout << "  --help, -h              Show this help message\n\n";
-    std::cout << "Examples:\n";
-    std::cout << "  # GUI mode (default)\n";
-    std::cout << "  ./Endfield_Factory_Optimizer\n\n";
-    std::cout << "  # Headless optimization\n";
-    std::cout << "  ./Endfield_Factory_Optimizer --headless --input layout.json --output result.json\n\n";
-    std::cout << "  # Custom optimization parameters\n";
-    std::cout << "  ./Endfield_Factory_Optimizer --headless --iterations 500000 --temp 2000\n";
-}
-
-static bool processConnectionRequest(std::vector<FacilityNode>& nodes, std::vector<LogicNet>& nets, AppWindow::ConnectRequest& req) {
-    if (!req.active()) return false;
-
-    int sIdx = req.srcNodeIdx;
-    int dIdx = req.dstNodeIdx;
-    int sPort = req.srcPortIdx;
-    int dPort = req.dstPortIdx;
-    req.clear();
-
-    if (sIdx >= 0 && sIdx < (int)nodes.size() && dIdx >= 0 && dIdx < (int)nodes.size() && sIdx != dIdx) {
-        int sId = nodes[sIdx].id;
-        int dId = nodes[dIdx].id;
-        bool exists = false;
-        for (const auto& net : nets) {
-            if (net.srcId == sId && net.dstId == dId && net.srcPortIdx == sPort && net.dstPortIdx == dPort) { 
-                exists = true; 
-                break; 
-            }
-        }
-        if (!exists) {
-            LogicNet newNet;
-            newNet.srcId = sId;
-            newNet.dstId = dId;
-            newNet.srcPortIdx = sPort;
-            newNet.dstPortIdx = dPort;
-            newNet.itemId = "manual_link";
-            
-            const auto* srcRecipe = GameData::instance().getRecipe(nodes[sIdx].recipeId);
-            const auto* dstRecipe = GameData::instance().getRecipe(nodes[dIdx].recipeId);
-            if (srcRecipe && dstRecipe) {
-                for (const auto& out : srcRecipe->outputs) {
-                    bool found = false;
-                    for (const auto& in : dstRecipe->inputs) {
-                        if (in.itemId == out.itemId) {
-                            newNet.itemId = out.itemId;
-                            found = true; break;
-                        }
-                    }
-                    if (found) break;
-                }
-            }
-            
-            nets.push_back(newNet);
-            nodes[sIdx].connectedNodeIds.push_back(dId);
-            nodes[dIdx].connectedNodeIds.push_back(sId);
-            return true;
-        }
-    }
-    return false;
-}
-
-static bool processDeleteRequest(std::vector<FacilityNode>& nodes, std::vector<LogicNet>& nets, AppWindow::DeleteRequest& req) {
-    if (!req.active()) return false;
-
-    int nIdx = req.nodeIdx;
-    int pIdx = req.portIdx;
-    bool isOut = req.isOutput;
-    req.clear();
-
-    if (nIdx >= 0 && nIdx < (int)nodes.size()) {
-        int facId = nodes[nIdx].id;
-        std::vector<LogicNet> toDelete;
-        
-        auto it = std::remove_if(nets.begin(), nets.end(), [&](const LogicNet& net) {
-            bool match = isOut ? (net.srcId == facId && net.srcPortIdx == pIdx) 
-                               : (net.dstId == facId && net.dstPortIdx == pIdx);
-            if (match) toDelete.push_back(net);
-            return match;
-        });
-        
-        if (it != nets.end()) {
-            nets.erase(it, nets.end());
-            for (const auto& dnet : toDelete) {
-                for (auto& node : nodes) {
-                    if (node.id == dnet.srcId) {
-                        auto rit = std::find(node.connectedNodeIds.begin(), node.connectedNodeIds.end(), dnet.dstId);
-                        if (rit != node.connectedNodeIds.end()) node.connectedNodeIds.erase(rit);
-                    }
-                    if (node.id == dnet.dstId) {
-                        auto rit = std::find(node.connectedNodeIds.begin(), node.connectedNodeIds.end(), dnet.srcId);
-                        if (rit != node.connectedNodeIds.end()) node.connectedNodeIds.erase(rit);
-                    }
-                }
-            }
-            return true;
-        }
-    }
-    return false;
-}
-
-static bool processRotateRequest(std::vector<FacilityNode>& nodes, AppWindow::RotateRequest& req) {
-    if (!req.active()) return false;
-
-    int nIdx = req.nodeIdx;
-    req.clear();
-
-    if (nIdx >= 0 && nIdx < (int)nodes.size()) {
-        nodes[nIdx].rotation = (nodes[nIdx].rotation + 90) % 360;
-        nodes[nIdx].invalidatePortCache();
-        return true;
-    }
-    return false;
-}
+// Helper functions are now in separate modules (see Optimizer/StateHelpers.h and GUI/EventHandlers.h)
 
 // Headless optimization function (no GUI)
-int runHeadless(const CLIArgs& args) {
+int runHeadless(const CLI::Arguments& args) {
     std::cout << "=== Endfield Factory Optimizer - Headless Mode ===\n";
     std::cout << "Input:  " << args.inputFile << "\n";
     std::cout << "Output: " << args.outputFile << "\n";
@@ -531,12 +212,11 @@ int runHeadless(const CLIArgs& args) {
 }
 
 int main(int argc, char* argv[]) {
-    // Parse command-line arguments
-    CLIArgs cliArgs = parseCLIArgs(argc, argv);
+    CLI::Arguments cliArgs = CLI::parseArguments(argc, argv);
     
     // Show help if requested
     if (cliArgs.showHelp) {
-        printHelp();
+        CLI::printHelp();
         return 0;
     }
 

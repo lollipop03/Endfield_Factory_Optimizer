@@ -1,0 +1,138 @@
+#include "StateHelpers.h"
+#include "Router.h"
+
+namespace OptimizerHelpers {
+
+BlueprintParser::LayoutStats makeStatsFromState(const CompactorSA::LayoutState& state) {
+    BlueprintParser::LayoutStats stats;
+    stats.energy = state.energy;
+    stats.wireLength = state.curWireLen;
+    stats.overlap = state.curOverlap;
+    stats.outOfBounds = state.curOOB;
+    stats.unrouted = state.curUnrouted;
+    stats.bends = state.curBends;
+    stats.intersections = state.curIntersections;
+    stats.powerPenalty = state.curPowerPenalty;
+    stats.gridWidth = state.gridW;
+    stats.gridHeight = state.gridH;
+    stats.isValid = (state.curOverlap == 0 && state.curOOB == 0 &&
+                     state.curUnrouted == 0 && state.curPowerPenalty == 0);
+    return stats;
+}
+
+int calcOverlapAreaForNodes(const std::vector<FacilityNode>& nodes) {
+    int total = 0;
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        for (size_t j = i + 1; j < nodes.size(); ++j) {
+            total += nodes[i].overlapArea(nodes[j]);
+        }
+    }
+    return total;
+}
+
+bool reconcileBestValidState(CompactorSA& sa,
+                             FixedOutlineGrid& grid,
+                             const std::vector<LogicNet>& nets,
+                             bool enableDynamicPorts) {
+    if (sa.bestState.nodes.empty()) {
+        return false;
+    }
+
+    const int bestW = sa.bestGridWidth > 0 ? sa.bestGridWidth : grid.width;
+    const int bestH = sa.bestGridHeight > 0 ? sa.bestGridHeight : grid.height;
+
+    auto bestRoutes = Router::routeAll(sa.bestState.nodes, nets, bestW, bestH,
+                                       sa.config.zeta, sa.config.eta, enableDynamicPorts);
+
+    int unrouted = 0;
+    int bends = 0;
+    int intersections = 0;
+    for (const auto& r : bestRoutes) {
+        if (!r.success) {
+            unrouted++;
+        } else {
+            bends += r.bends;
+            intersections += r.intersections;
+        }
+    }
+
+    const int overlap = calcOverlapAreaForNodes(sa.bestState.nodes);
+
+    const int prevW = grid.width;
+    const int prevH = grid.height;
+    grid.width = bestW;
+    grid.height = bestH;
+    const int oob = grid.calcOutOfBoundsPenalty(sa.bestState.nodes);
+    grid.width = prevW;
+    grid.height = prevH;
+
+    const int wireLen = sa.calcWireLength(sa.bestState.nodes);
+    const int power = sa.calcPowerPenalty(sa.bestState.nodes);
+    const int64_t energy = (int64_t)sa.config.alpha * wireLen +
+                           (int64_t)sa.config.beta * overlap +
+                           (int64_t)sa.config.gamma * oob +
+                           (int64_t)sa.config.epsilon * unrouted +
+                           (int64_t)sa.config.zeta * bends +
+                           (int64_t)sa.config.eta * intersections +
+                           (int64_t)sa.config.theta * power;
+
+    sa.bestState.curWireLen = wireLen;
+    sa.bestState.curOverlap = overlap;
+    sa.bestState.curOOB = oob;
+    sa.bestState.curUnrouted = unrouted;
+    sa.bestState.curBends = bends;
+    sa.bestState.curIntersections = intersections;
+    sa.bestState.curPowerPenalty = power;
+    sa.bestState.gridW = bestW;
+    sa.bestState.gridH = bestH;
+    sa.bestState.energy = energy;
+    sa.bestGridWidth = bestW;
+    sa.bestGridHeight = bestH;
+
+    const bool valid = (overlap == 0 && oob == 0 && unrouted == 0 && power == 0);
+    sa.bestStateIsStale = !valid;
+    return valid;
+}
+
+void ensureBestValidState(CompactorSA& sa,
+                          FixedOutlineGrid& grid,
+                          const std::vector<LogicNet>& nets,
+                          bool enableDynamicPorts) {
+    if (sa.bestState.nodes.empty()) {
+        return;
+    }
+    const bool valid = reconcileBestValidState(sa, grid, nets, enableDynamicPorts);
+    if (!valid) {
+        sa.bestState.clear();
+        sa.bestGridWidth = -1;
+        sa.bestGridHeight = -1;
+        sa.bestStateIsStale = false;
+    }
+}
+
+BlueprintParser::OptimizerStateMetadata makeOptimizerStateMetadata(const CompactorSA& sa) {
+    BlueprintParser::OptimizerStateMetadata meta;
+    meta.hasState = true;
+    meta.currentState = makeStatsFromState(sa.currentState);
+    const bool bestLooksValid =
+        !sa.bestState.nodes.empty() &&
+        !sa.bestStateIsStale &&
+        sa.bestState.curOverlap == 0 &&
+        sa.bestState.curOOB == 0 &&
+        sa.bestState.curUnrouted == 0 &&
+        sa.bestState.curPowerPenalty == 0;
+    meta.hasBestValidState = bestLooksValid;
+    if (bestLooksValid) {
+        meta.bestValidState = makeStatsFromState(sa.bestState);
+        meta.bestValidNodes = sa.bestState.nodes;
+        meta.bestValidGridWidth = sa.bestGridWidth;
+        meta.bestValidGridHeight = sa.bestGridHeight;
+    }
+    meta.bestValidStateIsStale = sa.bestStateIsStale;
+    meta.iteration = sa.iterationCount.load();
+    meta.temperature = sa.temperature;
+    meta.isRunning = sa.isRunning;
+    return meta;
+}
+
+} // namespace OptimizerHelpers
