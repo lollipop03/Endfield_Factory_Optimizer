@@ -163,7 +163,7 @@ struct CLIArgs {
     bool showHelp = false;
     bool autoShrink = false;
     bool enableLP = false;
-    bool noDebugOutput = false;
+    bool debugOutput = false;
 };
 
 // Parse command-line arguments
@@ -206,8 +206,8 @@ CLIArgs parseCLIArgs(int argc, char* argv[]) {
         else if (arg == "--enable-lp") {
             args.enableLP = true;
         }
-        else if (arg == "--no-debug-output") {
-            args.noDebugOutput = true;
+        else if (arg == "--debug-output" || arg == "--debug") {
+            args.debugOutput = true;
         }
     }
     
@@ -230,7 +230,7 @@ void printHelp() {
     std::cout << "  --height H              Grid height (default: 30)\n";
     std::cout << "  --auto-shrink           Enable automatic grid shrinking\n";
     std::cout << "  --enable-lp             Enable LP compaction after SA\n";
-    std::cout << "  --no-debug-output       Disable DEBUG_OUTPUT logs to stderr at runtime\n";
+    std::cout << "  --debug-output, --debug Enable DEBUG_OUTPUT logs to stderr\n";
     std::cout << "  --help, -h              Show this help message\n\n";
     std::cout << "Examples:\n";
     std::cout << "  # GUI mode (default)\n";
@@ -540,8 +540,8 @@ int main(int argc, char* argv[]) {
         return 0;
     }
 
-    if (cliArgs.noDebugOutput) {
-        setDebugOutputEnabled(false);
+    if (cliArgs.debugOutput) {
+        Debug::setOutputEnabled(true);
     }
     
     // Initialize game data singleton

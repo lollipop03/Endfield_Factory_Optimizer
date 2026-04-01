@@ -1,5 +1,7 @@
 #include "Debug.h"
 
 #ifdef DEBUG_OUTPUT
-std::atomic<bool> gDebugOutputEnabled{true};
+namespace Debug {
+    std::atomic<bool> outputEnabled{false};
+}
 #endif

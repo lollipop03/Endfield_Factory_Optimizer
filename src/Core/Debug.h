@@ -12,10 +12,16 @@
 #include <sstream>
 #include <atomic>
 
-extern std::atomic<bool> gDebugOutputEnabled;
-
-inline void setDebugOutputEnabled(bool enabled) {
-    gDebugOutputEnabled.store(enabled, std::memory_order_relaxed);
+namespace Debug {
+    extern std::atomic<bool> outputEnabled;
+    
+    inline void setOutputEnabled(bool enabled) noexcept {
+        outputEnabled.store(enabled, std::memory_order_relaxed);
+    }
+    
+    inline bool isOutputEnabled() noexcept {
+        return outputEnabled.load(std::memory_order_relaxed);
+    }
 }
 
 // Helper to get timestamp for debug messages
@@ -34,7 +40,7 @@ inline std::string getDebugTimestamp() {
 // Main debug logging macro with module prefix and timestamp
 #define DEBUG_LOG(module, msg) \
     do { \
-        if (gDebugOutputEnabled.load(std::memory_order_relaxed)) { \
+        if (Debug::isOutputEnabled()) { \
             std::cerr << "[" << getDebugTimestamp() << "][" << module << "] " << msg << std::endl; \
         } \
     } while(0)
@@ -42,7 +48,10 @@ inline std::string getDebugTimestamp() {
 #else
 
 // When DEBUG_OUTPUT is not defined, all debug macros are no-ops (zero overhead)
-inline void setDebugOutputEnabled(bool) {}
+namespace Debug {
+    inline void setOutputEnabled(bool) noexcept {}
+    inline bool isOutputEnabled() noexcept { return false; }
+}
 #define DEBUG_LOG(module, msg) do {} while(0)
 
 #endif // DEBUG_OUTPUT
