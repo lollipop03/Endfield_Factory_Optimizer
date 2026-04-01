@@ -1,5 +1,6 @@
 /** @file Router.cpp - A* pathfinding for orthogonal conveyor belts. */
 #include "Router.h"
+#include "../Core/Debug.h"
 #include <queue>
 #include <map>
 #include <set>
@@ -26,6 +27,8 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                                         int gridW, int gridH,
                                         float bendWeight, float intersectWeight,
                                         bool enableDynamicPorts) {
+    DEBUG_LOG("ROUTER", "Starting routing for " << nets.size() << " nets on " << gridW << "x" << gridH << " grid");
+    
     std::vector<RoutedNet> results;
     
     int maxW = gridW, maxH = gridH;
@@ -259,6 +262,10 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
             rNet.bends = bends;
             rNet.intersections = intersections;
 
+            DEBUG_LOG("ROUTER", "Net " << netIdx << " SUCCESS | Src(" << bestSrc.x << "," << bestSrc.y 
+                      << ") -> Dst(" << bestDst.x << "," << bestDst.y << ") | Length: " << rNet.length 
+                      << " | Bends: " << bends << " | Intersections: " << intersections);
+
             for (size_t i = 1; i < path.size() - 1; i++) {
                 int curX = path[i].x;
                 int curY = path[i].y;
@@ -268,8 +275,21 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                 if (dir == 1) gridMap[curY][curX].hasHorzBelt = true;
                 if (dir == 2) gridMap[curY][curX].hasVertBelt = true;
             }
+        } else {
+            DEBUG_LOG("ROUTER", "Net " << netIdx << " FAILED | No path found from src(" 
+                      << bestSrc.x << "," << bestSrc.y << ") to dst(" << bestDst.x << "," << bestDst.y << ")");
         }
     }
+    
+    // Summary
+    int successful = 0, failed = 0;
+    for (const auto& r : results) {
+        if (r.success) successful++;
+        else failed++;
+    }
+    DEBUG_LOG("ROUTER", "Routing complete | Success: " << successful << " | Failed: " << failed 
+              << " | Total: " << nets.size());
+    
     return results;
 }
 
