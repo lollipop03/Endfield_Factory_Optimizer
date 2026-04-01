@@ -158,8 +158,19 @@ public:
 /** @brief Global A* pathfinder for orthogonal conveyor belt routing. */
 class Router {
 public:
-    /** @brief Routes all connections in the layout, avoiding buildings. */
-    static std::vector<RoutedNet> routeAll(const std::vector<FacilityNode>& nodes, 
+    /**
+     * @brief Routes all connections in the layout, avoiding buildings
+     * @param nodes Vector of facility nodes to route between
+     * @param nets Logic nets defining source-destination connections
+     * @param gridW Grid width in cells
+     * @param gridH Grid height in cells
+     * @param bendWeight Penalty weight for path bends (default: 10.0)
+     * @param intersectWeight Penalty weight for belt intersections (default: 20.0)
+     * @param enableDynamicPorts Allow dynamic port selection optimization (default: true)
+     * @param cache Optional route cache for performance (default: nullptr)
+     * @return Vector of routed nets with success status and path details
+     */
+    [[nodiscard]] static std::vector<RoutedNet> routeAll(const std::vector<FacilityNode>& nodes, 
                                            const std::vector<LogicNet>& nets, 
                                            int gridW, int gridH,
                                            float bendWeight = 10.0f,

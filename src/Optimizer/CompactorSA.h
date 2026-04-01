@@ -217,26 +217,26 @@ public:
     /** @brief Recomputes all energy components fully and refreshes tracked state ($E = \alpha L + \beta O + \gamma B ...$). */
     void refreshState();
     /** @return Total estimated wirelength across all nets (with port matching and caching). */
-    int calcWireLength() const;
-    int calcWireLength(const std::vector<FacilityNode>& nodes) const;
+    [[nodiscard]] int calcWireLength() const;
+    [[nodiscard]] int calcWireLength(const std::vector<FacilityNode>& nodes) const;
     /** @return Total estimated wirelength using simplified center-to-center distance. */
-    int calcSimplifiedWireLength() const;
-    int calcSimplifiedWireLength(const std::vector<FacilityNode>& nodes) const;
+    [[nodiscard]] int calcSimplifiedWireLength() const;
+    [[nodiscard]] int calcSimplifiedWireLength(const std::vector<FacilityNode>& nodes) const;
     /** @return Total area of all building overlaps. */
-    int calcOverlapArea() const;
+    [[nodiscard]] int calcOverlapArea() const;
     /** @return Area of overlap for a single building against all others. */
-    int calcOverlapAreaForNode(const FacilityNode& node, int skipIdx) const;
+    [[nodiscard]] int calcOverlapAreaForNode(const FacilityNode& node, int skipIdx) const;
     /** @return Penalty for facilities not being within a pylon's range. */
-    int calcPowerPenalty() const;
-    int calcPowerPenalty(const std::vector<FacilityNode>& nodes) const;
+    [[nodiscard]] int calcPowerPenalty() const;
+    [[nodiscard]] int calcPowerPenalty(const std::vector<FacilityNode>& nodes) const;
 
     void recalculateNetMetrics(int& outUnrouted, int& outBends, int& outIntersections) const;
-    std::vector<RoutedNet> evaluateRoutes(const std::vector<FacilityNode>& nodesToRoute) const;
-    std::vector<RoutedNet> evaluateRoutesIncremental(const std::vector<FacilityNode>& nodesToRoute,
+    [[nodiscard]] std::vector<RoutedNet> evaluateRoutes(const std::vector<FacilityNode>& nodesToRoute) const;
+    [[nodiscard]] std::vector<RoutedNet> evaluateRoutesIncremental(const std::vector<FacilityNode>& nodesToRoute,
                                                      const std::vector<int>& changedNodeIds) const;
     
     /** @brief Fast conservative estimate of unroutable nets (used during high-temp lazy routing). */
-    int estimateUnroutableNets(const std::vector<FacilityNode>& nodes) const;
+    [[nodiscard]] int estimateUnroutableNets(const std::vector<FacilityNode>& nodes) const;
 
     Delta calcWireLengthDelta(int nodeIdx, const FacilityNode& oldNode) const;
     Delta calcPowerPenaltyDelta(int nodeIdx, const FacilityNode& oldNode) const;
