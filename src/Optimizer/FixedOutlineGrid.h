@@ -12,8 +12,8 @@ public:
     FixedOutlineGrid(int w, int h) : width(w), height(h) {}
 
     /** @return Total distance of all nodes intruding beyond box bounds. */
-    float calcOutOfBoundsPenalty(const std::vector<FacilityNode>& nodes) const {
-        float penalty = 0.0f;
+    int calcOutOfBoundsPenalty(const std::vector<FacilityNode>& nodes) const {
+        int penalty = 0;
         for (const auto& n : nodes) {
             penalty += calcOutOfBoundsPenalty(n);
         }
@@ -21,12 +21,12 @@ public:
     }
 
     /** @return Distance of a single node intruding beyond box bounds. */
-    float calcOutOfBoundsPenalty(const FacilityNode& n) const {
-        float penalty = 0.0f;
-        if (n.x < 0) penalty += (float)(-n.x);
-        if (n.y < 0) penalty += (float)(-n.y);
-        if (n.x + n.getW() > width) penalty += (float)(n.x + n.getW() - width);
-        if (n.y + n.getH() > height) penalty += (float)(n.y + n.getH() - height);
+    int calcOutOfBoundsPenalty(const FacilityNode& n) const {
+        int penalty = 0;
+        if (n.x < 0) penalty += (-n.x);
+        if (n.y < 0) penalty += (-n.y);
+        if (n.x + n.getW() > width) penalty += (n.x + n.getW() - width);
+        if (n.y + n.getH() > height) penalty += (n.y + n.getH() - height);
         return penalty;
     }
 

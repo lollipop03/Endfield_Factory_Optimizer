@@ -1,5 +1,6 @@
 /** @file CompactorLP.cpp - Iterative 1D constraint-based layout compaction. */
 #include "CompactorLP.h"
+#include "../Core/Debug.h"
 #include <algorithm>
 #include <queue>
 
@@ -15,9 +16,12 @@ bool CompactorLP::compact1D(std::vector<FacilityNode>& nodes, const std::vector<
     int n = (int)nodes.size();
     if (n == 0) return false;
 
+    DEBUG_LOG("LP", "Starting 1D compaction (" << (isXAxis ? "X-axis" : "Y-axis") << ") for " << n << " nodes");
+
     std::vector<std::vector<std::pair<int, int>>> adj(n);
     std::vector<int> indegree(n, 0);
 
+    int constraints = 0;
     for (int i = 0; i < n; i++) {
         for (int j = 0; j < n; j++) {
             if (i == j) continue;
@@ -37,6 +41,7 @@ bool CompactorLP::compact1D(std::vector<FacilityNode>& nodes, const std::vector<
                     if (nodes[i].x + nodes[i].getW() <= nodes[j].x) {
                         adj[i].emplace_back(j, nodes[i].getW() + gap);
                         indegree[j]++;
+                        constraints++;
                     }
                 }
             } else {
@@ -51,11 +56,14 @@ bool CompactorLP::compact1D(std::vector<FacilityNode>& nodes, const std::vector<
                     if (nodes[i].y + nodes[i].getH() <= nodes[j].y) {
                         adj[i].emplace_back(j, nodes[i].getH() + gap);
                         indegree[j]++;
+                        constraints++;
                     }
                 }
             }
         }
     }
+
+    DEBUG_LOG("LP", "Generated " << constraints << " constraints");
 
     // Longest path from virtual source (0)
     std::vector<int> pos(n, 0); 
@@ -83,27 +91,43 @@ bool CompactorLP::compact1D(std::vector<FacilityNode>& nodes, const std::vector<
     }
 
     bool changed = false;
+    int moved = 0;
     for (int i = 0; i < n; i++) {
         if (isXAxis) {
             if (nodes[i].x != pos[i]) {
                 nodes[i].x = pos[i];
+                nodes[i].invalidatePortCache();
                 changed = true;
+                moved++;
             }
         } else {
             if (nodes[i].y != pos[i]) {
                 nodes[i].y = pos[i];
+                nodes[i].invalidatePortCache();
                 changed = true;
+                moved++;
             }
         }
     }
+    
+    DEBUG_LOG("LP", "Compaction " << (changed ? "CHANGED" : "CONVERGED") << " | Nodes moved: " << moved);
+    
     return changed;
 }
 
 void CompactorLP::compact(std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets) {
+    DEBUG_LOG("LP", "Starting LP compaction with " << nodes.size() << " nodes");
+    
     int max_iters = 10;
     for (int i = 0; i < max_iters; i++) {
+        DEBUG_LOG("LP", "Iteration " << (i + 1) << " / " << max_iters);
         bool cx = compact1D(nodes, nets, true);
         bool cy = compact1D(nodes, nets, false);
-        if (!cx && !cy) break;
+        if (!cx && !cy) {
+            DEBUG_LOG("LP", "LP compaction converged after " << (i + 1) << " iterations");
+            break;
+        }
     }
+    
+    DEBUG_LOG("LP", "LP compaction complete");
 }
