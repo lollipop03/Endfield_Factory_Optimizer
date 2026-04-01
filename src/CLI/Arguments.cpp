@@ -23,19 +23,39 @@ Arguments parseArguments(int argc, char* argv[]) {
             args.outputFile = argv[++i];
         }
         else if (arg == "--iterations" && i + 1 < argc) {
-            args.iterations = std::stoi(argv[++i]);
+            try {
+                args.iterations = std::stoi(argv[++i]);
+            } catch (const std::exception& e) {
+                std::cerr << "WARNING: Invalid iterations value, using default\n";
+            }
         }
         else if (arg == "--temp" && i + 1 < argc) {
-            args.initialTemp = std::stof(argv[++i]);
+            try {
+                args.initialTemp = std::stof(argv[++i]);
+            } catch (const std::exception& e) {
+                std::cerr << "WARNING: Invalid temperature value, using default\n";
+            }
         }
         else if (arg == "--cooling" && i + 1 < argc) {
-            args.coolingRate = std::stof(argv[++i]);
+            try {
+                args.coolingRate = std::stof(argv[++i]);
+            } catch (const std::exception& e) {
+                std::cerr << "WARNING: Invalid cooling rate value, using default\n";
+            }
         }
         else if (arg == "--width" && i + 1 < argc) {
-            args.gridWidth = std::stoi(argv[++i]);
+            try {
+                args.gridWidth = std::stoi(argv[++i]);
+            } catch (const std::exception& e) {
+                std::cerr << "WARNING: Invalid grid width, using default\n";
+            }
         }
         else if (arg == "--height" && i + 1 < argc) {
-            args.gridHeight = std::stoi(argv[++i]);
+            try {
+                args.gridHeight = std::stoi(argv[++i]);
+            } catch (const std::exception& e) {
+                std::cerr << "WARNING: Invalid grid height, using default\n";
+            }
         }
         else if (arg == "--auto-shrink") {
             args.autoShrink = true;
@@ -46,7 +66,13 @@ Arguments parseArguments(int argc, char* argv[]) {
         else if (arg == "--debug-output" || arg == "--debug") {
             args.debugOutput = true;
         }
+        else {
+            std::cerr << "WARNING: Unknown argument: " << arg << "\n";
+        }
     }
+    
+    // Validate and clamp all values to safe ranges
+    args.validate();
     
     return args;
 }
