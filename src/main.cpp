@@ -18,6 +18,138 @@
 #include <cstring>
 #include <iostream>
 
+static BlueprintParser::LayoutStats makeStatsFromState(const CompactorSA::LayoutState& state) {
+    BlueprintParser::LayoutStats stats;
+    stats.energy = state.energy;
+    stats.wireLength = state.curWireLen;
+    stats.overlap = state.curOverlap;
+    stats.outOfBounds = state.curOOB;
+    stats.unrouted = state.curUnrouted;
+    stats.bends = state.curBends;
+    stats.intersections = state.curIntersections;
+    stats.powerPenalty = state.curPowerPenalty;
+    stats.gridWidth = state.gridW;
+    stats.gridHeight = state.gridH;
+    stats.isValid = (state.curOverlap == 0 && state.curOOB == 0 &&
+                     state.curUnrouted == 0 && state.curPowerPenalty == 0);
+    return stats;
+}
+
+static int calcOverlapAreaForNodes(const std::vector<FacilityNode>& nodes) {
+    int total = 0;
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        for (size_t j = i + 1; j < nodes.size(); ++j) {
+            total += nodes[i].overlapArea(nodes[j]);
+        }
+    }
+    return total;
+}
+
+static bool reconcileBestValidState(CompactorSA& sa,
+                                    FixedOutlineGrid& grid,
+                                    const std::vector<LogicNet>& nets,
+                                    bool enableDynamicPorts) {
+    if (sa.bestState.nodes.empty()) {
+        return false;
+    }
+
+    const int bestW = sa.bestGridWidth > 0 ? sa.bestGridWidth : grid.width;
+    const int bestH = sa.bestGridHeight > 0 ? sa.bestGridHeight : grid.height;
+
+    auto bestRoutes = Router::routeAll(sa.bestState.nodes, nets, bestW, bestH,
+                                       sa.config.zeta, sa.config.eta, enableDynamicPorts);
+
+    int unrouted = 0;
+    int bends = 0;
+    int intersections = 0;
+    for (const auto& r : bestRoutes) {
+        if (!r.success) {
+            unrouted++;
+        } else {
+            bends += r.bends;
+            intersections += r.intersections;
+        }
+    }
+
+    const int overlap = calcOverlapAreaForNodes(sa.bestState.nodes);
+
+    const int prevW = grid.width;
+    const int prevH = grid.height;
+    grid.width = bestW;
+    grid.height = bestH;
+    const int oob = grid.calcOutOfBoundsPenalty(sa.bestState.nodes);
+    grid.width = prevW;
+    grid.height = prevH;
+
+    const int wireLen = sa.calcWireLength(sa.bestState.nodes);
+    const int power = sa.calcPowerPenalty(sa.bestState.nodes);
+    const int64_t energy = (int64_t)sa.config.alpha * wireLen +
+                           (int64_t)sa.config.beta * overlap +
+                           (int64_t)sa.config.gamma * oob +
+                           (int64_t)sa.config.epsilon * unrouted +
+                           (int64_t)sa.config.zeta * bends +
+                           (int64_t)sa.config.eta * intersections +
+                           (int64_t)sa.config.theta * power;
+
+    sa.bestState.curWireLen = wireLen;
+    sa.bestState.curOverlap = overlap;
+    sa.bestState.curOOB = oob;
+    sa.bestState.curUnrouted = unrouted;
+    sa.bestState.curBends = bends;
+    sa.bestState.curIntersections = intersections;
+    sa.bestState.curPowerPenalty = power;
+    sa.bestState.gridW = bestW;
+    sa.bestState.gridH = bestH;
+    sa.bestState.energy = energy;
+    sa.bestGridWidth = bestW;
+    sa.bestGridHeight = bestH;
+
+    const bool valid = (overlap == 0 && oob == 0 && unrouted == 0 && power == 0);
+    sa.bestStateIsStale = !valid;
+    return valid;
+}
+
+static void ensureBestValidState(CompactorSA& sa,
+                                 FixedOutlineGrid& grid,
+                                 const std::vector<LogicNet>& nets,
+                                 bool enableDynamicPorts) {
+    if (sa.bestState.nodes.empty()) {
+        return;
+    }
+    const bool valid = reconcileBestValidState(sa, grid, nets, enableDynamicPorts);
+    if (!valid) {
+        sa.bestState.clear();
+        sa.bestGridWidth = -1;
+        sa.bestGridHeight = -1;
+        sa.bestStateIsStale = false;
+    }
+}
+
+static BlueprintParser::OptimizerStateMetadata makeOptimizerStateMetadata(const CompactorSA& sa) {
+    BlueprintParser::OptimizerStateMetadata meta;
+    meta.hasState = true;
+    meta.currentState = makeStatsFromState(sa.currentState);
+    const bool bestLooksValid =
+        !sa.bestState.nodes.empty() &&
+        !sa.bestStateIsStale &&
+        sa.bestState.curOverlap == 0 &&
+        sa.bestState.curOOB == 0 &&
+        sa.bestState.curUnrouted == 0 &&
+        sa.bestState.curPowerPenalty == 0;
+    meta.hasBestValidState = bestLooksValid;
+    if (bestLooksValid) {
+        meta.bestValidState = makeStatsFromState(sa.bestState);
+        meta.bestValidNodes = sa.bestState.nodes;
+        meta.bestValidGridWidth = sa.bestGridWidth;
+        meta.bestValidGridHeight = sa.bestGridHeight;
+    }
+    meta.bestValidStateIsStale = sa.bestStateIsStale;
+    meta.iteration = sa.iterationCount.load();
+    meta.temperature = sa.temperature;
+    meta.isRunning = sa.isRunning;
+    return meta;
+}
+
 // Command-line argument structure
 struct CLIArgs {
     bool headless = false;
@@ -273,6 +405,7 @@ int runHeadless(const CLIArgs& args) {
         // Update routing
         routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, 
                                       config.zeta, config.eta, config.enableDynamicPorts);
+        sa.syncState(nodes, routedNets);
         
         // Auto-shrink if enabled
         if (args.autoShrink) {
@@ -327,10 +460,6 @@ int runHeadless(const CLIArgs& args) {
         std::cout << "Applied best valid state (energy: " << sa.bestState.energy << ")\n";
     }
     
-    // Final routing
-    routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, 
-                                  config.zeta, config.eta, config.enableDynamicPorts);
-    
     // LP compaction if enabled and valid
     if (args.enableLP) {
         float overlap = sa.calcOverlapArea();
@@ -354,6 +483,23 @@ int runHeadless(const CLIArgs& args) {
             std::cout << "\nSkipping LP compaction (layout not valid)\n";
         }
     }
+
+    // Final routing + exact state sync for output stats/metadata correction
+    routedNets = Router::routeAll(nodes, nets, grid.width, grid.height,
+                                  config.zeta, config.eta, config.enableDynamicPorts);
+    sa.syncState(nodes, routedNets);
+
+    // Ensure best-valid state metadata is up to date at save time.
+    const bool currentValid =
+        (sa.currentState.curOverlap == 0 && sa.currentState.curOOB == 0 &&
+         sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0);
+    if (currentValid && (!sa.hasBestState() || sa.currentState.energy < sa.bestState.energy || sa.bestStateIsStale)) {
+        sa.bestState = sa.currentState;
+        sa.bestGridWidth = grid.width;
+        sa.bestGridHeight = grid.height;
+        sa.bestStateIsStale = false;
+    }
+    ensureBestValidState(sa, grid, nets, config.enableDynamicPorts);
     
     // Final statistics
     std::cout << "\nFinal Statistics:\n";
@@ -366,7 +512,11 @@ int runHeadless(const CLIArgs& args) {
     
     // Save result
     std::cout << "\nSaving result to " << args.outputFile << "...\n";
-    if (!BlueprintParser::saveLayout({nodes, nets}, args.outputFile)) {
+    BlueprintParser::Layout outLayout;
+    outLayout.nodes = nodes;
+    outLayout.nets = nets;
+    outLayout.optimizerState = makeOptimizerStateMetadata(sa);
+    if (!BlueprintParser::saveLayout(outLayout, args.outputFile)) {
         std::cerr << "Error: Failed to save output file: " << args.outputFile << "\n";
         return 1;
     }
@@ -421,9 +571,7 @@ int main(int argc, char* argv[]) {
 
     auto updateRoutes = [&]() {
         routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta, gui.saConfig.enableDynamicPorts);
-        if (!sa.isRunning && !mt.isRunning()) {
-            sa.syncState(nodes, routedNets);
-        }
+        sa.syncState(nodes, routedNets);
     };
 
     auto refreshOptimizer = [&]() {
@@ -435,12 +583,14 @@ int main(int argc, char* argv[]) {
     };
 
     auto applyLPAndShrink = [&]() {
+        bool lpApplied = false;
         if (gui.enableLP) {
             float overlap = sa.calcOverlapArea();
             float oob = grid.calcOutOfBoundsPenalty(nodes);
             
             if (overlap == 0 && oob == 0) {
             CompactorLP::compact(nodes, nets);
+            lpApplied = true;
             
             if (gui.autoShrink) {
                 int maxX = 0, maxY = 0;
@@ -451,14 +601,19 @@ int main(int argc, char* argv[]) {
                 if (maxX > 0) grid.width = maxX;
                 if (maxY > 0) grid.height = maxY;
             }
-            
-            sa.syncState(nodes, routedNets);
-            sa.bestState = sa.currentState;
             }
         }
 
         // ALWAYS recalculate routing to match the updated nodes!
         updateRoutes();
+
+        if (lpApplied && sa.currentState.curOverlap == 0 && sa.currentState.curOOB == 0 &&
+            sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0) {
+            sa.bestState = sa.currentState;
+            sa.bestGridWidth = grid.width;
+            sa.bestGridHeight = grid.height;
+            sa.bestStateIsStale = false;
+        }
     };
 
     // Main loop
@@ -547,7 +702,24 @@ int main(int argc, char* argv[]) {
             }
         }
         if (gui.requestSave) {
-            BlueprintParser::saveLayout({nodes, nets}, gui.filename);
+            // Force exact route/stat sync before serializing metadata.
+            updateRoutes();
+            const bool currentValid =
+                (sa.currentState.curOverlap == 0 && sa.currentState.curOOB == 0 &&
+                 sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0);
+            if (currentValid && (!sa.hasBestState() || sa.currentState.energy < sa.bestState.energy || sa.bestStateIsStale)) {
+                sa.bestState = sa.currentState;
+                sa.bestGridWidth = grid.width;
+                sa.bestGridHeight = grid.height;
+                sa.bestStateIsStale = false;
+            }
+            ensureBestValidState(sa, grid, nets, gui.saConfig.enableDynamicPorts);
+
+            BlueprintParser::Layout outLayout;
+            outLayout.nodes = nodes;
+            outLayout.nets = nets;
+            outLayout.optimizerState = makeOptimizerStateMetadata(sa);
+            BlueprintParser::saveLayout(outLayout, gui.filename);
         }
         if (gui.requestLoad) {
             BlueprintParser::Layout layout;
@@ -570,10 +742,12 @@ int main(int argc, char* argv[]) {
 
         // --- Run SA batch (non-blocking, per frame) ---
         static bool wasRunning = false;
+        static double lastRouteUpdateTime = 0.0;
         if (sa.isRunning || mt.isRunning()) {
             wasRunning = true;
             if (sa.isRunning) {
                 sa.runBatch(gui.stepsPerFrame);
+                sa.getLatestNodes(nodes);
             }
             
             // Thread-safe update from SA internal state
@@ -581,7 +755,12 @@ int main(int argc, char* argv[]) {
             else sa.getLatestNodes(nodes);
 
             gui.isStale = true;
-            updateRoutes();
+            const double now = GetTime();
+            const double routeUpdateIntervalSec = mt.isRunning() ? 0.20 : 0.08;
+            if (now - lastRouteUpdateTime >= routeUpdateIntervalSec) {
+                updateRoutes();
+                lastRouteUpdateTime = now;
+            }
 
             // Auto-Shrink logic (Main thread oversees this to avoid grid races)
             if (gui.autoShrink) {
@@ -621,6 +800,7 @@ int main(int argc, char* argv[]) {
             sa.syncState(nodes, routedNets); // Ensure OOB and stats are updated for new grid size
             gui.boundsChanged = false;
         } else if (!sa.isRunning) {
+            lastRouteUpdateTime = 0.0;
             if (wasRunning) {
                 wasRunning = false;
                 // SA just finished. Run LP compaction if valid

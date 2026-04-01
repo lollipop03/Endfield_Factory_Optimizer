@@ -23,11 +23,17 @@ struct RouteCacheKey {
     int netIdx;
     int srcX, srcY, srcRot;
     int dstX, dstY, dstRot;
+    int srcPortIdx;
+    int dstPortIdx;
+    int gridW;
+    int gridH;
     
     bool operator==(const RouteCacheKey& other) const {
         return netIdx == other.netIdx &&
                srcX == other.srcX && srcY == other.srcY && srcRot == other.srcRot &&
-               dstX == other.dstX && dstY == other.dstY && dstRot == other.dstRot;
+               dstX == other.dstX && dstY == other.dstY && dstRot == other.dstRot &&
+               srcPortIdx == other.srcPortIdx && dstPortIdx == other.dstPortIdx &&
+               gridW == other.gridW && gridH == other.gridH;
     }
 };
 
@@ -43,9 +49,14 @@ namespace std {
             size_t h5 = std::hash<int>{}(k.dstX);
             size_t h6 = std::hash<int>{}(k.dstY);
             size_t h7 = std::hash<int>{}(k.dstRot);
+            size_t h8 = std::hash<int>{}(k.srcPortIdx);
+            size_t h9 = std::hash<int>{}(k.dstPortIdx);
+            size_t h10 = std::hash<int>{}(k.gridW);
+            size_t h11 = std::hash<int>{}(k.gridH);
             
             return h1 ^ (h2 << 1) ^ (h3 << 2) ^ (h4 << 3) ^ 
-                   (h5 << 4) ^ (h6 << 5) ^ (h7 << 6);
+                   (h5 << 4) ^ (h6 << 5) ^ (h7 << 6) ^
+                   (h8 << 7) ^ (h9 << 8) ^ (h10 << 9) ^ (h11 << 10);
         }
     };
 }

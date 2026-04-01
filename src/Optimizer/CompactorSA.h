@@ -7,6 +7,7 @@
 #include <random>
 #include <cmath>
 #include <mutex>
+#include <shared_mutex>
 #include <atomic>
 #include <array>
 #include <map>
@@ -206,16 +207,21 @@ public:
     void syncPush(const ThreadState& local, float localT);
 
     // --- Core Operations ---
-    /** @brief Internal core perturbation logic used by single-threaded and parallel optimizers. */
-    void perturbLocal(ThreadState& state, float T, std::mt19937& localRng);
+    /**
+     * @brief Internal core perturbation logic used by single-threaded and parallel optimizers.
+     * @param routeCacheOverride Optional cache for MT workers. If null, shared SA route cache is used.
+     */
+    void perturbLocal(ThreadState& state, float T, std::mt19937& localRng, RouteCache* routeCacheOverride = nullptr);
 
     // --- Energy Components ---
     /** @brief Recomputes all energy components fully and refreshes tracked state ($E = \alpha L + \beta O + \gamma B ...$). */
     void refreshState();
     /** @return Total estimated wirelength across all nets (with port matching and caching). */
     int calcWireLength() const;
+    int calcWireLength(const std::vector<FacilityNode>& nodes) const;
     /** @return Total estimated wirelength using simplified center-to-center distance. */
     int calcSimplifiedWireLength() const;
+    int calcSimplifiedWireLength(const std::vector<FacilityNode>& nodes) const;
     /** @return Total area of all building overlaps. */
     int calcOverlapArea() const;
     /** @return Area of overlap for a single building against all others. */
@@ -256,5 +262,5 @@ private:
     void perturbRandom();
     void undoPerturb(int nodeIdx, int oldX, int oldY, int oldRot);
 
-    mutable std::mutex stateMutex; // Protects current nodes and energy
+    mutable std::shared_mutex stateMutex; // Protects current nodes and energy
 };

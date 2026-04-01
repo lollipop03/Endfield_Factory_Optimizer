@@ -3,15 +3,47 @@
 #include "LogicNet.h"
 #include <vector>
 #include <string>
+#include <cstdint>
 
 // Responsible for generating mock factory layouts and handling file Save/Load (JSON)
 /** @brief Static utility for generating mock layouts and file I/O operations. */
 class BlueprintParser {
 public:
+    /** @brief Metric snapshot used for current/best-valid optimizer states. */
+    struct LayoutStats {
+        int64_t energy = 0;
+        int wireLength = 0;
+        int overlap = 0;
+        int outOfBounds = 0;
+        int unrouted = 0;
+        int bends = 0;
+        int intersections = 0;
+        int powerPenalty = 0;
+        int gridWidth = -1;
+        int gridHeight = -1;
+        bool isValid = false;
+    };
+
+    /** @brief Optional optimizer runtime metadata serialized with layout JSON. */
+    struct OptimizerStateMetadata {
+        bool hasState = false;
+        LayoutStats currentState;
+        bool hasBestValidState = false;
+        LayoutStats bestValidState;
+        std::vector<FacilityNode> bestValidNodes;
+        int bestValidGridWidth = -1;
+        int bestValidGridHeight = -1;
+        bool bestValidStateIsStale = false;
+        int iteration = 0;
+        float temperature = 0.0f;
+        bool isRunning = false;
+    };
+
     /** @brief Container for a complete factory topology. */
     struct Layout {
         std::vector<FacilityNode> nodes;
         std::vector<LogicNet> nets;
+        OptimizerStateMetadata optimizerState;
     };
 
     /** @brief Serializes the layout to a JSON file. */
