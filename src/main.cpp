@@ -1,5 +1,6 @@
 #include "Core/GameData.h"
 #include "Core/BlueprintParser.h"
+#include "Core/Debug.h"
 #include "Optimizer/FixedOutlineGrid.h"
 #include "Optimizer/CompactorSA.h"
 #include "Optimizer/CompactorLP.h"
@@ -13,6 +14,95 @@
 #include "rlImGui.h"
 #include <thread>
 #include <algorithm>
+#include <string>
+#include <cstring>
+#include <iostream>
+
+// Command-line argument structure
+struct CLIArgs {
+    bool headless = false;
+    std::string inputFile = "layout.json";
+    std::string outputFile = "optimized_layout.json";
+    long long iterations = 100000;
+    float initialTemp = 1000.0f;
+    float coolingRate = 0.9995f;
+    int gridWidth = 30;
+    int gridHeight = 30;
+    bool showHelp = false;
+    bool autoShrink = false;
+    bool enableLP = false;
+};
+
+// Parse command-line arguments
+CLIArgs parseCLIArgs(int argc, char* argv[]) {
+    CLIArgs args;
+    
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        
+        if (arg == "--help" || arg == "-h") {
+            args.showHelp = true;
+        }
+        else if (arg == "--headless") {
+            args.headless = true;
+        }
+        else if (arg == "--input" && i + 1 < argc) {
+            args.inputFile = argv[++i];
+        }
+        else if (arg == "--output" && i + 1 < argc) {
+            args.outputFile = argv[++i];
+        }
+        else if (arg == "--iterations" && i + 1 < argc) {
+            args.iterations = std::stoll(argv[++i]);
+        }
+        else if (arg == "--temp" && i + 1 < argc) {
+            args.initialTemp = std::stof(argv[++i]);
+        }
+        else if (arg == "--cooling" && i + 1 < argc) {
+            args.coolingRate = std::stof(argv[++i]);
+        }
+        else if (arg == "--width" && i + 1 < argc) {
+            args.gridWidth = std::stoi(argv[++i]);
+        }
+        else if (arg == "--height" && i + 1 < argc) {
+            args.gridHeight = std::stoi(argv[++i]);
+        }
+        else if (arg == "--auto-shrink") {
+            args.autoShrink = true;
+        }
+        else if (arg == "--enable-lp") {
+            args.enableLP = true;
+        }
+    }
+    
+    return args;
+}
+
+// Display usage information
+void printHelp() {
+    std::cout << "Endfield Factory Optimizer\n\n";
+    std::cout << "Usage:\n";
+    std::cout << "  Endfield_Factory_Optimizer [OPTIONS]\n\n";
+    std::cout << "Options:\n";
+    std::cout << "  --headless              Run optimization without GUI\n";
+    std::cout << "  --input FILE            Input layout file (default: layout.json)\n";
+    std::cout << "  --output FILE           Output layout file (default: optimized_layout.json)\n";
+    std::cout << "  --iterations N          Number of SA iterations (default: 100000)\n";
+    std::cout << "  --temp T                Initial temperature (default: 1000.0)\n";
+    std::cout << "  --cooling RATE          Cooling rate (default: 0.9995)\n";
+    std::cout << "  --width W               Grid width (default: 30)\n";
+    std::cout << "  --height H              Grid height (default: 30)\n";
+    std::cout << "  --auto-shrink           Enable automatic grid shrinking\n";
+    std::cout << "  --enable-lp             Enable LP compaction after SA\n";
+    std::cout << "  --help, -h              Show this help message\n\n";
+    std::cout << "Examples:\n";
+    std::cout << "  # GUI mode (default)\n";
+    std::cout << "  ./Endfield_Factory_Optimizer\n\n";
+    std::cout << "  # Headless optimization\n";
+    std::cout << "  ./Endfield_Factory_Optimizer --headless --input layout.json --output result.json\n\n";
+    std::cout << "  # Custom optimization parameters\n";
+    std::cout << "  ./Endfield_Factory_Optimizer --headless --iterations 500000 --temp 2000\n";
+}
 
 static bool processConnectionRequest(std::vector<FacilityNode>& nodes, std::vector<LogicNet>& nets, AppWindow::ConnectRequest& req) {
     if (!req.active()) return false;
@@ -117,10 +207,193 @@ static bool processRotateRequest(std::vector<FacilityNode>& nodes, AppWindow::Ro
     return false;
 }
 
-int main() {
+// Headless optimization function (no GUI)
+int runHeadless(const CLIArgs& args) {
+    std::cout << "=== Endfield Factory Optimizer - Headless Mode ===\n";
+    std::cout << "Input:  " << args.inputFile << "\n";
+    std::cout << "Output: " << args.outputFile << "\n";
+    std::cout << "Grid:   " << args.gridWidth << "x" << args.gridHeight << "\n";
+    std::cout << "Iterations: " << args.iterations << "\n";
+    std::cout << "Temperature: " << args.initialTemp << " (cooling: " << args.coolingRate << ")\n";
+    std::cout << "Auto-shrink: " << (args.autoShrink ? "enabled" : "disabled") << "\n";
+    std::cout << "LP compaction: " << (args.enableLP ? "enabled" : "disabled") << "\n";
+    std::cout << "\nLoading layout...\n";
+    
+    // Load input layout
+    BlueprintParser::Layout layout;
+    if (!BlueprintParser::loadLayout(layout, args.inputFile)) {
+        std::cerr << "Error: Failed to load input file: " << args.inputFile << "\n";
+        return 1;
+    }
+    
+    std::vector<FacilityNode> nodes = std::move(layout.nodes);
+    std::vector<LogicNet> nets = std::move(layout.nets);
+    
+    std::cout << "Loaded " << nodes.size() << " nodes and " << nets.size() << " nets\n";
+    
+    // Initialize grid and optimizer
+    FixedOutlineGrid grid(args.gridWidth, args.gridHeight);
+    CompactorSA sa;
+    
+    // Configure SA
+    CompactorSA::SAConfig config;
+    config.initialTemp = args.initialTemp;
+    config.coolingRate = args.coolingRate;
+    sa.config = config;
+    sa.temperature = config.initialTemp;
+    
+    // Initialize optimizer
+    sa.init(nodes, nets, grid);
+    
+    // Initial routing
+    std::vector<RoutedNet> routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, 
+                                                          config.zeta, config.eta, config.enableDynamicPorts);
+    sa.syncState(nodes, routedNets);
+    
+    std::cout << "\nStarting optimization...\n";
+    std::cout << "Initial energy: " << sa.currentState.energy << "\n";
+    std::cout << "  Overlap: " << sa.currentState.curOverlap << "\n";
+    std::cout << "  Out of bounds: " << sa.currentState.curOOB << "\n";
+    std::cout << "  Unrouted nets: " << sa.currentState.curUnrouted << "\n";
+    std::cout << "\n";
+    
+    // Start optimization
+    sa.start();
+    
+    long long lastReport = 0;
+    long long reportInterval = args.iterations / 20; // Report 20 times during run
+    if (reportInterval < 1000) reportInterval = 1000;
+    
+    // Run optimization loop
+    while (sa.isRunning && sa.iterationCount < args.iterations) {
+        sa.runBatch(1000);
+        sa.getLatestNodes(nodes);
+        
+        // Update routing
+        routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, 
+                                      config.zeta, config.eta, config.enableDynamicPorts);
+        
+        // Auto-shrink if enabled
+        if (args.autoShrink) {
+            float overlap = sa.calcOverlapArea();
+            float oob = grid.calcOutOfBoundsPenalty(nodes);
+            
+            if (overlap == 0 && oob == 0 && sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0) {
+                if (grid.width > 5 && grid.height > 5) {
+                    long long iter = sa.iterationCount.load();
+                    if ((iter / 200) % 2 == 0) grid.width--;
+                    else grid.height--;
+                    sa.refreshState();
+                    
+                    if (sa.currentState.curOverlap == 0 && sa.currentState.curOOB == 0 && 
+                        sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0) {
+                        sa.bestState = sa.currentState;
+                        sa.bestGridWidth = grid.width;
+                        sa.bestGridHeight = grid.height;
+                        sa.bestStateIsStale = false;
+                    }
+                }
+            }
+        }
+        
+        // Progress reporting
+        if (sa.iterationCount - lastReport >= reportInterval) {
+            lastReport = sa.iterationCount;
+            float progress = (float)sa.iterationCount / args.iterations * 100.0f;
+            std::cout << "Progress: " << (int)progress << "% "
+                      << "| Iter: " << sa.iterationCount 
+                      << " | Temp: " << sa.temperature
+                      << " | Energy: " << sa.currentState.energy
+                      << " | Grid: " << grid.width << "x" << grid.height
+                      << "\n";
+        }
+    }
+    
+    sa.stop();
+    
+    std::cout << "\nOptimization complete!\n";
+    std::cout << "Total iterations: " << sa.iterationCount << "\n";
+    std::cout << "Final energy: " << sa.currentState.energy << "\n";
+    std::cout << "Final grid: " << grid.width << "x" << grid.height << "\n";
+    
+    // Apply best state if available
+    if (sa.hasBestState()) {
+        nodes = sa.bestState.nodes;
+        if (sa.bestGridWidth > 0 && sa.bestGridHeight > 0) {
+            grid.width = sa.bestGridWidth;
+            grid.height = sa.bestGridHeight;
+        }
+        std::cout << "Applied best valid state (energy: " << sa.bestState.energy << ")\n";
+    }
+    
+    // Final routing
+    routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, 
+                                  config.zeta, config.eta, config.enableDynamicPorts);
+    
+    // LP compaction if enabled and valid
+    if (args.enableLP) {
+        float overlap = sa.calcOverlapArea();
+        float oob = grid.calcOutOfBoundsPenalty(nodes);
+        
+        if (overlap == 0 && oob == 0) {
+            std::cout << "\nApplying LP compaction...\n";
+            CompactorLP::compact(nodes, nets);
+            
+            // Update grid dimensions
+            int maxX = 0, maxY = 0;
+            for (const auto& n : nodes) {
+                maxX = std::max(maxX, n.x + n.getW());
+                maxY = std::max(maxY, n.y + n.getH());
+            }
+            if (maxX > 0) grid.width = maxX;
+            if (maxY > 0) grid.height = maxY;
+            
+            std::cout << "LP compaction complete. Final grid: " << grid.width << "x" << grid.height << "\n";
+        } else {
+            std::cout << "\nSkipping LP compaction (layout not valid)\n";
+        }
+    }
+    
+    // Final statistics
+    std::cout << "\nFinal Statistics:\n";
+    std::cout << "  Overlap: " << sa.calcOverlapArea() << "\n";
+    std::cout << "  Out of bounds: " << grid.calcOutOfBoundsPenalty(nodes) << "\n";
+    int unrouted = 0;
+    for (const auto& rn : routedNets) if (!rn.success) unrouted++;
+    std::cout << "  Unrouted nets: " << unrouted << " / " << nets.size() << "\n";
+    std::cout << "  Grid dimensions: " << grid.width << "x" << grid.height << "\n";
+    
+    // Save result
+    std::cout << "\nSaving result to " << args.outputFile << "...\n";
+    if (!BlueprintParser::saveLayout({nodes, nets}, args.outputFile)) {
+        std::cerr << "Error: Failed to save output file: " << args.outputFile << "\n";
+        return 1;
+    }
+    
+    std::cout << "Done!\n";
+    return 0;
+}
+
+int main(int argc, char* argv[]) {
+    // Parse command-line arguments
+    CLIArgs cliArgs = parseCLIArgs(argc, argv);
+    
+    // Show help if requested
+    if (cliArgs.showHelp) {
+        printHelp();
+        return 0;
+    }
+    
     // Initialize game data singleton
     GameData::instance();
+    
+    // Run in headless mode if requested
+    if (cliArgs.headless) {
+        return runHeadless(cliArgs);
+    }
 
+    // === GUI Mode (original code) ===
+    
     // Window & Camera
     AppWindow appWindow;
     appWindow.init();

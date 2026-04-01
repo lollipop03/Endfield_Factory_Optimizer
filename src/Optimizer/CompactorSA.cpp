@@ -5,6 +5,7 @@
  * allele diversity in conservation schemes," Mathematical Biosciences.
  */
 #include "CompactorSA.h"
+#include "../Core/Debug.h"
 #include "Router.h"
 #include <algorithm>
 #include <cmath>
@@ -13,6 +14,9 @@
 #include <utility>
 
 void CompactorSA::init(const std::vector<FacilityNode>& n, const std::vector<LogicNet>& ne, FixedOutlineGrid& g) {
+    DEBUG_LOG("SA", "Initializing optimizer with " << n.size() << " nodes, " << ne.size() << " nets");
+    DEBUG_LOG("SA", "Grid dimensions: " << g.width << "x" << g.height);
+    
     currentState.nodes = n;
     nets = &ne;
     grid = &g;
@@ -29,6 +33,12 @@ void CompactorSA::init(const std::vector<FacilityNode>& n, const std::vector<Log
 
     initialState_ = currentState.nodes;
     refreshState();
+    
+    DEBUG_LOG("SA", "Initial state energy: " << currentState.energy);
+    DEBUG_LOG("SA", "  Overlap: " << currentState.curOverlap 
+              << " | OOB: " << currentState.curOOB 
+              << " | Unrouted: " << currentState.curUnrouted);
+    
     bestState.clear();
     bestGridWidth = -1;
     bestGridHeight = -1;
@@ -44,6 +54,9 @@ void CompactorSA::getLatestNodes(std::vector<FacilityNode>& outNodes) const {
 }
 
 void CompactorSA::start() {
+    DEBUG_LOG("SA", "Starting optimization");
+    DEBUG_LOG("SA", "Temperature: " << config.initialTemp << " | Cooling: " << config.coolingRate);
+    
     isRunning = true;
     iterationCount = 0;
     bestState.clear();
@@ -57,6 +70,7 @@ void CompactorSA::start() {
         bestGridWidth = grid ? grid->width : -1;
         bestGridHeight = grid ? grid->height : -1;
         bestStateIsStale = false;
+        DEBUG_LOG("SA", "Initial state is valid, saved as best state");
     }
 
     snapshotState = currentState.nodes;
@@ -320,6 +334,8 @@ void CompactorSA::perturbRandom() {
 
     if (currentState.curOverlap == 0 && currentState.curOOB == 0 && currentState.curUnrouted == 0 && currentState.curPowerPenalty == 0) {
         if (currentState.energy < bestState.energy) {
+            DEBUG_LOG("SA", "NEW BEST STATE | Energy: " << currentState.energy 
+                      << " | Grid: " << grid->width << "x" << grid->height);
             bestState = currentState;
             bestGridWidth = grid->width;
             bestGridHeight = grid->height;
@@ -359,6 +375,8 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
         oldOOBB = grid ? grid->calcOutOfBoundsPenalty(oldNodeB) : 0.0f;
     }
 
+    const char* actionName = (action == 0) ? "SWAP" : (action == 1) ? "ROTATE" : "MOVE";
+    
     switch (action) {
         case 0: {
             // Swap positions of two random nodes
@@ -423,7 +441,9 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
     float deltaE = nextEnergy - state.energy;
     std::uniform_real_distribution<float> prob(0.0f, 1.0f);
 
+    bool accepted = false;
     if (deltaE <= 0 || prob(localRng) < std::exp(-deltaE / T)) {
+        accepted = true;
         state.energy = nextEnergy;
         state.curOverlap = nextOverlap;
         state.curOOB = nextOOB;
@@ -432,9 +452,16 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
         state.curBends = nextBends;
         state.curIntersections = nextIntersects;
         state.curPowerPenalty = nextPower;
+        
+        DEBUG_LOG("SA", "Iter " << iterationCount.load() << " | Action: " << actionName 
+                  << " | ΔE: " << deltaE << " | ACCEPTED | E: " << nextEnergy 
+                  << " | T: " << T);
     } else {
         state.nodes[idxA] = oldNodeA;
         if (action == 0 && idxA != idxB) state.nodes[idxB] = oldNodeB;
+        
+        DEBUG_LOG("SA", "Iter " << iterationCount.load() << " | Action: " << actionName 
+                  << " | ΔE: " << deltaE << " | REJECTED | T: " << T);
     }
 }
 
