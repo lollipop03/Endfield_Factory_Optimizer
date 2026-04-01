@@ -8,6 +8,7 @@
 #include "../Core/Debug.h"
 #include "Router.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <random>
 #include <set>
@@ -60,7 +61,7 @@ void CompactorSA::init(const std::vector<FacilityNode>& n, const std::vector<Log
 }
 
 void CompactorSA::getLatestNodes(std::vector<FacilityNode>& outNodes) const {
-    std::lock_guard<std::mutex> lock(stateMutex);
+    std::shared_lock<std::shared_mutex> lock(stateMutex);
     outNodes = currentState.nodes;
 }
 
@@ -124,13 +125,17 @@ bool CompactorSA::hasBestState() const {
 }
 
 int CompactorSA::calcWireLength() const {
+    return calcWireLength(currentState.nodes);
+}
+
+int CompactorSA::calcWireLength(const std::vector<FacilityNode>& nodes) const {
     int total = 0;
     std::set<std::pair<int, int>> usedPorts;
 
     for (size_t netIdx = 0; netIdx < mappedNetIndices.size(); netIdx++) {
         const auto& netP = mappedNetIndices[netIdx];
-        const auto& a = currentState.nodes[netP.first];
-        const auto& b = currentState.nodes[netP.second];
+        const auto& a = nodes[netP.first];
+        const auto& b = nodes[netP.second];
 
         auto aOuts = a.getWorldOutputs();
         auto bIns = b.getWorldInputs();
@@ -202,10 +207,14 @@ int CompactorSA::calcWireLength() const {
 }
 
 int CompactorSA::calcSimplifiedWireLength() const {
+    return calcSimplifiedWireLength(currentState.nodes);
+}
+
+int CompactorSA::calcSimplifiedWireLength(const std::vector<FacilityNode>& nodes) const {
     int total = 0;
     for (const auto& netP : mappedNetIndices) {
-        const auto& a = currentState.nodes[netP.first];
-        const auto& b = currentState.nodes[netP.second];
+        const auto& a = nodes[netP.first];
+        const auto& b = nodes[netP.second];
         total += std::abs(a.x - b.x) + std::abs(a.y - b.y);
     }
     return total;
@@ -389,7 +398,7 @@ void CompactorSA::recalculateNetMetrics(int& outUnrouted, int& outBends, int& ou
 }
 
 void CompactorSA::syncState(const std::vector<FacilityNode>& externalNodes, const std::vector<RoutedNet>& routedNets) {
-    std::lock_guard<std::mutex> lock(stateMutex);
+    std::unique_lock<std::shared_mutex> lock(stateMutex);
     currentState.nodes = externalNodes;
     
     // Basic stats from nodes - all return int now
@@ -427,7 +436,7 @@ void CompactorSA::syncState(const std::vector<FacilityNode>& externalNodes, cons
 }
 
 void CompactorSA::refreshState() {
-    std::lock_guard<std::mutex> lock(stateMutex);
+    std::unique_lock<std::shared_mutex> lock(stateMutex);
     currentState.curWireLen = calcWireLength();
     currentState.curOverlap = calcOverlapArea();
     currentState.curOOB = grid ? grid->calcOutOfBoundsPenalty(currentState.nodes) : 0;
@@ -457,6 +466,9 @@ void CompactorSA::runBatch(int stepsPerFrame) {
     int n = (int)currentState.nodes.size();
     if (n == 0) return;
 
+    const auto sliceStart = std::chrono::steady_clock::now();
+    constexpr auto kMaxSlice = std::chrono::milliseconds(12);
+
     for (int step = 0; step < stepsPerFrame; step++) {
         perturbRandom();
         temperature *= config.coolingRate;
@@ -464,6 +476,11 @@ void CompactorSA::runBatch(int stepsPerFrame) {
 
         if (temperature < config.minTemperature) {
             stopAndRestoreBest();
+            break;
+        }
+
+        // Keep GUI responsive by avoiding long single-frame SA batches.
+        if ((step & 15) == 15 && (std::chrono::steady_clock::now() - sliceStart) >= kMaxSlice) {
             break;
         }
     }
@@ -510,7 +527,7 @@ void CompactorSA::perturbRandom() {
         }
     }
 }
-void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localRng) {
+void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localRng, RouteCache* routeCacheOverride) {
     int n = (int)state.nodes.size();
     if (n == 0) return;
 
@@ -571,7 +588,7 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
     }
 
     // Route-cache invalidation by affected node IDs (keeps cache bounded without full clear).
-    {
+    if (routeCacheOverride == nullptr) {
         std::lock_guard<std::mutex> lock(routeCacheMutex);
         auto invalidateByNodeId = [&](int nodeId) {
             for (size_t i = 0; i < nets->size(); ++i) {
@@ -603,8 +620,8 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
     
     // Wire length and Routing are still bottleneck O(N) or worse
     int nextWireLen = (config.useSimplifiedWireLength || T > config.routingEvaluationTemp)
-        ? calcSimplifiedWireLength()
-        : calcWireLength();
+        ? calcSimplifiedWireLength(state.nodes)
+        : calcWireLength(state.nodes);
     
     int nextPower = calcPowerPenalty(state.nodes);
     
@@ -617,7 +634,16 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
         std::vector<int> changedNodeIds;
         changedNodeIds.push_back(state.nodes[idxA].id);
         if (action == 0 && idxA != idxB) changedNodeIds.push_back(state.nodes[idxB].id);
-        auto routes = evaluateRoutesIncremental(state.nodes, changedNodeIds);
+        std::vector<RoutedNet> routes;
+        if (routeCacheOverride != nullptr) {
+            routes = Router::routeAll(state.nodes, *nets, grid->width, grid->height,
+                                      static_cast<float>(config.zeta) / PENALTY_SCALE,
+                                      static_cast<float>(config.eta) / PENALTY_SCALE,
+                                      config.enableDynamicPorts,
+                                      routeCacheOverride);
+        } else {
+            routes = evaluateRoutesIncremental(state.nodes, changedNodeIds);
+        }
         nextUnrouted = (int)nets->size();
         nextBends = 0;
         nextIntersects = 0;
@@ -674,7 +700,7 @@ void CompactorSA::undoPerturb(int nodeIdx, int oldX, int oldY, int oldRot) {
     }
 }
 void CompactorSA::syncPull(ThreadState& local, float& outT) {
-    std::lock_guard<std::mutex> lock(stateMutex);
+    std::shared_lock<std::shared_mutex> lock(stateMutex);
     // If global state is significantly better than local, pull it
     if (currentState.energy < local.energy - 1) {
         local.copyFrom(currentState);
@@ -684,7 +710,7 @@ void CompactorSA::syncPull(ThreadState& local, float& outT) {
 }
 
 void CompactorSA::syncPush(const ThreadState& local, float localT) {
-    std::lock_guard<std::mutex> lock(stateMutex);
+    std::unique_lock<std::shared_mutex> lock(stateMutex);
     
     // Always track the coolest (most advanced) temperature among workers
     if (localT < this->temperature) {

@@ -141,8 +141,9 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
 
         // Check cache if available
         if (cache != nullptr) {
-            RouteCacheKey key{netIdx, src->x, src->y, src->rotation, 
-                             dst->x, dst->y, dst->rotation};
+            RouteCacheKey key{netIdx, src->x, src->y, src->rotation,
+                             dst->x, dst->y, dst->rotation,
+                             bestSrcIdx, bestDstIdx, maxW, maxH};
             auto cachedResult = cache->get(key);
             if (cachedResult.has_value()) {
                 // Cache hit - use cached route
@@ -306,8 +307,9 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                       << " | Bends: " << bends << " | Intersections: " << intersections);
             // Store result in cache if available
             if (cache != nullptr) {
-                RouteCacheKey key{netIdx, src->x, src->y, src->rotation, 
-                                 dst->x, dst->y, dst->rotation};
+                RouteCacheKey key{netIdx, src->x, src->y, src->rotation,
+                                 dst->x, dst->y, dst->rotation,
+                                 bestSrcIdx, bestDstIdx, maxW, maxH};
                 cache->put(key, rNet);
             }
 
