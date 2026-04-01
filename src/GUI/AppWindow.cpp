@@ -277,6 +277,10 @@ void AppWindow::drawGrid(const FixedOutlineGrid& grid) {
 }
 
 void AppWindow::drawFacilities(const std::vector<FacilityNode>& nodes) {
+    Vector2 mouseWorldPos = GetScreenToWorld2D(GetMousePosition(), camera);
+    float gx = mouseWorldPos.x / CELL_SIZE;
+    float gy = mouseWorldPos.y / CELL_SIZE;
+
     for (const auto& n : nodes) {
         Vector2 pos = gridToScreen((float)n.x, (float)n.y);
         float w = n.getW() * CELL_SIZE;
@@ -313,15 +317,11 @@ void AppWindow::drawFacilities(const std::vector<FacilityNode>& nodes) {
             DrawRectangleLinesEx({rangeTL.x, rangeTL.y, rangeBR.x - rangeTL.x, rangeBR.y - rangeTL.y}, 2.0f, {100, 200, 255, 150});
         }
 
-        // Draw ports
-        Vector2 mouseWorldPos = GetScreenToWorld2D(GetMousePosition(), camera);
-        float gx = mouseWorldPos.x / CELL_SIZE;
-        float gy = mouseWorldPos.y / CELL_SIZE;
-
         auto inPorts = n.getWorldInputs();
+        const int hoveredInputIdx = hitPort(n, gx, gy, false);
         for (size_t i = 0; i < inPorts.size(); ++i) {
             const auto& p = inPorts[i];
-            bool hovered = ((float)i == (float)hitPort(n, gx, gy, false));
+            bool hovered = ((int)i == hoveredInputIdx);
             Color col = {80, 220, 80, (unsigned char)(hovered ? 200 : 100)};
             
             // Draw exactly on the 1x1 cell inside the facility
@@ -331,9 +331,10 @@ void AppWindow::drawFacilities(const std::vector<FacilityNode>& nodes) {
         }
 
         auto outPorts = n.getWorldOutputs();
+        const int hoveredOutputIdx = hitPort(n, gx, gy, true);
         for (size_t i = 0; i < outPorts.size(); ++i) {
             const auto& p = outPorts[i];
-            bool hovered = ((float)i == (float)hitPort(n, gx, gy, true));
+            bool hovered = ((int)i == hoveredOutputIdx);
             Color col = {220, 80, 80, (unsigned char)(hovered ? 200 : 100)};
 
             // Draw exactly on the 1x1 cell inside the facility

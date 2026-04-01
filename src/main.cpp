@@ -565,13 +565,21 @@ int main(int argc, char* argv[]) {
     CompactorMT mt;
     ImGuiLayer gui;
     std::vector<RoutedNet> routedNets;
+    bool routingDirty = true;
 
     // Start with empty layout
     sa.init(nodes, nets, grid);
 
-    auto updateRoutes = [&]() {
+    auto markRoutingDirty = [&]() {
+        routingDirty = true;
+        gui.isStale = true;
+    };
+
+    auto updateRoutes = [&](bool force = false) {
+        if (!force && !routingDirty) return;
         routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta, gui.saConfig.enableDynamicPorts);
         sa.syncState(nodes, routedNets);
+        routingDirty = false;
     };
 
     auto refreshOptimizer = [&]() {
@@ -579,7 +587,8 @@ int main(int argc, char* argv[]) {
         mt.stop();
         sa.init(nodes, nets, grid);
         gui.isStale = true;
-        updateRoutes();
+        routingDirty = true;
+        updateRoutes(true);
     };
 
     auto applyLPAndShrink = [&]() {
@@ -605,7 +614,8 @@ int main(int argc, char* argv[]) {
         }
 
         // ALWAYS recalculate routing to match the updated nodes!
-        updateRoutes();
+        routingDirty = true;
+        updateRoutes(true);
 
         if (lpApplied && sa.currentState.curOverlap == 0 && sa.currentState.curOOB == 0 &&
             sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0) {
@@ -673,7 +683,8 @@ int main(int argc, char* argv[]) {
                     // Restore nodes to bestState
                     nodes = sa.bestState.nodes;
                     sa.currentState = sa.bestState;
-                    updateRoutes();
+                    routingDirty = true;
+                    updateRoutes(true);
                     sa.refreshState();
                 }
             }
@@ -696,14 +707,16 @@ int main(int argc, char* argv[]) {
                 }
                 
                 // Recalculate routing and refresh state
-                updateRoutes();
+                routingDirty = true;
+                updateRoutes(true);
                 sa.refreshState();
                 gui.isStale = false;
             }
         }
         if (gui.requestSave) {
             // Force exact route/stat sync before serializing metadata.
-            updateRoutes();
+            routingDirty = true;
+            updateRoutes(true);
             const bool currentValid =
                 (sa.currentState.curOverlap == 0 && sa.currentState.curOOB == 0 &&
                  sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0);
@@ -748,11 +761,13 @@ int main(int argc, char* argv[]) {
             if (sa.isRunning) {
                 sa.runBatch(gui.stepsPerFrame);
                 sa.getLatestNodes(nodes);
+                markRoutingDirty();
             }
             
             // Thread-safe update from SA internal state
             if (mt.isRunning()) mt.getLatestNodes(sa, nodes);
             else sa.getLatestNodes(nodes);
+            markRoutingDirty();
 
             gui.isStale = true;
             const double now = GetTime();
@@ -777,6 +792,7 @@ int main(int argc, char* argv[]) {
                         gui.gridWidth = grid.width;
                         gui.gridHeight = grid.height;
                         sa.refreshState(); // Recalculate with new grid
+                        markRoutingDirty();
 
                         // Since we shrunk, the current valid state (if overlap==0) is the new Best Valid for these dimensions
                         if (sa.currentState.curOverlap == 0 && sa.currentState.curOOB == 0 && sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0) {
@@ -798,6 +814,7 @@ int main(int argc, char* argv[]) {
                 sa.temperature = std::max(sa.temperature * 2.0f, sa.config.initialTemp);
             }
             sa.syncState(nodes, routedNets); // Ensure OOB and stats are updated for new grid size
+            markRoutingDirty();
             gui.boundsChanged = false;
         } else if (!sa.isRunning) {
             lastRouteUpdateTime = 0.0;
@@ -806,6 +823,7 @@ int main(int argc, char* argv[]) {
                 // SA just finished. Run LP compaction if valid
                 applyLPAndShrink();
             }
+            updateRoutes();
             gui.gridWidth = grid.width;
             gui.gridHeight = grid.height;
 
@@ -820,7 +838,7 @@ int main(int argc, char* argv[]) {
                     }
                 }
             }
-            if (portChanged) gui.isStale = true;
+            if (portChanged) markRoutingDirty();
         }
 
         if (gui.requestUndo) {
@@ -843,7 +861,7 @@ int main(int argc, char* argv[]) {
             sa.invalidateBestState();
             sa.syncState(nodes); // Keep basic stats up to date while dragging
             gui.isStale = true;
-            updateRoutes();
+            markRoutingDirty();
         }
 
         // Process drag-and-drop connections
