@@ -71,6 +71,7 @@ private:
 
     // Worker states: pre-allocated to avoid allocations during optimization
     std::vector<std::unique_ptr<CompactorSA::ThreadState>> workerStates;
+    mutable std::mutex workerStatesMutex;  ///< Protects concurrent access to workerStates
     
     // Constants for tuning
     static constexpr int SYNC_INTERVAL = 100;      ///< Steps between state synchronization

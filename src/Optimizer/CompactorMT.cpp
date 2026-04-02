@@ -13,7 +13,9 @@ void CompactorMT::runParallel(CompactorSA& sa, int nthreads, int totalSteps) {
         return; // Already running
     }
 
-    threadCount = std::clamp(nthreads, 1, static_cast<int>(std::thread::hardware_concurrency()));
+    // hardware_concurrency() can return 0; ensure we have a valid upper bound
+    const int maxThreads = std::max(1u, std::thread::hardware_concurrency());
+    threadCount = std::clamp(nthreads, 1, maxThreads);
     isParallelRunning.store(true, std::memory_order_relaxed);
     requestAbort.store(false, std::memory_order_relaxed);
     
@@ -69,23 +71,28 @@ void CompactorMT::getLatestNodes(const CompactorSA& sa, std::vector<FacilityNode
         return;
     }
     
-    // Find best active worker state
-    const CompactorSA::ThreadState* bestActive = nullptr;
-    int64_t minEnergy = std::numeric_limits<int64_t>::max();
+    // Find best worker and copy its nodes atomically
+    {
+        std::lock_guard<std::mutex> lock(workerStatesMutex);
+        
+        const CompactorSA::ThreadState* bestActive = nullptr;
+        int64_t minEnergy = std::numeric_limits<int64_t>::max();
 
-    for (const auto& ws : workerStates) {
-        if (ws && ws->energy < minEnergy) {
-            minEnergy = ws->energy;
-            bestActive = ws.get();
+        for (const auto& ws : workerStates) {
+            if (ws && ws->energy < minEnergy) {
+                minEnergy = ws->energy;
+                bestActive = ws.get();
+            }
+        }
+
+        if (bestActive) {
+            outNodes = bestActive->nodes;
+            return;
         }
     }
-
-    if (bestActive) {
-        outNodes = bestActive->nodes;
-    } else {
-        // Fallback to main SA state
-        sa.getLatestNodes(outNodes);
-    }
+    
+    // Fallback to main SA state if no worker found
+    sa.getLatestNodes(outNodes);
 }
 
 void CompactorMT::parallelWorker(CompactorSA& sa, int seed, int stepsPerThread, CompactorSA::ThreadState& local) {
