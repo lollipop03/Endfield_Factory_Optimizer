@@ -153,10 +153,12 @@ public:
     /** @brief Thread-local state for worker threads. */
     struct ThreadState : public LayoutState {
         int64_t lastAcceptEnergy = 1000000000000000LL;
+        PortPairCache portCache;  // Thread-local port cache to avoid races
         
         void copyFrom(const LayoutState& other) {
             LayoutState::copyFrom(other);
             lastAcceptEnergy = other.energy;
+            // Don't copy portCache - each thread maintains its own
         }
     };
 
@@ -218,7 +220,7 @@ public:
     void refreshState();
     /** @return Total estimated wirelength across all nets (with port matching and caching). */
     [[nodiscard]] int calcWireLength() const;
-    [[nodiscard]] int calcWireLength(const std::vector<FacilityNode>& nodes) const;
+    [[nodiscard]] int calcWireLength(const std::vector<FacilityNode>& nodes, PortPairCache* cacheOverride = nullptr) const;
     /** @return Total estimated wirelength using simplified center-to-center distance. */
     [[nodiscard]] int calcSimplifiedWireLength() const;
     [[nodiscard]] int calcSimplifiedWireLength(const std::vector<FacilityNode>& nodes) const;

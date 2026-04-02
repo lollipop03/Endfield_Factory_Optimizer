@@ -128,9 +128,12 @@ int CompactorSA::calcWireLength() const {
     return calcWireLength(currentState.nodes);
 }
 
-int CompactorSA::calcWireLength(const std::vector<FacilityNode>& nodes) const {
+int CompactorSA::calcWireLength(const std::vector<FacilityNode>& nodes, PortPairCache* cacheOverride) const {
     int total = 0;
     std::set<std::pair<int, int>> usedPorts;
+    
+    // Use thread-local cache if provided, otherwise use shared cache
+    PortPairCache* cache = cacheOverride ? cacheOverride : &portCache;
 
     for (size_t netIdx = 0; netIdx < mappedNetIndices.size(); netIdx++) {
         const auto& netP = mappedNetIndices[netIdx];
@@ -145,8 +148,8 @@ int CompactorSA::calcWireLength(const std::vector<FacilityNode>& nodes) const {
         int bestSrcIdx = -1, bestDstIdx = -1;
 
         // Check cache first if both nodes haven't moved recently
-        auto cacheIt = portCache.bestPairs.find(netIdx);
-        if (cacheIt != portCache.bestPairs.end()) {
+        auto cacheIt = cache->bestPairs.find(netIdx);
+        if (cacheIt != cache->bestPairs.end()) {
             int srcIdx = cacheIt->second.first;
             int dstIdx = cacheIt->second.second;
             
@@ -190,7 +193,7 @@ int CompactorSA::calcWireLength(const std::vector<FacilityNode>& nodes) const {
             
             // Update cache with new best pair
             if (bestSrcIdx >= 0 && bestDstIdx >= 0) {
-                portCache.bestPairs[netIdx] = {bestSrcIdx, bestDstIdx};
+                cache->bestPairs[netIdx] = {bestSrcIdx, bestDstIdx};
             }
         }
         
@@ -619,9 +622,10 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
     int nextOOB = state.curOOB - oldOOBA + newOOBA - oldOOBB + newOOBB;
     
     // Wire length and Routing are still bottleneck O(N) or worse
+    // Use thread-local portCache from state to avoid data races in MT mode
     int nextWireLen = (config.useSimplifiedWireLength || T > config.routingEvaluationTemp)
         ? calcSimplifiedWireLength(state.nodes)
-        : calcWireLength(state.nodes);
+        : calcWireLength(state.nodes, &state.portCache);
     
     int nextPower = calcPowerPenalty(state.nodes);
     
