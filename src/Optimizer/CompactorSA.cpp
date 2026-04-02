@@ -641,8 +641,8 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
         std::vector<RoutedNet> routes;
         if (routeCacheOverride != nullptr) {
             routes = Router::routeAll(state.nodes, *nets, grid->width, grid->height,
-                                      static_cast<float>(config.zeta) / PENALTY_SCALE,
-                                      static_cast<float>(config.eta) / PENALTY_SCALE,
+                                      static_cast<float>(config.zeta),
+                                      static_cast<float>(config.eta),
                                       config.enableDynamicPorts,
                                       routeCacheOverride);
         } else {
@@ -755,8 +755,8 @@ std::vector<RoutedNet> CompactorSA::evaluateRoutesIncremental(const std::vector<
     }
 
     routeBuffer = Router::routeAll(nodesToRoute, *nets, grid->width, grid->height,
-                                   static_cast<float>(config.zeta) / PENALTY_SCALE,
-                                   static_cast<float>(config.eta) / PENALTY_SCALE,
+                                   static_cast<float>(config.zeta),
+                                   static_cast<float>(config.eta),
                                    config.enableDynamicPorts,
                                    &routeCache);
     return routeBuffer;
