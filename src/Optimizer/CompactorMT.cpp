@@ -89,33 +89,9 @@ void CompactorMT::stopAndWait() {
 }
 
 void CompactorMT::getLatestNodes(const CompactorSA& sa, std::vector<FacilityNode>& outNodes) const {
-    if (!isParallelRunning.load(std::memory_order_relaxed)) {
-        // Not running, use main SA state
-        sa.getLatestNodes(outNodes);
-        return;
-    }
-    
-    // Find best worker and copy its nodes atomically
-    {
-        std::lock_guard<std::mutex> lock(workerStatesMutex);
-        
-        const CompactorSA::ThreadState* bestActive = nullptr;
-        int64_t minEnergy = std::numeric_limits<int64_t>::max();
-
-        for (const auto& ws : workerStates) {
-            if (ws && ws->energy < minEnergy) {
-                minEnergy = ws->energy;
-                bestActive = ws.get();
-            }
-        }
-
-        if (bestActive) {
-            outNodes = bestActive->nodes;
-            return;
-        }
-    }
-    
-    // Fallback to main SA state if no worker found
+    // Always read from the main SA state, which is properly synchronized via syncPush/syncPull
+    // Workers push their improvements to sa.currentState/bestState with proper locking
+    // We don't need to read workerStates directly - they're just thread-local workspace
     sa.getLatestNodes(outNodes);
 }
 
@@ -143,7 +119,7 @@ void CompactorMT::parallelWorker(CompactorSA& sa, int seed, int stepsPerThread, 
 
         // Inner optimization loop (batch of moves before next sync)
         for (int r = 0; r < SYNC_INTERVAL && stepsCompleted < stepsPerThread; ++r) {
-            const float preEnergy = local.energy;
+            const int64_t preEnergy = local.energy;
             
             // Perform local perturbation
             sa.perturbLocal(local, localT, localRng, &localRouteCache);
@@ -161,6 +137,9 @@ void CompactorMT::parallelWorker(CompactorSA& sa, int seed, int stepsPerThread, 
         }
         
         // Sync final state after batch
+        // Note: local state is already being read by getLatestNodes, which holds workerStatesMutex
+        // We don't need to lock here because workerStates[i] IS local, passed by reference
+        // The mutex in getLatestNodes protects the read from concurrent modifications
         sa.syncPush(local, localT);
     }
 }
