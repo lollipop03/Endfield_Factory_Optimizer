@@ -225,11 +225,12 @@ int CompactorSA::calcSimplifiedWireLength(const std::vector<FacilityNode>& nodes
 
 int CompactorSA::calcOverlapArea() const {
     constexpr int kCellSize = 8;
-    auto key = [](int bx, int by) -> int64_t {
-        return (static_cast<int64_t>(bx) << 32) ^ static_cast<uint32_t>(by);
+    auto key = [](int bx, int by) -> uint64_t {
+        return (static_cast<uint64_t>(static_cast<uint32_t>(bx)) << 32) |
+               static_cast<uint64_t>(static_cast<uint32_t>(by));
     };
 
-    std::unordered_map<int64_t, std::vector<int>> buckets;
+    std::unordered_map<uint64_t, std::vector<int>> buckets;
     buckets.reserve(currentState.nodes.size() * 2 + 1);
 
     for (int i = 0; i < (int)currentState.nodes.size(); ++i) {
@@ -267,11 +268,12 @@ int CompactorSA::calcOverlapArea() const {
 
 int CompactorSA::calcOverlapAreaForNode(const FacilityNode& node, int skipIdx) const {
     constexpr int kCellSize = 8;
-    auto key = [](int bx, int by) -> int64_t {
-        return (static_cast<int64_t>(bx) << 32) ^ static_cast<uint32_t>(by);
+    auto key = [](int bx, int by) -> uint64_t {
+        return (static_cast<uint64_t>(static_cast<uint32_t>(bx)) << 32) |
+               static_cast<uint64_t>(static_cast<uint32_t>(by));
     };
 
-    std::unordered_map<int64_t, std::vector<int>> buckets;
+    std::unordered_map<uint64_t, std::vector<int>> buckets;
     buckets.reserve(currentState.nodes.size() * 2 + 1);
 
     for (int i = 0; i < (int)currentState.nodes.size(); ++i) {
@@ -322,9 +324,10 @@ int CompactorSA::calcPowerPenalty(const std::vector<FacilityNode>& nodes) const 
     constexpr int kCellSize = 12;
     int violations = 0;
     std::vector<const FacilityNode*> pylons;
-    std::unordered_map<int64_t, std::vector<const FacilityNode*>> pylonBuckets;
-    auto key = [](int bx, int by) -> int64_t {
-        return (static_cast<int64_t>(bx) << 32) ^ static_cast<uint32_t>(by);
+    std::unordered_map<uint64_t, std::vector<const FacilityNode*>> pylonBuckets;
+    auto key = [](int bx, int by) -> uint64_t {
+        return (static_cast<uint64_t>(static_cast<uint32_t>(bx)) << 32) |
+               static_cast<uint64_t>(static_cast<uint32_t>(by));
     };
 
     for (const auto& n : nodes) {
