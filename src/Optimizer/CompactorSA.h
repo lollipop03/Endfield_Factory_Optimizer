@@ -190,6 +190,7 @@ public:
     void getLatestNodes(std::vector<FacilityNode>& outNodes) const;
     void start();
     void stop();
+    void stopAndRestoreBest(); // Restore currentState to bestState and stop
     void reset();
     /** @brief Restores the last manual snapshot. */
     void restoreSnapshot();
@@ -265,7 +266,6 @@ public:
     mutable std::vector<NodeSnapshot> nodeSnapshots;
 
 private:
-    void stopAndRestoreBest();
     void perturbRandom();
     void undoPerturb(int nodeIdx, int oldX, int oldY, int oldRot);
 

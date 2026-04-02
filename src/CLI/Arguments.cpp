@@ -66,6 +66,13 @@ Arguments parseArguments(int argc, char* argv[]) {
         else if (arg == "--debug-output" || arg == "--debug") {
             args.debugOutput = true;
         }
+        else if (arg == "--threads" && i + 1 < argc) {
+            try {
+                args.threads = std::stoi(argv[++i]);
+            } catch (const std::exception& e) {
+                std::cerr << "WARNING: Invalid threads value, using default\n";
+            }
+        }
         else {
             std::cerr << "WARNING: Unknown argument: " << arg << "\n";
         }
@@ -92,6 +99,7 @@ void printHelp() {
     std::cout << "  --height H              Grid height (default: 30)\n";
     std::cout << "  --auto-shrink           Enable automatic grid shrinking\n";
     std::cout << "  --enable-lp             Enable LP compaction after SA\n";
+    std::cout << "  --threads N             Use MT-SA with N threads (default: 0 = single-SA)\n";
     std::cout << "  --debug-output, --debug Enable DEBUG_OUTPUT logs to stderr\n";
     std::cout << "  --help, -h              Show this help message\n\n";
     std::cout << "Examples:\n";

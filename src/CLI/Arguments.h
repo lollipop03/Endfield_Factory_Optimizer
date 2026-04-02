@@ -34,6 +34,9 @@ struct Arguments {
     bool enableLP = false;
     bool debugOutput = false;
     
+    // MT-SA configuration
+    int threads = 0;  // 0 = single-SA, >0 = MT-SA with N threads
+    
     /// Minimum allowed iterations (prevents instant termination)
     static constexpr int MIN_ITERATIONS = 100;
     /// Maximum reasonable iterations (prevents extreme runtimes)

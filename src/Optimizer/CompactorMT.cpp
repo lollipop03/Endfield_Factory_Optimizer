@@ -22,8 +22,21 @@ void CompactorMT::runParallel(CompactorSA& sa, int nthreads, int totalSteps) {
     // Initialize state for parallel run
     sa.temperature = sa.config.initialTemp;
     sa.iterationCount.store(0, std::memory_order_relaxed);
-    sa.bestState.clear();
+    
+    // Preserve existing best state if valid, or save current state if valid
+    // (Don't unconditionally clear - we may already have a good solution)
     sa.refreshState();
+    if (!sa.hasBestState()) {
+        // No best state yet, check if current state is valid and save it
+        if (sa.currentState.curOverlap == 0 && sa.currentState.curOOB == 0 && 
+            sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0) {
+            sa.bestState = sa.currentState;
+            sa.bestGridWidth = sa.grid->width;
+            sa.bestGridHeight = sa.grid->height;
+            sa.bestStateIsStale = false;
+        }
+    }
+    // If we have a valid best state, keep it - MT-SA will only update if it finds better
 
     // Pre-allocate worker states (avoids allocation during optimization)
     workerStates.clear();
@@ -68,7 +81,9 @@ void CompactorMT::runParallel(CompactorSA& sa, int nthreads, int totalSteps) {
     }
 
     isParallelRunning.store(false, std::memory_order_relaxed);
-    sa.refreshState(); // Final refresh to sync UI members
+    
+    // Restore best state to current state (matches single-SA behavior)
+    sa.stopAndRestoreBest();
 }
 
 void CompactorMT::stopAndWait() {

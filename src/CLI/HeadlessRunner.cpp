@@ -3,6 +3,7 @@
 #include "Core/LogicNet.h"
 #include "Optimizer/FixedOutlineGrid.h"
 #include "Optimizer/CompactorSA.h"
+#include "Optimizer/CompactorMT.h"
 #include "Optimizer/CompactorLP.h"
 #include "Optimizer/Router.h"
 #include "Optimizer/StateHelpers.h"
@@ -18,6 +19,7 @@ int run(const CLI::Arguments& args) {
     std::cout << "Grid:   " << args.gridWidth << "x" << args.gridHeight << "\n";
     std::cout << "Iterations: " << args.iterations << "\n";
     std::cout << "Temperature: " << args.initialTemp << " (cooling: " << args.coolingRate << ")\n";
+    std::cout << "Threads: " << (args.threads > 0 ? std::to_string(args.threads) + " (MT-SA)" : "1 (single-SA)") << "\n";
     std::cout << "Auto-shrink: " << (args.autoShrink ? "enabled" : "disabled") << "\n";
     std::cout << "LP compaction: " << (args.enableLP ? "enabled" : "disabled") << "\n";
     std::cout << "\nLoading layout...\n";
@@ -63,57 +65,72 @@ int run(const CLI::Arguments& args) {
     // Start optimization
     sa.start();
     
-    int lastReport = 0;
-    int reportInterval = args.iterations / 20; // Report 20 times during run
-    if (reportInterval < 1000) reportInterval = 1000;
-    
-    // Run optimization loop
-    while (sa.isRunning && sa.iterationCount < args.iterations) {
-        sa.runBatch(1000);
+    // Choose optimization method based on threads argument
+    if (args.threads > 0) {
+        // MT-SA mode
+        std::cout << "Using MT-SA with " << args.threads << " threads\n";
+        CompactorMT mt;
+        mt.runParallel(sa, args.threads, args.iterations);
+        
+        // Get final state after MT-SA completion
         sa.getLatestNodes(nodes);
+    } else {
+        // Single-SA mode
+        int lastReport = 0;
+        int reportInterval = args.iterations / 20; // Report 20 times during run
+        if (reportInterval < 1000) reportInterval = 1000;
         
-        // Update routing
-        routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, 
-                                      config.zeta, config.eta, config.enableDynamicPorts);
-        sa.syncState(nodes, routedNets);
-        
-        // Auto-shrink if enabled
-        if (args.autoShrink) {
-            const float overlap = sa.calcOverlapArea();
-            const float oob = grid.calcOutOfBoundsPenalty(nodes);
+        // Run optimization loop
+        while (sa.isRunning && sa.iterationCount < args.iterations) {
+            sa.runBatch(1000);
+            sa.getLatestNodes(nodes);
             
-            if (overlap == 0 && oob == 0 && sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0) {
-                if (grid.width > 5 && grid.height > 5) {
-                    const int iter = sa.iterationCount.load();
-                    if ((iter / 200) % 2 == 0) grid.width--;
-                    else grid.height--;
-                    sa.refreshState();
-                    
-                    if (sa.currentState.curOverlap == 0 && sa.currentState.curOOB == 0 && 
-                        sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0) {
-                        sa.bestState = sa.currentState;
-                        sa.bestGridWidth = grid.width;
-                        sa.bestGridHeight = grid.height;
-                        sa.bestStateIsStale = false;
+            // Update routing
+            routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, 
+                                          config.zeta, config.eta, config.enableDynamicPorts);
+            sa.syncState(nodes, routedNets);
+            
+            // Auto-shrink if enabled
+            if (args.autoShrink) {
+                const float overlap = sa.calcOverlapArea();
+                const float oob = grid.calcOutOfBoundsPenalty(nodes);
+                
+                if (overlap == 0 && oob == 0 && sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0) {
+                    if (grid.width > 5 && grid.height > 5) {
+                        const int iter = sa.iterationCount.load();
+                        if ((iter / 200) % 2 == 0) grid.width--;
+                        else grid.height--;
+                        sa.refreshState();
+                        
+                        if (sa.currentState.curOverlap == 0 && sa.currentState.curOOB == 0 && 
+                            sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0) {
+                            sa.bestState = sa.currentState;
+                            sa.bestGridWidth = grid.width;
+                            sa.bestGridHeight = grid.height;
+                            sa.bestStateIsStale = false;
+                        }
                     }
                 }
             }
+            
+            // Progress reporting
+            if (sa.iterationCount - lastReport >= reportInterval) {
+                lastReport = sa.iterationCount;
+                const float progress = static_cast<float>(sa.iterationCount) / args.iterations * 100.0f;
+                std::cout << "Progress: " << static_cast<int>(progress) << "% "
+                          << "| Iter: " << sa.iterationCount 
+                          << " | Temp: " << sa.temperature
+                          << " | Energy: " << sa.currentState.energy
+                          << " | Grid: " << grid.width << "x" << grid.height
+                          << "\n";
+            }
         }
         
-        // Progress reporting
-        if (sa.iterationCount - lastReport >= reportInterval) {
-            lastReport = sa.iterationCount;
-            const float progress = static_cast<float>(sa.iterationCount) / args.iterations * 100.0f;
-            std::cout << "Progress: " << static_cast<int>(progress) << "% "
-                      << "| Iter: " << sa.iterationCount 
-                      << " | Temp: " << sa.temperature
-                      << " | Energy: " << sa.currentState.energy
-                      << " | Grid: " << grid.width << "x" << grid.height
-                      << "\n";
-        }
+        sa.stop();
     }
     
-    sa.stop();
+    // Get final nodes from SA (ensures we have bestState if it was restored)
+    sa.getLatestNodes(nodes);
     
     std::cout << "\nOptimization complete!\n";
     std::cout << "Total iterations: " << sa.iterationCount << "\n";
