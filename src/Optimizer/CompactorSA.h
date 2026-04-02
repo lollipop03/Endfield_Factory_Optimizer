@@ -133,6 +133,11 @@ public:
             // Recalculate total energy
             // Note: config is not accessible here, so energy must be calculated externally
         }
+        
+#ifdef DEBUG_OUTPUT
+        /** @brief Validates that tracked state matches recalculated metrics (debug only). */
+        bool validateState(const CompactorSA& optimizer) const;
+#endif
     };
 
     struct Delta {
