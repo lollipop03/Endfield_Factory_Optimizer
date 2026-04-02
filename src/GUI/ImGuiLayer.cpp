@@ -2,8 +2,9 @@
 #include "ImGuiLayer.h"
 #include "imgui.h"
 #include "../Core/GameData.h"
+#include <string>
 
-void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
+void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const FixedOutlineGrid& grid,
                         const std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets,
                         const std::vector<RoutedNet>& routedNets) {
     // Reset action flags
@@ -11,11 +12,21 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
     requestStop = false;
     requestReset = false;
     requestApplyBest = false;
+    requestParallel = false;
+    requestSave = false;
+    requestLoad = false;
+    requestUndo = false;
+    requestAddFacility = false;
 
     ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(350, 700), ImGuiCond_Always);
 
     ImGui::Begin("Endfield Factory Optimizer", nullptr, ImGuiWindowFlags_NoResize); // Fix width by disabling manual resize
+    
+    // Update panelRect for AppWindow drop-to-delete check
+    ImVec2 pos = ImGui::GetWindowPos();
+    ImVec2 size = ImGui::GetWindowSize();
+    panelRect = { pos.x, pos.y, size.x, size.y };
 
     ImGui::PushItemWidth(ImGui::GetWindowWidth() * 0.5f); // Limit items to 60% of window width
 
@@ -66,7 +77,7 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
     ImGui::Checkbox("Enable LP Compaction", &enableLP);
     ImGui::Checkbox("Dynamic Port Routing", &saConfig.enableDynamicPorts);
 
-    if (!sa.isRunning && !sa.isParallelRunning) {
+    if (!sa.isRunning && !mt.isRunning()) {
         if (ImGui::Button("Start ST-SA", ImVec2(120, 0))) {
             requestStart = true;
             isStale = false;
@@ -84,14 +95,24 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
             }
         }
     } else {
-        if (ImGui::Button(sa.isParallelRunning ? "Abort Parallel SA" : "Stop Single-Thread", ImVec2(-1, 0))) {
-            if (sa.isRunning) requestStop = true;
-            if (sa.isParallelRunning) sa.requestAbort = true;
+        if (ImGui::Button(mt.isRunning() ? "Abort Parallel SA" : "Stop Single-Thread", ImVec2(-1, 0))) {
+            requestStop = true;
         }
     }
 
-    if (sa.bestState.energy < 1e17f) {
-        if (ImGui::Button("Apply Best Result", ImVec2(-1, 0))) {
+    // Show "Apply Best Result" button if valid result is available
+    if (sa.hasBestState()) {
+        // Show grid dimensions if they differ from current
+        bool gridDiffers = (sa.bestGridWidth != grid.width || sa.bestGridHeight != grid.height);
+        
+        std::string buttonText = "Apply Best Result";
+        if (gridDiffers) {
+            char buf[32];
+            snprintf(buf, sizeof(buf), " %dx%d", sa.bestGridWidth, sa.bestGridHeight);
+            buttonText += buf;
+        }
+        
+        if (ImGui::Button(buttonText.c_str(), ImVec2(-1, 0))) {
             requestApplyBest = true;
         }
     }
@@ -100,43 +121,41 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
     ImGui::SeparatorText("Stats");
     ImGui::Text("Temperature: %.2f", sa.temperature);
     ImGui::Text("Iteration:   %d", sa.iterationCount.load());
-    ImGui::Text("Energy:      %.2f", sa.currentState.energy);
+    ImGui::Text("Energy:      %lld", (long long)sa.currentState.energy);
 
     ImGui::Text("Status:      ");
     ImGui::SameLine();
     if (sa.isRunning) {
         ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.0f, 1.0f), "OPTIMIZING (ST)");
-    } else if (sa.isParallelRunning) {
-        ImGui::TextColored(ImVec4(0.0f, 0.8f, 1.0f, 1.0f), "OPTIMIZING (MT: %d)", sa.threadCount);
+    } else if (mt.isRunning()) {
+        ImGui::TextColored(ImVec4(0.0f, 0.8f, 1.0f, 1.0f), "OPTIMIZING (MT: %d)", threadCount);
     } else if (isStale) {
         ImGui::TextColored(ImVec4(0.7f, 0.7f, 0.7f, 1.0f), "NO"); // gray
     } else {
-        float overlap = sa.calcOverlapArea();
-        float oob = sa.grid ? sa.grid->calcOutOfBoundsPenalty(nodes) : 0.0f;
-        float conn = sa.calcConnectionPenalty();
+        int overlap = sa.calcOverlapArea();
+        int oob = sa.grid ? sa.grid->calcOutOfBoundsPenalty(nodes) : 0;
 
-        if (overlap > 0 || oob > 0 || conn > 0 || sa.currentState.curUnrouted > 0) {
+        if (overlap > 0 || oob > 0 || sa.currentState.curUnrouted > 0) {
             ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "FAIL"); // red
         } else {
             ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.3f, 1.0f), "SUCCESS"); // green
         }
     }
-    ImGui::Text("Best Energy: %.1f", sa.bestState.energy);
-    if (sa.bestValidState.energy < 1e17f) {
-        ImGui::SameLine();
-        ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.3f, 1.0f), " (Valid: %.1f)", sa.bestValidState.energy);
+    if (sa.bestState.energy < 1000000000000000LL) {
+        ImGui::Text("Best Energy: %lld", (long long)sa.bestState.energy);
+    } else {
+        ImGui::Text("Best Energy: N/A");
     }
 
     // Breakdown
     if (nodes.size() > 0) {
-        ImGui::Text("  Wire Length: %.1f", sa.calcWireLength());
-        ImGui::Text("  Overlap Area: %.0f", sa.calcOverlapArea());
-        ImGui::Text("  OOB Penalty: %.0f", grid.calcOutOfBoundsPenalty(nodes));
-        ImGui::Text("  Conn. Violations: %.0f", sa.calcConnectionPenalty());
+        ImGui::Text("  Wire Length: %d", sa.calcWireLength());
+        ImGui::Text("  Overlap Area: %d", sa.calcOverlapArea());
+        ImGui::Text("  OOB Penalty: %d", grid.calcOutOfBoundsPenalty(nodes));
         ImGui::Text("  Routing Failures: %d", sa.currentState.curUnrouted);
-        ImGui::Text("  Bends Count: %.0f", sa.currentState.curBends);
-        ImGui::Text("  Intersects Count: %.0f", sa.currentState.curIntersections);
-        ImGui::Text("  Unpowered Penalty: %.0f", sa.currentState.curPowerPenalty);
+        ImGui::Text("  Bends Count: %d", sa.currentState.curBends);
+        ImGui::Text("  Intersects Count: %d", sa.currentState.curIntersections);
+        ImGui::Text("  Unpowered Penalty: %d", sa.currentState.curPowerPenalty);
     }
 
     ImGui::Separator();
@@ -161,11 +180,13 @@ void ImGuiLayer::render(const CompactorSA& sa, const FixedOutlineGrid& grid,
             requestAddFacility = true;
             dropPos = GetMousePosition();
         } else {
-            dragFacilityId = ""; // Clear if dropped invalidly
+            dragFacilityId = ""; // Clear if dropped invalidly (e.g. over UI)
         }
     }
+    
+    // Safety cleanup: keep dragFacilityId only if a request is pending for main()
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && !requestAddFacility) {
-        dragFacilityId = ""; // Ensure it's cleared when not dragging
+        dragFacilityId = "";
     }
 
     ImGui::PopItemWidth();

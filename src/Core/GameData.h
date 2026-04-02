@@ -10,75 +10,129 @@
 
 #include <nlohmann/json_fwd.hpp>
 
-/** @brief 2D coordinate on the layout grid, including outward normal direction. */
+/**
+ * @brief 2D coordinate on the layout grid with directional normal.
+ * 
+ * Represents a port location and its outward-facing direction for
+ * conveyor/pipe connections.
+ */
 struct Port {
-    int x, y;
-    int dx, dy; // Direction normal pointing out of the building
+    int x, y;    ///< Port position in grid coordinates
+    int dx, dy;  ///< Direction normal pointing out of the building
 
     bool operator==(const Port& o) const {
         return x == o.x && y == o.y && dx == o.dx && dy == o.dy;
     }
 };
 
+/// Maximum distance a power pylon can supply electricity
 static constexpr float PYLON_RANGE = 6.0f;
+/// Identifier for power pylon facility type
 static constexpr const char* PYLON_ID = "ITEM_PORT_POWER_DIFFUSER_1";
 
-/** @brief Metadata for a facility ingame. */
+/**
+ * @brief Metadata for a facility type from game data.
+ * 
+ * Defines the physical and electrical properties of a facility,
+ * including its grid footprint and I/O port locations.
+ */
 struct FacilityType {
     std::string id;
     std::string displayName;
-    int powerConsumption = 0;
-    int tier = 1;
-    int gridW = 3;
-    int gridH = 3;
+    int powerConsumption = 0;  ///< Power usage in arbitrary units
+    int tier = 1;              ///< Technology tier (affects costs/requirements)
+    int gridW = 3;             ///< Width in grid cells
+    int gridH = 3;             ///< Height in grid cells
 
-    std::vector<Port> inputPorts;
-    std::vector<Port> outputPorts;
+    std::vector<Port> inputPorts;   ///< Input port locations (local coordinates)
+    std::vector<Port> outputPorts;  ///< Output port locations (local coordinates)
 };
 
-/** @brief Logical item IO for a recipe. */
+/**
+ * @brief Item quantity specification for recipes.
+ */
 struct RecipeItem {
-    std::string itemId;
-    int amount = 1;
+    std::string itemId;  ///< Unique identifier for the item type
+    int amount = 1;      ///< Quantity required/produced
 };
 
-/** @brief Manufacturing formula mapping facility IDs to IOs. */
+/**
+ * @brief Manufacturing formula for a facility.
+ * 
+ * Defines the input materials, output products, and processing time
+ * for a specific production operation.
+ */
 struct Recipe {
-    std::string id;
-    std::vector<RecipeItem> inputs;
-    std::vector<RecipeItem> outputs;
-    std::string facilityId;
-    int craftingTime = 2;
+    std::string id;         ///< Unique recipe identifier
+    std::vector<RecipeItem> inputs;   ///< Required input materials
+    std::vector<RecipeItem> outputs;  ///< Produced output materials
+    std::string facilityId; ///< Facility type that can execute this recipe
+    int craftingTime = 2;   ///< Production time in arbitrary units
 };
 
-/** @brief Definition of a material. */
+/**
+ * @brief Material/item definition.
+ */
 struct ItemDef {
-    std::string id;
-    int tier = 1;
-    bool isLiquid = false;
+    std::string id;     ///< Unique item identifier
+    int tier = 1;       ///< Item tier/rarity
+    bool isLiquid = false;  ///< Whether this item flows through pipes vs conveyors
 };
 
-/** @brief Singleton manager for static game data. */
+/**
+ * @brief Singleton manager for static game data loaded from JSON.
+ * 
+ * Provides read-only access to facility types, recipes, and item definitions.
+ * Data is loaded once at startup from data/ directory JSON files.
+ */
 class GameData {
 public:
     static GameData& instance();
 
-    const std::vector<FacilityType>& getFacilityTypes() const { return facilityTypes_; }
-    const std::vector<Recipe>& getRecipes() const { return recipes_; }
-    const std::vector<ItemDef>& getItems() const { return items_; }
+    [[nodiscard]] const std::vector<FacilityType>& getFacilityTypes() const noexcept { 
+        return facilityTypes_; 
+    }
+    
+    [[nodiscard]] const std::vector<Recipe>& getRecipes() const noexcept { 
+        return recipes_; 
+    }
+    
+    [[nodiscard]] const std::vector<ItemDef>& getItems() const noexcept { 
+        return items_; 
+    }
 
-    const FacilityType* getFacilityType(const std::string& id) const;
-    const Recipe* getRecipe(const std::string& id) const;
-    /** @return All recipes compatible with the given facility ID. */
-    std::vector<const Recipe*> getRecipesForFacility(const std::string& facilityId) const;
+    /**
+     * @brief Looks up a facility type by ID.
+     * @param id Facility type identifier
+     * @return Pointer to facility type, or nullptr if not found
+     */
+    [[nodiscard]] const FacilityType* getFacilityType(const std::string& id) const noexcept;
+    
+    /**
+     * @brief Looks up a recipe by ID.
+     * @param id Recipe identifier
+     * @return Pointer to recipe, or nullptr if not found
+     */
+    [[nodiscard]] const Recipe* getRecipe(const std::string& id) const noexcept;
+    
+    /**
+     * @brief Finds all recipes compatible with a facility type.
+     * @param facilityId Facility type identifier
+     * @return Vector of pointers to compatible recipes (may be empty)
+     */
+    [[nodiscard]] std::vector<const Recipe*> getRecipesForFacility(const std::string& facilityId) const;
 
 private:
     GameData();
+    
+    /// Loads all game data from JSON files in data/ directory
     void loadData();
 
     std::vector<FacilityType> facilityTypes_;
     std::vector<Recipe> recipes_;
     std::vector<ItemDef> items_;
+    
+    // Fast lookup indices
     std::unordered_map<std::string, size_t> facilityTypeIndex_;
     std::unordered_map<std::string, size_t> recipeIndex_;
 };

@@ -1,41 +1,97 @@
 #pragma once
 #include "GameData.h"
+#include <algorithm>
 
-/** @brief Represents a physical instance of a facility in the layout. */
+/**
+ * @brief Represents a physical instance of a facility in the factory layout.
+ * 
+ * A FacilityNode combines spatial information (position, size, rotation) with
+ * logical information (type, recipe, connections). It supports rotation in
+ * 90-degree increments and caches port positions for performance.
+ */
 struct FacilityNode {
+    /// Unique identifier for this node instance
     int id = -1;
-    std::string typeId;       // facility type (e.g. "furnace")
-    int baseW = 2, baseH = 2; // base grid size before rotation
-    int x = 0, y = 0;         // grid position (top-left corner)
-    int rotation = 0;         // 0, 90, 180, 270
-    std::string recipeId;     // assigned recipe
+    
+    /// Facility type identifier (e.g., "furnace", "assembler")
+    std::string typeId;
+    
+    /// Base grid dimensions before rotation is applied
+    int baseW = 2, baseH = 2;
+    
+    /// Grid position (top-left corner in grid coordinates)
+    int x = 0, y = 0;
+    
+    /// Rotation in degrees (must be 0, 90, 180, or 270)
+    int rotation = 0;
+    
+    /// Assigned recipe identifier for this facility
+    std::string recipeId;
+    
+    /// IDs of other nodes connected to this one via logic nets
     std::vector<int> connectedNodeIds;
 
-    /** @return Current width based on rotation. */
-    int getW() const { return (rotation == 90 || rotation == 270) ? baseH : baseW; }
-    /** @return Current height based on rotation. */
-    int getH() const { return (rotation == 90 || rotation == 270) ? baseW : baseH; }
+private:
+    // Port position caching to avoid repeated rotation calculations
+    mutable std::vector<Port> cachedWorldInputs;
+    mutable std::vector<Port> cachedWorldOutputs;
+    mutable bool inputsCacheValid = false;
+    mutable bool outputsCacheValid = false;
+    mutable int cachedX = -1;
+    mutable int cachedY = -1;
+    mutable int cachedRot = -1;
 
-    /** @brief Performs AABB overlap detection with another node. */
-    bool overlaps(const FacilityNode& other) const {
-        int ax1 = x, ay1 = y, ax2 = x + getW(), ay2 = y + getH();
-        int bx1 = other.x, by1 = other.y, bx2 = other.x + other.getW(), by2 = other.y + other.getH();
+public:
+    /**
+     * @brief Gets effective width after applying rotation.
+     * @return Width in grid cells (baseH if rotated 90/270°, baseW otherwise)
+     */
+    [[nodiscard]] int getW() const { 
+        return (rotation == 90 || rotation == 270) ? baseH : baseW; 
+    }
+    
+    /**
+     * @brief Gets effective height after applying rotation.
+     * @return Height in grid cells (baseW if rotated 90/270°, baseH otherwise)
+     */
+    [[nodiscard]] int getH() const { 
+        return (rotation == 90 || rotation == 270) ? baseW : baseH; 
+    }
+
+    /**
+     * @brief Performs axis-aligned bounding box (AABB) overlap detection.
+     * @param other Another facility node to test against
+     * @return true if this node's AABB overlaps with the other node's AABB
+     */
+    [[nodiscard]] bool overlaps(const FacilityNode& other) const {
+        const int ax1 = x, ay1 = y, ax2 = x + getW(), ay2 = y + getH();
+        const int bx1 = other.x, by1 = other.y;
+        const int bx2 = other.x + other.getW(), by2 = other.y + other.getH();
         return (ax1 < bx2 && ax2 > bx1 && ay1 < by2 && ay2 > by1);
     }
 
-    /** @return Area of overlap with another node. */
-    int overlapArea(const FacilityNode& other) const {
-        int ox = std::max(0, std::min(x + getW(), other.x + other.getW()) - std::max(x, other.x));
-        int oy = std::max(0, std::min(y + getH(), other.y + other.getH()) - std::max(y, other.y));
+    /**
+     * @brief Calculates the area of overlap with another node.
+     * @param other Another facility node
+     * @return Overlap area in grid cells squared (0 if no overlap)
+     */
+    [[nodiscard]] int overlapArea(const FacilityNode& other) const {
+        const int ox = std::max(0, std::min(x + getW(), other.x + other.getW()) - std::max(x, other.x));
+        const int oy = std::max(0, std::min(y + getH(), other.y + other.getH()) - std::max(y, other.y));
         return ox * oy;
     }
 
-    float centerX() const { return x + getW() / 2.0f; }
-    float centerY() const { return y + getH() / 2.0f; }
+    /** @brief Gets the X coordinate of the node's center point. */
+    [[nodiscard]] float centerX() const { return x + getW() / 2.0f; }
+    
+    /** @brief Gets the Y coordinate of the node's center point. */
+    [[nodiscard]] float centerY() const { return y + getH() / 2.0f; }
 
-    // --- I/O Ports ---
-    /** @return Logical port positions before rotation. */
-    std::vector<Port> getLocalInputs() const {
+    /**
+     * @brief Gets input port positions in local (pre-rotation) coordinates.
+     * @return Vector of input ports, or fallback ports if facility type unknown
+     */
+    [[nodiscard]] std::vector<Port> getLocalInputs() const {
         const auto* ft = GameData::instance().getFacilityType(typeId);
         // If the facility type is known, always trust its port definition (even if empty)
         if (ft) return ft->inputPorts;
@@ -50,7 +106,11 @@ struct FacilityNode {
         return res;
     }
 
-    std::vector<Port> getLocalOutputs() const {
+    /**
+     * @brief Gets output port positions in local (pre-rotation) coordinates.
+     * @return Vector of output ports, or fallback ports if facility type unknown
+     */
+    [[nodiscard]] std::vector<Port> getLocalOutputs() const {
         const auto* ft = GameData::instance().getFacilityType(typeId);
         // If the facility type is known, always trust its port definition (even if empty)
         if (ft) return ft->outputPorts;
@@ -65,7 +125,12 @@ struct FacilityNode {
         return res;
     }
 
-    std::vector<Port> getWorldPorts(const std::vector<Port>& locals) const {
+    /**
+     * @brief Transforms local port coordinates to world coordinates with rotation.
+     * @param locals Vector of ports in local (pre-rotation) coordinates
+     * @return Vector of ports in world (post-rotation) coordinates
+     */
+    [[nodiscard]] std::vector<Port> getWorldPorts(const std::vector<Port>& locals) const {
         std::vector<Port> res;
         for (auto p : locals) {
             int lx = p.x, ly = p.y;
@@ -88,6 +153,46 @@ struct FacilityNode {
         return res;
     }
 
-    std::vector<Port> getWorldInputs() const { return getWorldPorts(getLocalInputs()); }
-    std::vector<Port> getWorldOutputs() const { return getWorldPorts(getLocalOutputs()); }
+    /**
+     * @brief Gets input ports in world coordinates (with caching).
+     * @return Vector of input ports in world space, cached for performance
+     */
+    [[nodiscard]] std::vector<Port> getWorldInputs() const {
+        if (inputsCacheValid && cachedX == x && cachedY == y && cachedRot == rotation) {
+            return cachedWorldInputs;
+        }
+        cachedWorldInputs = getWorldPorts(getLocalInputs());
+        inputsCacheValid = true;
+        cachedX = x;
+        cachedY = y;
+        cachedRot = rotation;
+        return cachedWorldInputs;
+    }
+
+    /**
+     * @brief Gets output ports in world coordinates (with caching).
+     * @return Vector of output ports in world space, cached for performance
+     */
+    [[nodiscard]] std::vector<Port> getWorldOutputs() const {
+        if (outputsCacheValid && cachedX == x && cachedY == y && cachedRot == rotation) {
+            return cachedWorldOutputs;
+        }
+        cachedWorldOutputs = getWorldPorts(getLocalOutputs());
+        outputsCacheValid = true;
+        cachedX = x;
+        cachedY = y;
+        cachedRot = rotation;
+        return cachedWorldOutputs;
+    }
+
+    /**
+     * @brief Invalidates the port position cache.
+     * 
+     * Must be called after manually changing position, rotation, or base dimensions
+     * to ensure getWorldInputs/getWorldOutputs return correct values.
+     */
+    void invalidatePortCache() noexcept {
+        inputsCacheValid = false;
+        outputsCacheValid = false;
+    }
 };

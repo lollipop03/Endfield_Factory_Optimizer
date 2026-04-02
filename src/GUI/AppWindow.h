@@ -24,8 +24,17 @@ public:
     void beginFrame();
     void endFrame();
 
+    /** @brief Results of user interaction in a single frame. */
+    struct InteractionResult {
+        bool nodeMoved = false;   // True if a node was dragged this frame
+        bool nodeDropped = false; // True if a node was released this frame
+        bool nodeDeleted = false; // True if node was dropped over UI (delete request)
+        int targetNodeIdx = -1;   // The index of the node involved
+        int targetNodeId = -1;    // The stable ID of the node involved
+    };
+
     /** @brief Handles mouse interaction (panning, zooming, dragging nodes). */
-    void handleInteraction(std::vector<FacilityNode>& nodes);
+    InteractionResult handleInteraction(std::vector<FacilityNode>& nodes, Rectangle guiRect);
 
     struct InteractionState {
         int draggedNodeIdx = -1;
