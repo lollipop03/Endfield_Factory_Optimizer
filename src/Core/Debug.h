@@ -49,7 +49,14 @@ inline std::string getDebugTimestamp() {
     auto now = std::chrono::system_clock::now();
     auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()) % 1000;
     auto timer = std::chrono::system_clock::to_time_t(now);
-    std::tm bt = *std::localtime(&timer);
+    
+    // Use thread-safe localtime
+    std::tm bt;
+#ifdef _WIN32
+    localtime_s(&bt, &timer);  // Windows thread-safe version
+#else
+    localtime_r(&timer, &bt);  // POSIX thread-safe version
+#endif
     
     std::ostringstream oss;
     oss << std::put_time(&bt, "%H:%M:%S");
