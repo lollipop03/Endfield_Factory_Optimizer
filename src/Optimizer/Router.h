@@ -127,8 +127,11 @@ public:
         auto it = cache.begin();
         while (it != cache.end()) {
             if (it->first.netIdx == netIdx) {
-                lruList.erase(lruMap[it->first]);
-                lruMap.erase(it->first);
+                auto itLru = lruMap.find(it->first);
+                if (itLru != lruMap.end()) {
+                    lruList.erase(itLru->second);
+                    lruMap.erase(itLru);
+                }
                 it = cache.erase(it);
             } else {
                 ++it;

@@ -825,7 +825,7 @@ int CompactorSA::estimateUnroutableNets(const std::vector<FacilityNode>& nodes) 
     return unroutable;
 }
 
-#ifdef DEBUG
+#ifdef DEBUG_OUTPUT
 bool CompactorSA::LayoutState::validateState(const CompactorSA& optimizer) const {
     // Recalculate all metrics from scratch and compare with tracked state
     int expectedWireLen = optimizer.calcWireLength();
