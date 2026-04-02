@@ -4,6 +4,7 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <thread>
 
 /**
  * @class CompactorMT
@@ -47,6 +48,12 @@ public:
     void stop() noexcept { 
         requestAbort.store(true, std::memory_order_relaxed); 
     }
+    
+    /**
+     * @brief Stops workers and waits for all threads to complete.
+     * @note This is a blocking call. Use when you need to ensure MT-SA has fully stopped.
+     */
+    void stopAndWait();
 
     /**
      * @brief Thread-safe retrieval of best nodes from active workers.
@@ -72,6 +79,10 @@ private:
     // Worker states: pre-allocated to avoid allocations during optimization
     std::vector<std::unique_ptr<CompactorSA::ThreadState>> workerStates;
     mutable std::mutex workerStatesMutex;  ///< Protects concurrent access to workerStates
+    
+    // Thread management
+    std::vector<std::thread> workerThreads;
+    std::mutex threadManagementMutex;
     
     // Constants for tuning
     static constexpr int SYNC_INTERVAL = 100;      ///< Steps between state synchronization

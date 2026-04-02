@@ -63,7 +63,7 @@ int run() {
 
     auto refreshOptimizer = [&]() {
         sa.stop();
-        mt.stop();
+        mt.stopAndWait();  // Wait for MT threads to fully stop
         sa.init(nodes, nets, grid);
         gui.isStale = true;
         routingDirty = true;

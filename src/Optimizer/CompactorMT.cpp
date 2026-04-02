@@ -34,34 +34,58 @@ void CompactorMT::runParallel(CompactorSA& sa, int nthreads, int totalSteps) {
         workerStates.push_back(std::move(state));
     }
 
-    // Spawn worker threads
-    std::vector<std::thread> workers;
-    workers.reserve(threadCount);
-    
-    std::random_device rd;
-    const int stepsPerThread = totalSteps / threadCount;
-    
-    for (int i = 0; i < threadCount; ++i) {
-        const int seed = static_cast<int>(rd()) + i; // Unique seed per thread
-        workers.emplace_back(
-            &CompactorMT::parallelWorker,
-            this,
-            std::ref(sa),
-            seed,
-            stepsPerThread,
-            std::ref(*workerStates[i])
-        );
+    // Spawn worker threads and store them for management
+    {
+        std::lock_guard<std::mutex> lock(threadManagementMutex);
+        workerThreads.clear();
+        workerThreads.reserve(threadCount);
+        
+        std::random_device rd;
+        const int stepsPerThread = totalSteps / threadCount;
+        
+        for (int i = 0; i < threadCount; ++i) {
+            const int seed = static_cast<int>(rd()) + i; // Unique seed per thread
+            workerThreads.emplace_back(
+                &CompactorMT::parallelWorker,
+                this,
+                std::ref(sa),
+                seed,
+                stepsPerThread,
+                std::ref(*workerStates[i])
+            );
+        }
     }
 
     // Wait for all workers to complete
-    for (auto& t : workers) {
-        if (t.joinable()) {
-            t.join();
+    {
+        std::lock_guard<std::mutex> lock(threadManagementMutex);
+        for (auto& t : workerThreads) {
+            if (t.joinable()) {
+                t.join();
+            }
         }
+        workerThreads.clear();
     }
 
     isParallelRunning.store(false, std::memory_order_relaxed);
     sa.refreshState(); // Final refresh to sync UI members
+}
+
+void CompactorMT::stopAndWait() {
+    // Request stop
+    requestAbort.store(true, std::memory_order_relaxed);
+    
+    // Wait for threads to finish
+    std::lock_guard<std::mutex> lock(threadManagementMutex);
+    for (auto& t : workerThreads) {
+        if (t.joinable()) {
+            t.join();
+        }
+    }
+    workerThreads.clear();
+    
+    // Ensure flag is cleared
+    isParallelRunning.store(false, std::memory_order_relaxed);
 }
 
 void CompactorMT::getLatestNodes(const CompactorSA& sa, std::vector<FacilityNode>& outNodes) const {
