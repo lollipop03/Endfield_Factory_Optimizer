@@ -374,8 +374,8 @@ int CompactorSA::calcPowerPenalty(const std::vector<FacilityNode>& nodes) const 
 std::vector<RoutedNet> CompactorSA::evaluateRoutes(const std::vector<FacilityNode>& nodesToRoute) const {
     std::lock_guard<std::mutex> lock(routeCacheMutex);
     routeBuffer = Router::routeAll(nodesToRoute, *nets, grid->width, grid->height,
-                                   static_cast<float>(config.zeta) / PENALTY_SCALE,
-                                   static_cast<float>(config.eta) / PENALTY_SCALE,
+                                   static_cast<float>(config.zeta),
+                                   static_cast<float>(config.eta),
                                    config.enableDynamicPorts,
                                    &routeCache);
     return routeBuffer;

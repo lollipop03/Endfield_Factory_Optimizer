@@ -146,7 +146,7 @@ int run() {
             if (sa.hasBestState()) {
                 bool currentInvalid = (sa.currentState.curOverlap > 0 || 
                                        sa.currentState.curOOB > 0 || 
-                                       sa.currentState.curUnrouted == 0 ||
+                                       sa.currentState.curUnrouted > 0 ||
                                        sa.currentState.curPowerPenalty > 0);
                 
                 bool gridMismatch = (grid.width != sa.bestGridWidth || 

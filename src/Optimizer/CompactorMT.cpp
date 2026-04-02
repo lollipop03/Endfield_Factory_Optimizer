@@ -71,7 +71,7 @@ void CompactorMT::getLatestNodes(const CompactorSA& sa, std::vector<FacilityNode
     
     // Find best active worker state
     const CompactorSA::ThreadState* bestActive = nullptr;
-    float minEnergy = std::numeric_limits<float>::max();
+    int64_t minEnergy = std::numeric_limits<int64_t>::max();
 
     for (const auto& ws : workerStates) {
         if (ws && ws->energy < minEnergy) {
