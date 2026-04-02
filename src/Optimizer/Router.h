@@ -81,9 +81,12 @@ public:
         if (it != cache.end()) {
             hits++;
             // Move to front of LRU list (most recently used)
-            lruList.erase(lruMap[key]);
-            lruList.push_front(key);
-            lruMap[key] = lruList.begin();
+            auto itLru = lruMap.find(key);
+            if (itLru != lruMap.end()) {
+                lruList.erase(itLru->second);
+                lruList.push_front(key);
+                lruMap[key] = lruList.begin();
+            }
             return it->second;
         }
         misses++;
@@ -96,7 +99,10 @@ public:
         auto it = cache.find(key);
         if (it != cache.end()) {
             it->second = result;
-            lruList.erase(lruMap[key]);
+            auto itLru = lruMap.find(key);
+            if (itLru != lruMap.end()) {
+                lruList.erase(itLru->second);
+            }
             lruList.push_front(key);
             lruMap[key] = lruList.begin();
             return;
