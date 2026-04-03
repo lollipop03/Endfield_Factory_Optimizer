@@ -211,6 +211,29 @@ int run() {
                 sa.stop();
                 nodes = std::move(layout.nodes);
                 nets = std::move(layout.nets);
+                
+                // Restore optimizer state if available
+                if (layout.optimizerState.hasBestValidState) {
+                    restoreBestStateFromMetadata(sa, layout.optimizerState);
+                    
+                    // Use bestValid routing if available, otherwise current routing
+                    if (!layout.optimizerState.bestValidRouting.empty()) {
+                        routedNets = layout.optimizerState.bestValidRouting;
+                        routingDirty = false;
+                    } else if (!layout.optimizerState.currentRouting.empty()) {
+                        routedNets = layout.optimizerState.currentRouting;
+                        routingDirty = false;
+                    } else {
+                        routingDirty = true;
+                    }
+                } else if (!layout.optimizerState.currentRouting.empty()) {
+                    // No best state, but have current routing
+                    routedNets = layout.optimizerState.currentRouting;
+                    routingDirty = false;
+                } else {
+                    routingDirty = true;
+                }
+                
                 refreshOptimizer();
             }
         }
