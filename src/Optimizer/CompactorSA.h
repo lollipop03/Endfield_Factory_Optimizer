@@ -69,7 +69,7 @@ public:
 
         int alpha = 1;      // wire length weight
         int beta = 100;     // overlap penalty weight
-        int gamma = 50;     // out-of-bounds penalty weight
+        int gamma = 500;     // out-of-bounds penalty weight
         int epsilon = 500;  // unrouted net penalty weight
         int zeta = 10;      // bend count penalty weight
         int eta = 20;       // intersection count penalty weight

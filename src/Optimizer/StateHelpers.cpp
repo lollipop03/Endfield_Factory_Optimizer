@@ -1,5 +1,6 @@
 #include "StateHelpers.h"
 #include "Router.h"
+#include "../Core/Debug.h"
 
 namespace OptimizerHelpers {
 
@@ -150,6 +151,12 @@ bool applyBestState(CompactorSA& sa,
         return false;
     }
     
+    DEBUG_LOG("ApplyBest", "BEFORE: grid=" << grid.width << "x" << grid.height 
+              << " | bestGrid=" << sa.bestGridWidth << "x" << sa.bestGridHeight
+              << " | nodes[0]=(" << (nodes.empty() ? -1 : nodes[0].x) << "," << (nodes.empty() ? -1 : nodes[0].y) << ")"
+              << " | bestState.nodes[0]=(" << (sa.bestState.nodes.empty() ? -1 : sa.bestState.nodes[0].x) 
+              << "," << (sa.bestState.nodes.empty() ? -1 : sa.bestState.nodes[0].y) << ")");
+    
     // Copy bestState nodes to external display vector
     nodes = sa.bestState.nodes;
     
@@ -173,6 +180,11 @@ bool applyBestState(CompactorSA& sa,
         // CLI path: Just refresh metrics, routing happens later
         sa.refreshState();
     }
+    
+    DEBUG_LOG("ApplyBest", "AFTER: grid=" << grid.width << "x" << grid.height 
+              << " | nodes[0]=(" << (nodes.empty() ? -1 : nodes[0].x) << "," << (nodes.empty() ? -1 : nodes[0].y) << ")"
+              << " | currentState.nodes[0]=(" << (sa.currentState.nodes.empty() ? -1 : sa.currentState.nodes[0].x)
+              << "," << (sa.currentState.nodes.empty() ? -1 : sa.currentState.nodes[0].y) << ")");
     
     return true;
 }
