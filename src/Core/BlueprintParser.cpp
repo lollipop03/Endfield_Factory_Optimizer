@@ -1,19 +1,22 @@
 /** @file BlueprintParser.cpp - Facility layout serialization and mock generation logic. */
 #include "BlueprintParser.h"
+#include "../Optimizer/Router.h"
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include <iostream>
 
 using json = nlohmann::json;
 
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Port, x, y, dx, dy)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(RoutedNet, netIdx, path, success, length, bends, intersections, srcPortIdx, dstPortIdx)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(FacilityNode, id, typeId, baseW, baseH, x, y, rotation, recipeId, connectedNodeIds)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(LogicNet, srcId, dstId, itemId, srcPortIdx, dstPortIdx)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(BlueprintParser::LayoutStats,
                                                 energy, wireLength, overlap, outOfBounds, unrouted, bends,
                                                 intersections, powerPenalty, gridWidth, gridHeight, isValid)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(BlueprintParser::OptimizerStateMetadata,
-                                                hasState, currentState, hasBestValidState, bestValidState,
-                                                bestValidNodes, bestValidGridWidth, bestValidGridHeight,
+                                                hasState, currentState, currentRouting, hasBestValidState, bestValidState,
+                                                bestValidNodes, bestValidRouting, bestValidGridWidth, bestValidGridHeight,
                                                 bestValidStateIsStale, iteration, temperature, isRunning)
 
 bool BlueprintParser::saveLayout(const Layout& layout, const std::string& path) {

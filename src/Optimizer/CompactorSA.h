@@ -82,6 +82,7 @@ public:
 
     struct LayoutState {
         std::vector<FacilityNode> nodes;
+        std::vector<RoutedNet> routing;
         int64_t energy = 1000000000000000LL;
         int curWireLen = 0;
         int curOverlap = 0;
@@ -103,6 +104,7 @@ public:
 
         void copyFrom(const LayoutState& other) {
             nodes = other.nodes;
+            routing = other.routing;
             energy = other.energy;
             curWireLen = other.curWireLen;
             curOverlap = other.curOverlap;

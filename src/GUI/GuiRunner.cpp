@@ -5,6 +5,7 @@
 #include "Core/GameData.h"
 #include "Core/BlueprintParser.h"
 #include "Core/LogicNet.h"
+#include "Core/Debug.h"
 #include "Optimizer/StateHelpers.h"
 #include "Optimizer/CompactorSA.h"
 #include "Optimizer/CompactorMT.h"
@@ -296,6 +297,15 @@ int run() {
                 } else {
                     sa.getLatestNodes(nodes);
                 }
+                
+                // Restore grid dimensions from bestState (stopAndRestoreBest restores positions, we restore grid)
+                if (sa.hasBestState() && sa.bestGridWidth > 0 && sa.bestGridHeight > 0) {
+                    grid.width = sa.bestGridWidth;
+                    grid.height = sa.bestGridHeight;
+                    DEBUG_LOG("GUI", "Optimization finished - restored grid to " 
+                              << grid.width << "x" << grid.height << " (bestGrid)");
+                }
+                
                 applyLPAndShrink();
             }
             updateRoutes();
