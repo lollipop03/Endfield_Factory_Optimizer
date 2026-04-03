@@ -406,6 +406,7 @@ void CompactorSA::recalculateNetMetrics(int& outUnrouted, int& outBends, int& ou
 void CompactorSA::syncState(const std::vector<FacilityNode>& externalNodes, const std::vector<RoutedNet>& routedNets) {
     std::unique_lock<std::shared_mutex> lock(stateMutex);
     currentState.nodes = externalNodes;
+    currentState.routing = routedNets;
     
     // Basic stats from nodes - all return int now
     currentState.curWireLen = calcWireLength();
@@ -443,6 +444,7 @@ void CompactorSA::syncState(const std::vector<FacilityNode>& externalNodes, cons
 
 void CompactorSA::refreshState() {
     std::unique_lock<std::shared_mutex> lock(stateMutex);
+    currentState.routing.clear(); // Clear routing since we're only updating metrics
     currentState.curWireLen = calcWireLength();
     currentState.curOverlap = calcOverlapArea();
     currentState.curOOB = grid ? grid->calcOutOfBoundsPenalty(currentState.nodes) : 0;

@@ -77,6 +77,7 @@ bool reconcileBestValidState(CompactorSA& sa,
                            (int64_t)sa.config.eta * intersections +
                            (int64_t)sa.config.theta * power;
 
+    sa.bestState.routing = bestRoutes;
     sa.bestState.curWireLen = wireLen;
     sa.bestState.curOverlap = overlap;
     sa.bestState.curOOB = oob;
@@ -111,6 +112,7 @@ BlueprintParser::OptimizerStateMetadata makeOptimizerStateMetadata(const Compact
     BlueprintParser::OptimizerStateMetadata meta;
     meta.hasState = true;
     meta.currentState = makeStatsFromState(sa.currentState);
+    meta.currentRouting = sa.currentState.routing;
     
     // Check if bestState is perfectly valid (all penalties zero)
     const bool bestLooksValid =
@@ -127,6 +129,7 @@ BlueprintParser::OptimizerStateMetadata makeOptimizerStateMetadata(const Compact
         meta.hasBestValidState = true;  // Has a best state (not necessarily perfect)
         meta.bestValidState = makeStatsFromState(sa.bestState);
         meta.bestValidNodes = sa.bestState.nodes;
+        meta.bestValidRouting = sa.bestState.routing;
         meta.bestValidGridWidth = sa.bestGridWidth;
         meta.bestValidGridHeight = sa.bestGridHeight;
         meta.bestValidStateIsStale = !bestLooksValid || sa.bestStateIsStale;
@@ -198,6 +201,7 @@ bool restoreBestStateFromMetadata(CompactorSA& sa,
     
     // Restore all bestState fields from metadata
     sa.bestState.nodes = savedState.bestValidNodes;
+    sa.bestState.routing = savedState.bestValidRouting;
     sa.bestState.energy = savedState.bestValidState.energy;
     sa.bestState.curWireLen = savedState.bestValidState.wireLength;
     sa.bestState.curOverlap = savedState.bestValidState.overlap;
