@@ -172,25 +172,16 @@ int run() {
             sa.reset();
         }
         if (gui.requestApplyBest) {
-            // Apply bestState if available
-            if (sa.hasBestState()) {
-                nodes = sa.bestState.nodes;
-                sa.currentState = sa.bestState;
-                
-                // Restore grid dimensions from when bestState was saved
-                if (sa.bestGridWidth > 0 && sa.bestGridHeight > 0) {
-                    grid.width = sa.bestGridWidth;
-                    grid.height = sa.bestGridHeight;
-                    gui.gridWidth = grid.width;
-                    gui.gridHeight = grid.height;
-                }
-                
-                // Recalculate routing and refresh state
+            // GUI-specific: Call core logic helper to apply bestState
+            if (OptimizerHelpers::applyBestState(sa, grid, nodes, nets, true, gui.saConfig.enableDynamicPorts)) {
+                // GUI-specific: Update visual state after core logic completes
+                gui.gridWidth = grid.width;
+                gui.gridHeight = grid.height;
                 routingDirty = true;
                 updateRoutes(true);
-                sa.refreshState();
                 gui.isStale = false;
             }
+            gui.requestApplyBest = false;
         }
         if (gui.requestSave) {
             // Force exact route/stat sync before serializing metadata.

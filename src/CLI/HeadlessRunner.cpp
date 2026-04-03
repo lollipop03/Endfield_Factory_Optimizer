@@ -68,26 +68,18 @@ int run(const CLI::Arguments& args) {
     // Choose optimization method based on threads argument
     if (args.threads > 0) {
         // MT-SA mode - does NOT call sa.start() because mt.runParallel handles initialization
-        // Restore bestState BEFORE MT-SA so it can be preserved
-        if (savedBestState.hasBestValidState && !savedBestState.bestValidNodes.empty()) {
+        // CLI-specific: Restore bestState BEFORE MT-SA so it can be preserved
+        if (OptimizerHelpers::restoreBestStateFromMetadata(sa, savedBestState)) {
+            // CLI-specific: Report restoration success
             std::cout << "Restoring best valid state from saved layout...\n";
-            sa.bestState.nodes = savedBestState.bestValidNodes;
-            sa.bestState.energy = savedBestState.bestValidState.energy;
-            sa.bestState.curWireLen = savedBestState.bestValidState.wireLength;
-            sa.bestState.curOverlap = savedBestState.bestValidState.overlap;
-            sa.bestState.curOOB = savedBestState.bestValidState.outOfBounds;
-            sa.bestState.curUnrouted = savedBestState.bestValidState.unrouted;
-            sa.bestState.curBends = savedBestState.bestValidState.bends;
-            sa.bestState.curIntersections = savedBestState.bestValidState.intersections;
-            sa.bestState.curPowerPenalty = savedBestState.bestValidState.powerPenalty;
-            sa.bestState.gridW = savedBestState.bestValidState.gridWidth;
-            sa.bestState.gridH = savedBestState.bestValidState.gridHeight;
-            sa.bestGridWidth = savedBestState.bestValidGridWidth;
-            sa.bestGridHeight = savedBestState.bestValidGridHeight;
-            sa.bestStateIsStale = savedBestState.bestValidStateIsStale;
             std::cout << "  Restored best state: energy=" << sa.bestState.energy 
                       << ", nodes=" << sa.bestState.nodes.size()
                       << ", grid=" << sa.bestGridWidth << "x" << sa.bestGridHeight << "\n";
+            
+            // CLI-specific: Validation warnings
+            if (savedBestState.bestValidStateIsStale) {
+                std::cout << "  Note: Restored state marked as stale (may need revalidation)\n";
+            }
         }
         
         std::cout << "Using MT-SA with " << args.threads << " threads\n";
@@ -100,26 +92,18 @@ int run(const CLI::Arguments& args) {
         // Single-SA mode
         sa.start(); // This clears bestState, so we restore after
         
-        // Restore bestState AFTER sa.start() (which clears it)
-        if (savedBestState.hasBestValidState && !savedBestState.bestValidNodes.empty()) {
+        // CLI-specific: Restore bestState AFTER sa.start() (which clears it)
+        if (OptimizerHelpers::restoreBestStateFromMetadata(sa, savedBestState)) {
+            // CLI-specific: Report restoration success
             std::cout << "Restoring best valid state from saved layout...\n";
-            sa.bestState.nodes = savedBestState.bestValidNodes;
-            sa.bestState.energy = savedBestState.bestValidState.energy;
-            sa.bestState.curWireLen = savedBestState.bestValidState.wireLength;
-            sa.bestState.curOverlap = savedBestState.bestValidState.overlap;
-            sa.bestState.curOOB = savedBestState.bestValidState.outOfBounds;
-            sa.bestState.curUnrouted = savedBestState.bestValidState.unrouted;
-            sa.bestState.curBends = savedBestState.bestValidState.bends;
-            sa.bestState.curIntersections = savedBestState.bestValidState.intersections;
-            sa.bestState.curPowerPenalty = savedBestState.bestValidState.powerPenalty;
-            sa.bestState.gridW = savedBestState.bestValidState.gridWidth;
-            sa.bestState.gridH = savedBestState.bestValidState.gridHeight;
-            sa.bestGridWidth = savedBestState.bestValidGridWidth;
-            sa.bestGridHeight = savedBestState.bestValidGridHeight;
-            sa.bestStateIsStale = savedBestState.bestValidStateIsStale;
             std::cout << "  Restored best state: energy=" << sa.bestState.energy 
                       << ", nodes=" << sa.bestState.nodes.size()
                       << ", grid=" << sa.bestGridWidth << "x" << sa.bestGridHeight << "\n";
+            
+            // CLI-specific: Validation warnings
+            if (savedBestState.bestValidStateIsStale) {
+                std::cout << "  Note: Restored state marked as stale (may need revalidation)\n";
+            }
         }
         
         int lastReport = 0;
@@ -183,15 +167,19 @@ int run(const CLI::Arguments& args) {
     std::cout << "Final energy: " << sa.currentState.energy << "\n";
     std::cout << "Final grid: " << grid.width << "x" << grid.height << "\n";
     
-    // Apply best state if available
-    if (sa.hasBestState()) {
-        nodes = sa.bestState.nodes;
-        if (sa.bestGridWidth > 0 && sa.bestGridHeight > 0) {
-            grid.width = sa.bestGridWidth;
-            grid.height = sa.bestGridHeight;
-        }
+    // CLI-specific: Call core logic helper to apply bestState
+    if (OptimizerHelpers::applyBestState(sa, grid, nodes, nets, false, config.enableDynamicPorts)) {
+        // CLI-specific: Report what happened
         std::cout << "Applied best valid state (energy: " << sa.bestState.energy << ")\n";
+        
+        // CLI-specific: Validation warnings
+        if (sa.bestState.curUnrouted > 0) {
+            std::cout << "  Note: Best state has " << sa.bestState.curUnrouted << " unrouted nets\n";
+        }
+    } else {
+        std::cout << "  Note: No best state available\n";
     }
+    
     // LP compaction if enabled and valid
     if (args.enableLP) {
         const float overlap = sa.calcOverlapArea();

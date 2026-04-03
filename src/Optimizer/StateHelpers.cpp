@@ -139,4 +139,72 @@ BlueprintParser::OptimizerStateMetadata makeOptimizerStateMetadata(const Compact
     return meta;
 }
 
+bool applyBestState(CompactorSA& sa,
+                   FixedOutlineGrid& grid,
+                   std::vector<FacilityNode>& nodes,
+                   const std::vector<LogicNet>& nets,
+                   bool recalculateRouting,
+                   bool enableDynamicPorts) {
+    // Check if bestState exists
+    if (!sa.hasBestState()) {
+        return false;
+    }
+    
+    // Copy bestState nodes to external display vector
+    nodes = sa.bestState.nodes;
+    
+    // Copy bestState to currentState (THIS FIXES THE GUI BUG)
+    // The GUI was updating nodes but not currentState, so getLatestNodes() returned stale positions
+    sa.currentState = sa.bestState;
+    
+    // Restore grid dimensions from when bestState was saved
+    if (sa.bestGridWidth > 0 && sa.bestGridHeight > 0) {
+        grid.width = sa.bestGridWidth;
+        grid.height = sa.bestGridHeight;
+    }
+    
+    // Update state metrics based on routing strategy
+    if (recalculateRouting) {
+        // GUI path: Recalculate routing for immediate visual feedback
+        auto routedNets = Router::routeAll(nodes, nets, grid.width, grid.height,
+                                          sa.config.zeta, sa.config.eta, enableDynamicPorts);
+        sa.syncState(nodes, routedNets);
+    } else {
+        // CLI path: Just refresh metrics, routing happens later
+        sa.refreshState();
+    }
+    
+    return true;
+}
+
+bool restoreBestStateFromMetadata(CompactorSA& sa,
+                                  const BlueprintParser::OptimizerStateMetadata& savedState) {
+    // Check if saved metadata has valid bestState
+    if (!savedState.hasBestValidState || savedState.bestValidNodes.empty()) {
+        return false;
+    }
+    
+    // Restore all bestState fields from metadata
+    sa.bestState.nodes = savedState.bestValidNodes;
+    sa.bestState.energy = savedState.bestValidState.energy;
+    sa.bestState.curWireLen = savedState.bestValidState.wireLength;
+    sa.bestState.curOverlap = savedState.bestValidState.overlap;
+    sa.bestState.curOOB = savedState.bestValidState.outOfBounds;
+    sa.bestState.curUnrouted = savedState.bestValidState.unrouted;
+    sa.bestState.curBends = savedState.bestValidState.bends;
+    sa.bestState.curIntersections = savedState.bestValidState.intersections;
+    sa.bestState.curPowerPenalty = savedState.bestValidState.powerPenalty;
+    sa.bestState.gridW = savedState.bestValidState.gridWidth;
+    sa.bestState.gridH = savedState.bestValidState.gridHeight;
+    
+    // Restore grid dimensions
+    sa.bestGridWidth = savedState.bestValidGridWidth;
+    sa.bestGridHeight = savedState.bestValidGridHeight;
+    
+    // Restore stale flag
+    sa.bestStateIsStale = savedState.bestValidStateIsStale;
+    
+    return true;
+}
+
 } // namespace OptimizerHelpers
