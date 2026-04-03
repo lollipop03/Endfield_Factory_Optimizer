@@ -330,10 +330,10 @@ int run() {
             ), nets.end());
             nodes.erase(nodes.begin() + res.targetNodeIdx);
             
-            sa.invalidateBestState();
+            sa.invalidateBestState(); // Structural change: facility removed
             refreshOptimizer();
         } else if (res.nodeMoved) {
-            sa.invalidateBestState();
+            // Node movement is NOT a structural change - bestState remains valid
             sa.syncState(nodes); // Keep basic stats up to date while dragging
             gui.isStale = true;
             markRoutingDirty();
@@ -341,19 +341,19 @@ int run() {
 
         // Process drag-and-drop connections
         if (processConnectionRequest(nodes, nets, appWindow.reqConnect)) {
-            sa.invalidateBestState();
+            sa.invalidateBestState(); // Structural change: connection added
             refreshOptimizer();
         }
 
         // Process deletion of connections via right-click
         if (processDeleteRequest(nodes, nets, appWindow.reqDelete)) {
-            sa.invalidateBestState();
+            sa.invalidateBestState(); // Structural change: connection deleted
             refreshOptimizer();
         }
 
         // Process rotation of facility via right-click
         if (processRotateRequest(nodes, appWindow.reqRotate)) {
-            sa.invalidateBestState();
+            // Rotation is NOT a structural change - bestState remains valid
             refreshOptimizer();
         }
 
