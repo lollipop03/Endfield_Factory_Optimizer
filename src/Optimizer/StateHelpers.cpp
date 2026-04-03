@@ -101,19 +101,17 @@ void ensureBestValidState(CompactorSA& sa,
     if (sa.bestState.nodes.empty()) {
         return;
     }
-    const bool valid = reconcileBestValidState(sa, grid, nets, enableDynamicPorts);
-    if (!valid) {
-        sa.bestState.clear();
-        sa.bestGridWidth = -1;
-        sa.bestGridHeight = -1;
-        sa.bestStateIsStale = false;
-    }
+    // Just reconcile metrics; do NOT clear bestState even if not perfectly valid
+    // The bestState might be from a previous run and should be preserved
+    reconcileBestValidState(sa, grid, nets, enableDynamicPorts);
 }
 
 BlueprintParser::OptimizerStateMetadata makeOptimizerStateMetadata(const CompactorSA& sa) {
     BlueprintParser::OptimizerStateMetadata meta;
     meta.hasState = true;
     meta.currentState = makeStatsFromState(sa.currentState);
+    
+    // Check if bestState is perfectly valid (all penalties zero)
     const bool bestLooksValid =
         !sa.bestState.nodes.empty() &&
         !sa.bestStateIsStale &&
@@ -121,14 +119,20 @@ BlueprintParser::OptimizerStateMetadata makeOptimizerStateMetadata(const Compact
         sa.bestState.curOOB == 0 &&
         sa.bestState.curUnrouted == 0 &&
         sa.bestState.curPowerPenalty == 0;
-    meta.hasBestValidState = bestLooksValid;
-    if (bestLooksValid) {
+    
+    // Always save bestState if it has nodes (preserves loaded states across runs)
+    // Mark as "valid" only if it meets all constraints
+    if (!sa.bestState.nodes.empty()) {
+        meta.hasBestValidState = true;  // Has a best state (not necessarily perfect)
         meta.bestValidState = makeStatsFromState(sa.bestState);
         meta.bestValidNodes = sa.bestState.nodes;
         meta.bestValidGridWidth = sa.bestGridWidth;
         meta.bestValidGridHeight = sa.bestGridHeight;
+        meta.bestValidStateIsStale = !bestLooksValid || sa.bestStateIsStale;
+    } else {
+        meta.hasBestValidState = false;
     }
-    meta.bestValidStateIsStale = sa.bestStateIsStale;
+    
     meta.iteration = sa.iterationCount.load();
     meta.temperature = sa.temperature;
     meta.isRunning = sa.isRunning;

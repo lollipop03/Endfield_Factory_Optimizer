@@ -55,6 +55,9 @@ int run(const CLI::Arguments& args) {
                                                           config.zeta, config.eta, config.enableDynamicPorts);
     sa.syncState(nodes, routedNets);
     
+    // Save loaded bestState for restoration after sa.start()
+    BlueprintParser::OptimizerStateMetadata savedBestState = layout.optimizerState;
+    
     std::cout << "\nStarting optimization...\n";
     std::cout << "Initial energy: " << sa.currentState.energy << "\n";
     std::cout << "  Overlap: " << sa.currentState.curOverlap << "\n";
@@ -62,12 +65,31 @@ int run(const CLI::Arguments& args) {
     std::cout << "  Unrouted nets: " << sa.currentState.curUnrouted << "\n";
     std::cout << "\n";
     
-    // Start optimization
-    sa.start();
-    
     // Choose optimization method based on threads argument
     if (args.threads > 0) {
-        // MT-SA mode
+        // MT-SA mode - does NOT call sa.start() because mt.runParallel handles initialization
+        // Restore bestState BEFORE MT-SA so it can be preserved
+        if (savedBestState.hasBestValidState && !savedBestState.bestValidNodes.empty()) {
+            std::cout << "Restoring best valid state from saved layout...\n";
+            sa.bestState.nodes = savedBestState.bestValidNodes;
+            sa.bestState.energy = savedBestState.bestValidState.energy;
+            sa.bestState.curWireLen = savedBestState.bestValidState.wireLength;
+            sa.bestState.curOverlap = savedBestState.bestValidState.overlap;
+            sa.bestState.curOOB = savedBestState.bestValidState.outOfBounds;
+            sa.bestState.curUnrouted = savedBestState.bestValidState.unrouted;
+            sa.bestState.curBends = savedBestState.bestValidState.bends;
+            sa.bestState.curIntersections = savedBestState.bestValidState.intersections;
+            sa.bestState.curPowerPenalty = savedBestState.bestValidState.powerPenalty;
+            sa.bestState.gridW = savedBestState.bestValidState.gridWidth;
+            sa.bestState.gridH = savedBestState.bestValidState.gridHeight;
+            sa.bestGridWidth = savedBestState.bestValidGridWidth;
+            sa.bestGridHeight = savedBestState.bestValidGridHeight;
+            sa.bestStateIsStale = savedBestState.bestValidStateIsStale;
+            std::cout << "  Restored best state: energy=" << sa.bestState.energy 
+                      << ", nodes=" << sa.bestState.nodes.size()
+                      << ", grid=" << sa.bestGridWidth << "x" << sa.bestGridHeight << "\n";
+        }
+        
         std::cout << "Using MT-SA with " << args.threads << " threads\n";
         CompactorMT mt;
         mt.runParallel(sa, args.threads, args.iterations);
@@ -76,6 +98,30 @@ int run(const CLI::Arguments& args) {
         sa.getLatestNodes(nodes);
     } else {
         // Single-SA mode
+        sa.start(); // This clears bestState, so we restore after
+        
+        // Restore bestState AFTER sa.start() (which clears it)
+        if (savedBestState.hasBestValidState && !savedBestState.bestValidNodes.empty()) {
+            std::cout << "Restoring best valid state from saved layout...\n";
+            sa.bestState.nodes = savedBestState.bestValidNodes;
+            sa.bestState.energy = savedBestState.bestValidState.energy;
+            sa.bestState.curWireLen = savedBestState.bestValidState.wireLength;
+            sa.bestState.curOverlap = savedBestState.bestValidState.overlap;
+            sa.bestState.curOOB = savedBestState.bestValidState.outOfBounds;
+            sa.bestState.curUnrouted = savedBestState.bestValidState.unrouted;
+            sa.bestState.curBends = savedBestState.bestValidState.bends;
+            sa.bestState.curIntersections = savedBestState.bestValidState.intersections;
+            sa.bestState.curPowerPenalty = savedBestState.bestValidState.powerPenalty;
+            sa.bestState.gridW = savedBestState.bestValidState.gridWidth;
+            sa.bestState.gridH = savedBestState.bestValidState.gridHeight;
+            sa.bestGridWidth = savedBestState.bestValidGridWidth;
+            sa.bestGridHeight = savedBestState.bestValidGridHeight;
+            sa.bestStateIsStale = savedBestState.bestValidStateIsStale;
+            std::cout << "  Restored best state: energy=" << sa.bestState.energy 
+                      << ", nodes=" << sa.bestState.nodes.size()
+                      << ", grid=" << sa.bestGridWidth << "x" << sa.bestGridHeight << "\n";
+        }
+        
         int lastReport = 0;
         int reportInterval = args.iterations / 20; // Report 20 times during run
         if (reportInterval < 1000) reportInterval = 1000;
@@ -146,7 +192,6 @@ int run(const CLI::Arguments& args) {
         }
         std::cout << "Applied best valid state (energy: " << sa.bestState.energy << ")\n";
     }
-    
     // LP compaction if enabled and valid
     if (args.enableLP) {
         const float overlap = sa.calcOverlapArea();
@@ -177,16 +222,23 @@ int run(const CLI::Arguments& args) {
     sa.syncState(nodes, routedNets);
 
     // Ensure best-valid state metadata is up to date at save time
+    // Only reconcile if we modified bestState during this run
     const bool currentValid =
         (sa.currentState.curOverlap == 0 && sa.currentState.curOOB == 0 &&
          sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0);
+    bool bestStateWasModified = false;
     if (currentValid && (!sa.hasBestState() || sa.currentState.energy < sa.bestState.energy || sa.bestStateIsStale)) {
         sa.bestState = sa.currentState;
         sa.bestGridWidth = grid.width;
         sa.bestGridHeight = grid.height;
         sa.bestStateIsStale = false;
+        bestStateWasModified = true;
     }
-    OptimizerHelpers::ensureBestValidState(sa, grid, nets, config.enableDynamicPorts);
+    // Only reconcile metrics if we created/updated bestState in this run
+    // (Otherwise preserve exact loaded metrics to avoid routing non-determinism)
+    if (bestStateWasModified) {
+        OptimizerHelpers::ensureBestValidState(sa, grid, nets, config.enableDynamicPorts);
+    }
     
     // Final statistics
     std::cout << "\nFinal Statistics:\n";

@@ -295,11 +295,16 @@ int run() {
             sa.syncState(nodes, routedNets); // Ensure OOB and stats are updated for new grid size
             markRoutingDirty();
             gui.boundsChanged = false;
-        } else if (!sa.isRunning) {
+        } else if (!sa.isRunning && !mt.isRunning()) {
             lastRouteUpdateTime = 0.0;
             if (wasRunning) {
                 wasRunning = false;
-                // SA just finished. Run LP compaction if valid
+                // SA/MT-SA just finished. Update nodes from final state and run LP compaction if valid
+                if (mt.isRunning()) {
+                    mt.getLatestNodes(sa, nodes);
+                } else {
+                    sa.getLatestNodes(nodes);
+                }
                 applyLPAndShrink();
             }
             updateRoutes();
