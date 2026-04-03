@@ -103,9 +103,15 @@ void ensureBestValidState(CompactorSA& sa,
     if (sa.bestState.nodes.empty()) {
         return;
     }
-    // Just reconcile metrics; do NOT clear bestState even if not perfectly valid
-    // The bestState might be from a previous run and should be preserved
-    reconcileBestValidState(sa, grid, nets, enableDynamicPorts);
+    
+    // Only reconcile if routing is missing
+    // DON'T reconcile stale states - routing is non-deterministic and we'd lose the original solution
+    // Stale states should be preserved as-is (they represent best effort from previous runs)
+    if (sa.bestState.routing.empty()) {
+        // Routing is missing - need to recalculate it
+        reconcileBestValidState(sa, grid, nets, enableDynamicPorts);
+    }
+    // If bestState has routing (even if stale), leave it alone!
 }
 
 BlueprintParser::OptimizerStateMetadata makeOptimizerStateMetadata(const CompactorSA& sa) {

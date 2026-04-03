@@ -76,6 +76,11 @@ int run(const CLI::Arguments& args) {
                       << ", nodes=" << sa.bestState.nodes.size()
                       << ", grid=" << sa.bestGridWidth << "x" << sa.bestGridHeight << "\n";
             
+            // CRITICAL: Copy bestState to currentState so MT-SA workers start from the restored solution
+            // Workers copy from currentState (CompactorMT line 46), not bestState
+            // If we don't do this, workers start with the wrong node positions and routing
+            sa.currentState = sa.bestState;
+            
             // CLI-specific: Validation warnings
             if (savedBestState.bestValidStateIsStale) {
                 std::cout << "  Note: Restored state marked as stale (may need revalidation)\n";
@@ -222,9 +227,12 @@ int run(const CLI::Arguments& args) {
         sa.bestStateIsStale = false;
         bestStateWasModified = true;
     }
-    // Only reconcile metrics if we created/updated bestState in this run
-    // (Otherwise preserve exact loaded metrics to avoid routing non-determinism)
+    // Reconcile metrics if we created/updated bestState in this run
+    // Or ensure routing is populated if bestState exists but has no routing
     if (bestStateWasModified) {
+        OptimizerHelpers::ensureBestValidState(sa, grid, nets, config.enableDynamicPorts);
+    } else if (sa.hasBestState() && sa.bestState.routing.empty()) {
+        // Restore routing for loaded bestState before saving
         OptimizerHelpers::ensureBestValidState(sa, grid, nets, config.enableDynamicPorts);
     }
     

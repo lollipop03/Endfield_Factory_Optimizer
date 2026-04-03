@@ -1,4 +1,5 @@
 #include "CompactorMT.h"
+#include "../Core/Debug.h"
 #include <algorithm>
 #include <cmath>
 #include <thread>
@@ -23,11 +24,14 @@ void CompactorMT::runParallel(CompactorSA& sa, int nthreads, int totalSteps) {
     sa.temperature = sa.config.initialTemp;
     sa.iterationCount.store(0, std::memory_order_relaxed);
     
-    // Preserve existing best state if valid, or save current state if valid
-    // (Don't unconditionally clear - we may already have a good solution)
-    sa.refreshState();
-    if (!sa.hasBestState()) {
-        // No best state yet, check if current state is valid and save it
+    // Preserve existing best state (even if marked stale), or save current state if valid
+    // (Don't unconditionally clear - we may already have a loaded solution from previous run)
+    // NOTE: Don't call sa.refreshState() here if currentState was just restored from bestState
+    // because refreshState() recalculates routing which is non-deterministic and will destroy
+    // the loaded solution. The caller (HeadlessRunner) should ensure currentState is in sync.
+    if (sa.bestState.nodes.empty()) {
+        // No best state yet - refresh currentState and check if it's valid
+        sa.refreshState();
         if (sa.currentState.curOverlap == 0 && sa.currentState.curOOB == 0 && 
             sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0) {
             sa.bestState = sa.currentState;
@@ -36,7 +40,7 @@ void CompactorMT::runParallel(CompactorSA& sa, int nthreads, int totalSteps) {
             sa.bestStateIsStale = false;
         }
     }
-    // If we have a valid best state, keep it - MT-SA will only update if it finds better
+    // If we have a best state (even if stale/imperfect), keep it - MT-SA will update if it finds better
 
     // Pre-allocate worker states (avoids allocation during optimization)
     workerStates.clear();
@@ -82,8 +86,25 @@ void CompactorMT::runParallel(CompactorSA& sa, int nthreads, int totalSteps) {
 
     isParallelRunning.store(false, std::memory_order_relaxed);
     
+#ifdef DEBUG_OUTPUT
+    // Validation: Ensure we have a best state before attempting restore
+    if (sa.bestState.nodes.empty()) {
+        DEBUG_LOG("MT-SA", "WARNING: MT-SA completed but no best state exists!");
+    } else {
+        DEBUG_LOG("MT-SA", "MT-SA completed with best state | Energy: " << sa.bestState.energy
+                  << " | Valid: " << (sa.hasBestState() ? "yes" : "no"));
+    }
+#endif
+    
     // Restore best state to current state (matches single-SA behavior)
     sa.stopAndRestoreBest();
+    
+    // Also restore grid dimensions from bestState (critical for GUI/CLI consistency)
+    if (sa.grid && sa.hasBestState() && sa.bestGridWidth > 0 && sa.bestGridHeight > 0) {
+        sa.grid->width = sa.bestGridWidth;
+        sa.grid->height = sa.bestGridHeight;
+        DEBUG_LOG("MT-SA", "Restored grid dimensions to " << sa.bestGridWidth << "x" << sa.bestGridHeight);
+    }
 }
 
 void CompactorMT::stopAndWait() {

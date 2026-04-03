@@ -71,18 +71,29 @@ void CompactorSA::start() {
     
     isRunning = true;
     iterationCount = 0;
-    bestState.clear();
+    
+    // Don't clear bestState if it was loaded from a saved layout (preserve user's work)
+    // Only clear if starting fresh
+    if (bestState.nodes.empty()) {
+        bestState.clear();
+    }
     bestGridWidth = grid ? grid->width : -1;
     bestGridHeight = grid ? grid->height : -1;
 
-    // If initial is already valid, save it
+    // If no best state exists and initial state is valid, save it
+    // This preserves manually-placed valid layouts in GUI mode
     refreshState();
-    if (currentState.curOverlap == 0 && currentState.curOOB == 0 && currentState.curUnrouted == 0 && currentState.curPowerPenalty == 0) {
-        bestState = currentState;
-        bestGridWidth = grid ? grid->width : -1;
-        bestGridHeight = grid ? grid->height : -1;
-        bestStateIsStale = false;
-        DEBUG_LOG("SA", "Initial state is valid, saved as best state");
+    if (bestState.nodes.empty()) {
+        if (currentState.curOverlap == 0 && currentState.curOOB == 0 && 
+            currentState.curUnrouted == 0 && currentState.curPowerPenalty == 0) {
+            bestState = currentState;
+            bestGridWidth = grid ? grid->width : -1;
+            bestGridHeight = grid ? grid->height : -1;
+            bestStateIsStale = false;
+            DEBUG_LOG("SA", "Initial state is valid, saved as best state (energy: " << currentState.energy << ")");
+        }
+    } else {
+        DEBUG_LOG("SA", "Preserving existing best state (energy: " << bestState.energy << ")");
     }
 
     snapshotState = currentState.nodes;
@@ -511,7 +522,26 @@ void CompactorSA::runHeadless(int totalSteps) {
 
 void CompactorSA::stopAndRestoreBest() {
     if (!bestState.nodes.empty()) {
+        DEBUG_LOG("SA", "RESTORING BEST STATE | Energy: " << bestState.energy 
+                  << " | Nodes: " << bestState.nodes.size()
+                  << " | Routing: " << bestState.routing.size()
+                  << " | Grid: " << bestGridWidth << "x" << bestGridHeight);
         currentState = bestState;
+        DEBUG_LOG("SA", "After restore | Current energy: " << currentState.energy
+                  << " | Current nodes: " << currentState.nodes.size());
+        
+#ifdef DEBUG_OUTPUT
+        // Validation: Ensure currentState matches bestState after restoration
+        if (currentState.energy != bestState.energy) {
+            DEBUG_LOG("SA", "ERROR: Energy mismatch after restore! Current: " 
+                      << currentState.energy << " vs Best: " << bestState.energy);
+        }
+        if (currentState.nodes.size() != bestState.nodes.size()) {
+            DEBUG_LOG("SA", "ERROR: Node count mismatch after restore!");
+        }
+#endif
+    } else {
+        DEBUG_LOG("SA", "WARNING: No best state to restore!");
     }
     isRunning = false;
 }
@@ -732,10 +762,14 @@ void CompactorSA::syncPush(const ThreadState& local, float localT) {
 
         // Validity check (overlap, OOB, unrouted, power)
         if (local.curOverlap == 0 && local.curOOB == 0 && local.curUnrouted == 0 && local.curPowerPenalty == 0) {
-            if (currentState.energy < bestState.energy) {
-                bestState.copyFrom(currentState);
+            // Compare local energy directly with bestState (not currentState which we just updated)
+            if (local.energy < bestState.energy) {
+                bestState.copyFrom(local);
                 bestGridWidth = grid->width;
                 bestGridHeight = grid->height;
+                bestStateIsStale = false; // Mark as fresh since we found a valid state
+                DEBUG_LOG("MT-SA", "NEW BEST STATE | Energy: " << local.energy 
+                          << " | Grid: " << grid->width << "x" << grid->height);
             }
         }
     }
