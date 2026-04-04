@@ -1,5 +1,6 @@
 #include "HeadlessRunner.h"
 #include "Core/BlueprintParser.h"
+#include "Core/Debug.h"
 #include "Core/LogicNet.h"
 #include "Optimizer/FixedOutlineGrid.h"
 #include "Optimizer/CompactorSA.h"
@@ -13,6 +14,9 @@
 namespace Headless {
 
 int run(const CLI::Arguments& args) {
+    // Enable debug output if compiled with DEBUG_OUTPUT
+    Debug::setOutputEnabled(true);
+    
     std::cout << "=== Endfield Factory Optimizer - Headless Mode ===\n";
     std::cout << "Input:  " << args.inputFile << "\n";
     std::cout << "Output: " << args.outputFile << "\n";
@@ -210,17 +214,45 @@ int run(const CLI::Arguments& args) {
     }
 
     // Final routing + exact state sync for output stats/metadata correction
-    routedNets = Router::routeAll(nodes, nets, grid.width, grid.height,
-                                  config.zeta, config.eta, config.enableDynamicPorts);
+    // IMPORTANT: Only recalculate if bestState doesn't have routing (to avoid A* non-determinism)
+    if (sa.hasBestState() && !sa.bestState.routing.empty()) {
+        // Use saved routing from bestState (avoid recalculation which may differ)
+        DEBUG_LOG("CLI", "Using preserved routing from bestState (" << sa.bestState.routing.size() << " nets)");
+        routedNets = sa.bestState.routing;
+        // Ensure nodes match bestState (should already be true after applyBestState)
+        nodes = sa.bestState.nodes;
+        grid.width = sa.bestGridWidth > 0 ? sa.bestGridWidth : grid.width;
+        grid.height = sa.bestGridHeight > 0 ? sa.bestGridHeight : grid.height;
+    } else {
+        // No bestState routing - recalculate from current positions
+        DEBUG_LOG("CLI", "Recalculating routing (no bestState routing available)");
+        routedNets = Router::routeAll(nodes, nets, grid.width, grid.height,
+                                      config.zeta, config.eta, config.enableDynamicPorts);
+    }
     sa.syncState(nodes, routedNets);
 
     // Ensure best-valid state metadata is up to date at save time
-    // Only reconcile if we modified bestState during this run
+    // CRITICAL: Never overwrite a valid bestState with an invalid one!
     const bool currentValid =
         (sa.currentState.curOverlap == 0 && sa.currentState.curOOB == 0 &&
          sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0);
+    const bool bestIsValid =
+        sa.hasBestState() &&
+        sa.bestState.curOverlap == 0 && sa.bestState.curOOB == 0 &&
+        sa.bestState.curUnrouted == 0 && sa.bestState.curPowerPenalty == 0;
+    
+    DEBUG_LOG("CLI", "Before final bestState update: currentValid=" << currentValid 
+              << ", bestIsValid=" << bestIsValid
+              << ", current.energy=" << sa.currentState.energy
+              << ", best.energy=" << (sa.hasBestState() ? sa.bestState.energy : -1));
+    
     bool bestStateWasModified = false;
-    if (currentValid && (!sa.hasBestState() || sa.currentState.energy < sa.bestState.energy || sa.bestStateIsStale)) {
+    // Only update bestState if:
+    // 1. currentState is valid AND
+    // 2. EITHER we don't have a valid bestState yet, OR currentState is better
+    // NEVER overwrite a valid bestState with invalid currentState!
+    if (currentValid && (!bestIsValid || sa.currentState.energy < sa.bestState.energy || sa.bestStateIsStale)) {
+        DEBUG_LOG("CLI", "Updating bestState from currentState (energy: " << sa.currentState.energy << ")");
         sa.bestState = sa.currentState;
         sa.bestGridWidth = grid.width;
         sa.bestGridHeight = grid.height;

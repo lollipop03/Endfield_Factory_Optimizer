@@ -91,4 +91,16 @@ bool applyBestState(CompactorSA& sa,
 bool restoreBestStateFromMetadata(CompactorSA& sa,
                                   const BlueprintParser::OptimizerStateMetadata& savedState);
 
+/**
+ * @brief Attempts to update bestState with a candidate state if it's better and valid
+ * @details SHARED LOGIC: Used by both ST-SA (perturbRandom) and MT-SA (syncPush).
+ *          Only updates bestState if candidate is:
+ *          1. Valid (overlap=0, OOB=0, unrouted=0, power=0)
+ *          2. Better energy than current bestState
+ * @param sa Simulated annealing optimizer instance
+ * @param candidate Candidate state to potentially promote to bestState
+ * @return true if bestState was updated, false otherwise
+ */
+bool tryUpdateBestState(CompactorSA& sa, const CompactorSA::LayoutState& candidate);
+
 } // namespace OptimizerHelpers

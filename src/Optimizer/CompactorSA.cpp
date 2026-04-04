@@ -5,6 +5,7 @@
  * allele diversity in conservation schemes," Mathematical Biosciences.
  */
 #include "CompactorSA.h"
+#include "StateHelpers.h"
 #include "../Core/Debug.h"
 #include "Router.h"
 #include <algorithm>
@@ -84,12 +85,8 @@ void CompactorSA::start() {
     // This preserves manually-placed valid layouts in GUI mode
     refreshState();
     if (bestState.nodes.empty()) {
-        if (currentState.curOverlap == 0 && currentState.curOOB == 0 && 
-            currentState.curUnrouted == 0 && currentState.curPowerPenalty == 0) {
-            bestState = currentState;
-            bestGridWidth = grid ? grid->width : -1;
-            bestGridHeight = grid ? grid->height : -1;
-            bestStateIsStale = false;
+        // Use shared helper to check if initial state should be saved as best
+        if (OptimizerHelpers::tryUpdateBestState(*this, currentState)) {
             DEBUG_LOG("SA", "Initial state is valid, saved as best state (energy: " << currentState.energy << ")");
         }
     } else {
@@ -521,11 +518,20 @@ void CompactorSA::runHeadless(int totalSteps) {
 }
 
 void CompactorSA::stopAndRestoreBest() {
-    if (!bestState.nodes.empty()) {
+    // Only restore if we have a valid best state
+    // Check validity explicitly (not just node count or energy)
+    const bool bestIsValid = !bestState.nodes.empty() && 
+                             bestState.curOverlap == 0 && 
+                             bestState.curOOB == 0 && 
+                             bestState.curUnrouted == 0 && 
+                             bestState.curPowerPenalty == 0;
+    
+    if (bestIsValid) {
         DEBUG_LOG("SA", "RESTORING BEST STATE | Energy: " << bestState.energy 
                   << " | Nodes: " << bestState.nodes.size()
                   << " | Routing: " << bestState.routing.size()
-                  << " | Grid: " << bestGridWidth << "x" << bestGridHeight);
+                  << " | Grid: " << bestGridWidth << "x" << bestGridHeight
+                  << " | Valid: YES");
         currentState = bestState;
         DEBUG_LOG("SA", "After restore | Current energy: " << currentState.energy
                   << " | Current nodes: " << currentState.nodes.size());
@@ -541,7 +547,17 @@ void CompactorSA::stopAndRestoreBest() {
         }
 #endif
     } else {
-        DEBUG_LOG("SA", "WARNING: No best state to restore!");
+        // No valid best state - keep current state as-is
+        if (!bestState.nodes.empty()) {
+            DEBUG_LOG("SA", "WARNING: bestState exists but is INVALID! "
+                      << "Overlap=" << bestState.curOverlap
+                      << " OOB=" << bestState.curOOB
+                      << " Unrouted=" << bestState.curUnrouted
+                      << " Power=" << bestState.curPowerPenalty
+                      << " - NOT restoring");
+        } else {
+            DEBUG_LOG("SA", "WARNING: No best state found during optimization - keeping current state");
+        }
     }
     isRunning = false;
 }
@@ -554,17 +570,10 @@ void CompactorSA::perturbRandom() {
 
     currentState = ts;
 
-    if (currentState.curOverlap == 0 && currentState.curOOB == 0 && currentState.curUnrouted == 0 && currentState.curPowerPenalty == 0) {
-        if (currentState.energy < bestState.energy) {
-            DEBUG_LOG("SA", "NEW BEST STATE | Energy: " << currentState.energy 
-                      << " | Grid: " << grid->width << "x" << grid->height);
-            bestState = currentState;
-            bestGridWidth = grid->width;
-            bestGridHeight = grid->height;
-            bestStateIsStale = false;
-        }
-    }
+    // Use shared helper to update bestState (same logic as MT-SA's syncPush)
+    OptimizerHelpers::tryUpdateBestState(*this, currentState);
 }
+
 void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localRng, RouteCache* routeCacheOverride) {
     int n = (int)state.nodes.size();
     if (n == 0) return;
@@ -760,18 +769,8 @@ void CompactorSA::syncPush(const ThreadState& local, float localT) {
     if (local.energy < currentState.energy) {
         currentState.copyFrom(local);
 
-        // Validity check (overlap, OOB, unrouted, power)
-        if (local.curOverlap == 0 && local.curOOB == 0 && local.curUnrouted == 0 && local.curPowerPenalty == 0) {
-            // Compare local energy directly with bestState (not currentState which we just updated)
-            if (local.energy < bestState.energy) {
-                bestState.copyFrom(local);
-                bestGridWidth = grid->width;
-                bestGridHeight = grid->height;
-                bestStateIsStale = false; // Mark as fresh since we found a valid state
-                DEBUG_LOG("MT-SA", "NEW BEST STATE | Energy: " << local.energy 
-                          << " | Grid: " << grid->width << "x" << grid->height);
-            }
-        }
+        // Use shared helper to update bestState (same logic as ST-SA's perturbRandom)
+        OptimizerHelpers::tryUpdateBestState(*this, local);
     }
 }
 
