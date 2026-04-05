@@ -93,6 +93,7 @@ public:
         int curIntersections = 0;
         int gridW = -1;
         int gridH = -1;
+        bool routingIsEstimated = false;  // True if curUnrouted was estimated, not computed via A*
         
         // Old node storage for efficient rollback without recalculation
         std::array<FacilityNode, 2> oldNodes;
@@ -100,6 +101,7 @@ public:
         void clear() {
             nodes.clear();
             energy = 1000000000000000LL;
+            routingIsEstimated = false;
         }
 
         void copyFrom(const LayoutState& other) {
@@ -115,6 +117,7 @@ public:
             curIntersections = other.curIntersections;
             gridW = other.gridW;
             gridH = other.gridH;
+            routingIsEstimated = other.routingIsEstimated;
         }
 
         /**

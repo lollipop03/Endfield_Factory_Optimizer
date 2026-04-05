@@ -439,6 +439,7 @@ void CompactorSA::syncState(const std::vector<FacilityNode>& externalNodes, cons
     } else {
         recalculateNetMetrics(currentState.curUnrouted, currentState.curBends, currentState.curIntersections);
     }
+    currentState.routingIsEstimated = false; // syncState always uses actual routing data
 
     // Energy calculation with int64_t to prevent overflow
     currentState.energy = (int64_t)config.alpha * currentState.curWireLen + 
@@ -461,6 +462,7 @@ void CompactorSA::refreshState() {
     currentState.gridH = grid ? grid->height : -1;
     
     recalculateNetMetrics(currentState.curUnrouted, currentState.curBends, currentState.curIntersections);
+    currentState.routingIsEstimated = false; // recalculateNetMetrics uses actual A* routing
     
     // Energy calculation with int64_t to prevent overflow
     currentState.energy = (int64_t)config.alpha * currentState.curWireLen + 
@@ -714,6 +716,9 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
 
     int64_t deltaE = nextEnergy - state.energy;
     std::uniform_real_distribution<float> prob(0.0f, 1.0f);
+    
+    // Track whether routing was estimated or computed
+    const bool routingWasEstimated = (T > config.routingEvaluationTemp);
 
     bool accepted = false;
     if (deltaE <= 0 || prob(localRng) < std::exp(-deltaE / (T * PENALTY_SCALE))) {
@@ -726,6 +731,7 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
         state.curBends = nextBends;
         state.curIntersections = nextIntersects;
         state.curPowerPenalty = nextPower;
+        state.routingIsEstimated = routingWasEstimated;
         
         DEBUG_LOG("SA", "Iter " << iterationCount.load() << " | Action: " << actionName 
                   << " | ΔE: " << deltaE << " | ACCEPTED | E: " << nextEnergy 

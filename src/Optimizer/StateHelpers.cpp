@@ -233,6 +233,7 @@ bool restoreBestStateFromMetadata(CompactorSA& sa,
     sa.bestState.curPowerPenalty = savedState.bestValidState.powerPenalty;
     sa.bestState.gridW = savedState.bestValidState.gridWidth;
     sa.bestState.gridH = savedState.bestValidState.gridHeight;
+    sa.bestState.routingIsEstimated = false; // Loaded from file, assume verified
     
     // Restore grid dimensions
     sa.bestGridWidth = savedState.bestValidGridWidth;
@@ -241,6 +242,46 @@ bool restoreBestStateFromMetadata(CompactorSA& sa,
     // Restore stale flag
     sa.bestStateIsStale = savedState.bestValidStateIsStale;
     
+    // VALIDATION: If saved state claims to be valid (unrouted==0) but has no routing,
+    // we should verify it with actual routing (A* results can differ between runs)
+    if (sa.bestState.curUnrouted == 0 && sa.bestState.routing.empty() && 
+        sa.grid && sa.nets && !sa.bestState.nodes.empty()) {
+        // Verify routing matches the saved claim
+        const int gridW = sa.bestGridWidth > 0 ? sa.bestGridWidth : sa.grid->width;
+        const int gridH = sa.bestGridHeight > 0 ? sa.bestGridHeight : sa.grid->height;
+        
+        auto routes = Router::routeAll(sa.bestState.nodes, *sa.nets, gridW, gridH,
+                                      static_cast<float>(sa.config.zeta),
+                                      static_cast<float>(sa.config.eta),
+                                      sa.config.enableDynamicPorts);
+        int actualUnrouted = (int)sa.nets->size();
+        int actualBends = 0;
+        int actualIntersections = 0;
+        for (const auto& r : routes) {
+            if (r.success) {
+                actualUnrouted--;
+                actualBends += r.bends;
+                actualIntersections += r.intersections;
+            }
+        }
+        
+        if (actualUnrouted != 0) {
+            // Saved state claimed valid but current A* routing fails
+            // Mark as stale so we don't blindly trust it
+            DEBUG_LOG("Restore", "WARNING: Restored state claimed unrouted=0 but actual routing gives unrouted=" 
+                      << actualUnrouted << " - marking as stale");
+            sa.bestStateIsStale = true;
+            sa.bestState.curUnrouted = actualUnrouted;
+            sa.bestState.curBends = actualBends;
+            sa.bestState.curIntersections = actualIntersections;
+        } else {
+            // Store the verified routing
+            sa.bestState.routing = routes;
+            sa.bestState.curBends = actualBends;
+            sa.bestState.curIntersections = actualIntersections;
+        }
+    }
+    
     return true;
 }
 
@@ -248,11 +289,54 @@ bool tryUpdateBestState(CompactorSA& sa, const CompactorSA::LayoutState& candida
     // Shared best state update logic for both ST-SA and MT-SA
     // Only update if candidate is valid and BETTER than current bestState
     
-    const bool candidateIsValid = (candidate.curOverlap == 0 && candidate.curOOB == 0 && 
-                                   candidate.curUnrouted == 0 && candidate.curPowerPenalty == 0);
+    // First check non-routing validity conditions (cheap checks)
+    if (candidate.curOverlap != 0 || candidate.curOOB != 0 || candidate.curPowerPenalty != 0) {
+        return false; // Candidate is invalid (non-routing penalties)
+    }
     
-    if (!candidateIsValid) {
-        return false; // Candidate is invalid, don't update
+    // If routing was estimated, we CANNOT trust curUnrouted == 0
+    // Must verify with actual routing before accepting as best state
+    int verifiedUnrouted = candidate.curUnrouted;
+    int verifiedBends = candidate.curBends;
+    int verifiedIntersections = candidate.curIntersections;
+    int64_t verifiedEnergy = candidate.energy;
+    
+    if (candidate.routingIsEstimated && candidate.curUnrouted == 0) {
+        // Routing was estimated as 0 unrouted, but we need to verify with actual A*
+        // This is the critical fix: don't trust estimated routing
+        if (sa.grid && sa.nets) {
+            auto routes = Router::routeAll(candidate.nodes, *sa.nets, 
+                                          sa.grid->width, sa.grid->height,
+                                          static_cast<float>(sa.config.zeta),
+                                          static_cast<float>(sa.config.eta),
+                                          sa.config.enableDynamicPorts);
+            verifiedUnrouted = (int)sa.nets->size();
+            verifiedBends = 0;
+            verifiedIntersections = 0;
+            for (const auto& r : routes) {
+                if (r.success) {
+                    verifiedUnrouted--;
+                    verifiedBends += r.bends;
+                    verifiedIntersections += r.intersections;
+                }
+            }
+            
+            // Recalculate energy with actual routing metrics
+            verifiedEnergy = (int64_t)sa.config.alpha * candidate.curWireLen + 
+                             (int64_t)sa.config.beta * candidate.curOverlap + 
+                             (int64_t)sa.config.gamma * candidate.curOOB + 
+                             (int64_t)sa.config.epsilon * verifiedUnrouted + 
+                             (int64_t)sa.config.zeta * verifiedBends + 
+                             (int64_t)sa.config.eta * verifiedIntersections +
+                             (int64_t)sa.config.theta * candidate.curPowerPenalty;
+            
+            DEBUG_LOG("BestState", "Verified routing: estimated unrouted=0, actual unrouted=" << verifiedUnrouted);
+        }
+    }
+    
+    // Now check if candidate is actually valid with verified routing
+    if (verifiedUnrouted != 0) {
+        return false; // Candidate has unrouted nets after verification
     }
     
     // Candidate is valid - now check if it's better than bestState
@@ -262,11 +346,17 @@ bool tryUpdateBestState(CompactorSA& sa, const CompactorSA::LayoutState& candida
     // If no valid bestState yet, accept this candidate
     if (!bestIsValid || sa.bestState.nodes.empty()) {
         sa.bestState.copyFrom(candidate);
+        // Update with verified routing metrics
+        sa.bestState.curUnrouted = verifiedUnrouted;
+        sa.bestState.curBends = verifiedBends;
+        sa.bestState.curIntersections = verifiedIntersections;
+        sa.bestState.energy = verifiedEnergy;
+        sa.bestState.routingIsEstimated = false; // Now verified
         sa.bestGridWidth = sa.grid ? sa.grid->width : -1;
         sa.bestGridHeight = sa.grid ? sa.grid->height : -1;
         sa.bestStateIsStale = false;
         
-        DEBUG_LOG("BestState", "NEW BEST STATE (first valid) | Energy: " << candidate.energy 
+        DEBUG_LOG("BestState", "NEW BEST STATE (first valid) | Energy: " << verifiedEnergy 
                   << " | Grid: " << sa.bestGridWidth << "x" << sa.bestGridHeight);
         return true;
     }
@@ -287,7 +377,7 @@ bool tryUpdateBestState(CompactorSA& sa, const CompactorSA::LayoutState& candida
         reason = "smaller grid";
     } else if (candidateGridSize == bestGridSize) {
         // Same grid size - use energy as tiebreaker
-        if (candidate.energy < sa.bestState.energy) {
+        if (verifiedEnergy < sa.bestState.energy) {
             shouldUpdate = true;
             reason = "same grid, lower energy";
         }
@@ -296,11 +386,17 @@ bool tryUpdateBestState(CompactorSA& sa, const CompactorSA::LayoutState& candida
     
     if (shouldUpdate) {
         sa.bestState.copyFrom(candidate);
+        // Update with verified routing metrics
+        sa.bestState.curUnrouted = verifiedUnrouted;
+        sa.bestState.curBends = verifiedBends;
+        sa.bestState.curIntersections = verifiedIntersections;
+        sa.bestState.energy = verifiedEnergy;
+        sa.bestState.routingIsEstimated = false; // Now verified
         sa.bestGridWidth = sa.grid ? sa.grid->width : -1;
         sa.bestGridHeight = sa.grid ? sa.grid->height : -1;
         sa.bestStateIsStale = false;
         
-        DEBUG_LOG("BestState", "NEW BEST STATE (" << reason << ") | Energy: " << candidate.energy 
+        DEBUG_LOG("BestState", "NEW BEST STATE (" << reason << ") | Energy: " << verifiedEnergy 
                   << " | Grid: " << sa.bestGridWidth << "x" << sa.bestGridHeight
                   << " | Old grid: " << (bestGridSize > 0 ? std::to_string(bestGridSize) : "N/A"));
         return true;
