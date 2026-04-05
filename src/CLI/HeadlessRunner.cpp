@@ -122,12 +122,8 @@ int run(const CLI::Arguments& args) {
         // Run optimization loop
         while (sa.isRunning && sa.iterationCount < args.iterations) {
             sa.runBatch(1000);
-            sa.getLatestNodes(nodes);
-            
-            // Update routing
-            routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, 
-                                          config.zeta, config.eta, config.enableDynamicPorts);
-            sa.syncState(nodes, routedNets);
+            // No need to getLatestNodes or re-route here - perturbRandom already computed routing
+            // and stored it in currentState. We only extract nodes for final display/save.
             
             // Auto-shrink if enabled
             if (args.autoShrink && sa.currentState.isValid()) {
