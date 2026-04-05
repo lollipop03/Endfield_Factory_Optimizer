@@ -97,8 +97,7 @@ int run() {
         routingDirty = true;
         updateRoutes(true);
 
-        if (lpApplied && sa.currentState.curOverlap == 0 && sa.currentState.curOOB == 0 &&
-            sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0) {
+        if (lpApplied && sa.currentState.isValid()) {
             sa.bestState = sa.currentState;
             sa.bestGridWidth = grid.width;
             sa.bestGridHeight = grid.height;
@@ -188,10 +187,8 @@ int run() {
             // Force exact route/stat sync before serializing metadata.
             routingDirty = true;
             updateRoutes(true);
-            const bool currentValid =
-                (sa.currentState.curOverlap == 0 && sa.currentState.curOOB == 0 &&
-                 sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0);
-            if (currentValid && (!sa.hasBestState() || sa.currentState.energy < sa.bestState.energy || sa.bestStateIsStale)) {
+            if (sa.currentState.isValid() && 
+                (!sa.hasBestState() || sa.currentState.energy < sa.bestState.energy || sa.bestStateIsStale)) {
                 sa.bestState = sa.currentState;
                 sa.bestGridWidth = grid.width;
                 sa.bestGridHeight = grid.height;
@@ -289,7 +286,7 @@ int run() {
                         markRoutingDirty();
 
                         // Since we shrunk, the current valid state (if overlap==0) is the new Best Valid for these dimensions
-                        if (sa.currentState.curOverlap == 0 && sa.currentState.curOOB == 0 && sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0) {
+                        if (sa.currentState.isValid()) {
                             sa.bestState = sa.currentState;
                             sa.bestGridWidth = grid.width;
                             sa.bestGridHeight = grid.height;
@@ -304,7 +301,7 @@ int run() {
             grid.width = gui.gridWidth;
             grid.height = gui.gridHeight;
             // Only reheat if moving from a "working" (valid) state to potentially invalid
-            if (sa.currentState.curOverlap == 0 && sa.currentState.curOOB == 0 && (sa.isRunning || mt.isRunning())) {
+            if (sa.currentState.isValid() && (sa.isRunning || mt.isRunning())) {
                 sa.temperature = std::max(sa.temperature * 2.0f, sa.config.initialTemp);
             }
             sa.syncState(nodes, routedNets); // Ensure OOB and stats are updated for new grid size

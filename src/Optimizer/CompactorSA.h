@@ -65,7 +65,6 @@ public:
         float initialTemp = 1000.0f;
         float coolingRate = 0.9995f;
         float minTemperature = 0.01f;
-        float routingEvaluationTemp = 100.0f;
 
         int alpha = 1;      // wire length weight
         int beta = 100;     // overlap penalty weight
@@ -97,6 +96,11 @@ public:
         
         // Old node storage for efficient rollback without recalculation
         std::array<FacilityNode, 2> oldNodes;
+        
+        /** @brief Returns true if all critical penalties are zero (valid placement). */
+        [[nodiscard]] bool isValid() const noexcept {
+            return curOverlap == 0 && curOOB == 0 && curUnrouted == 0 && curPowerPenalty == 0;
+        }
         
         void clear() {
             nodes.clear();
@@ -248,9 +252,6 @@ public:
     [[nodiscard]] std::vector<RoutedNet> evaluateRoutesIncremental(const std::vector<FacilityNode>& nodesToRoute,
                                                      const std::vector<int>& changedNodeIds) const;
     
-    /** @brief Fast conservative estimate of unroutable nets (used during high-temp lazy routing). */
-    [[nodiscard]] int estimateUnroutableNets(const std::vector<FacilityNode>& nodes) const;
-
     Delta calcWireLengthDelta(int nodeIdx, const FacilityNode& oldNode) const;
     Delta calcPowerPenaltyDelta(int nodeIdx, const FacilityNode& oldNode) const;
 

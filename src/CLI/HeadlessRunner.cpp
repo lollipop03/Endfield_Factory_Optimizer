@@ -130,24 +130,18 @@ int run(const CLI::Arguments& args) {
             sa.syncState(nodes, routedNets);
             
             // Auto-shrink if enabled
-            if (args.autoShrink) {
-                const float overlap = sa.calcOverlapArea();
-                const float oob = grid.calcOutOfBoundsPenalty(nodes);
-                
-                if (overlap == 0 && oob == 0 && sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0) {
-                    if (grid.width > 5 && grid.height > 5) {
-                        const int iter = sa.iterationCount.load();
-                        if ((iter / 200) % 2 == 0) grid.width--;
-                        else grid.height--;
-                        sa.refreshState();
-                        
-                        if (sa.currentState.curOverlap == 0 && sa.currentState.curOOB == 0 && 
-                            sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0) {
-                            sa.bestState = sa.currentState;
-                            sa.bestGridWidth = grid.width;
-                            sa.bestGridHeight = grid.height;
-                            sa.bestStateIsStale = false;
-                        }
+            if (args.autoShrink && sa.currentState.isValid()) {
+                if (grid.width > 5 && grid.height > 5) {
+                    const int iter = sa.iterationCount.load();
+                    if ((iter / 200) % 2 == 0) grid.width--;
+                    else grid.height--;
+                    sa.refreshState();
+                    
+                    if (sa.currentState.isValid()) {
+                        sa.bestState = sa.currentState;
+                        sa.bestGridWidth = grid.width;
+                        sa.bestGridHeight = grid.height;
+                        sa.bestStateIsStale = false;
                     }
                 }
             }
@@ -233,13 +227,8 @@ int run(const CLI::Arguments& args) {
 
     // Ensure best-valid state metadata is up to date at save time
     // CRITICAL: Never overwrite a valid bestState with an invalid one!
-    const bool currentValid =
-        (sa.currentState.curOverlap == 0 && sa.currentState.curOOB == 0 &&
-         sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0);
-    const bool bestIsValid =
-        sa.hasBestState() &&
-        sa.bestState.curOverlap == 0 && sa.bestState.curOOB == 0 &&
-        sa.bestState.curUnrouted == 0 && sa.bestState.curPowerPenalty == 0;
+    const bool currentValid = sa.currentState.isValid();
+    const bool bestIsValid = sa.hasBestState() && sa.bestState.isValid();
     
     DEBUG_LOG("CLI", "Before final bestState update: currentValid=" << currentValid 
               << ", bestIsValid=" << bestIsValid

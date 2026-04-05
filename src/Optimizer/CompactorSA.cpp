@@ -521,14 +521,7 @@ void CompactorSA::runHeadless(int totalSteps) {
 
 void CompactorSA::stopAndRestoreBest() {
     // Only restore if we have a valid best state
-    // Check validity explicitly (not just node count or energy)
-    const bool bestIsValid = !bestState.nodes.empty() && 
-                             bestState.curOverlap == 0 && 
-                             bestState.curOOB == 0 && 
-                             bestState.curUnrouted == 0 && 
-                             bestState.curPowerPenalty == 0;
-    
-    if (bestIsValid) {
+    if (!bestState.nodes.empty() && bestState.isValid()) {
         DEBUG_LOG("SA", "RESTORING BEST STATE | Energy: " << bestState.energy 
                   << " | Nodes: " << bestState.nodes.size()
                   << " | Routing: " << bestState.routing.size()
@@ -669,40 +662,37 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
     
     // Wire length and Routing are still bottleneck O(N) or worse
     // Use thread-local portCache from state to avoid data races in MT mode
-    int nextWireLen = (config.useSimplifiedWireLength || T > config.routingEvaluationTemp)
+    int nextWireLen = config.useSimplifiedWireLength
         ? calcSimplifiedWireLength(state.nodes)
         : calcWireLength(state.nodes, &state.portCache);
     
     int nextPower = calcPowerPenalty(state.nodes);
     
-    int nextUnrouted; int nextBends, nextIntersects;
-    if (T > config.routingEvaluationTemp) {
-        nextUnrouted = estimateUnroutableNets(state.nodes);
-        nextBends = 0;
-        nextIntersects = 0;
+    // ALWAYS do full A* routing - no lazy estimation
+    // A* can fail even for close nodes, so we must know the true routing state
+    std::vector<int> changedNodeIds;
+    changedNodeIds.push_back(state.nodes[idxA].id);
+    if (action == 0 && idxA != idxB) changedNodeIds.push_back(state.nodes[idxB].id);
+    
+    std::vector<RoutedNet> routes;
+    if (routeCacheOverride != nullptr) {
+        routes = Router::routeAll(state.nodes, *nets, grid->width, grid->height,
+                                  static_cast<float>(config.zeta),
+                                  static_cast<float>(config.eta),
+                                  config.enableDynamicPorts,
+                                  routeCacheOverride);
     } else {
-        std::vector<int> changedNodeIds;
-        changedNodeIds.push_back(state.nodes[idxA].id);
-        if (action == 0 && idxA != idxB) changedNodeIds.push_back(state.nodes[idxB].id);
-        std::vector<RoutedNet> routes;
-        if (routeCacheOverride != nullptr) {
-            routes = Router::routeAll(state.nodes, *nets, grid->width, grid->height,
-                                      static_cast<float>(config.zeta),
-                                      static_cast<float>(config.eta),
-                                      config.enableDynamicPorts,
-                                      routeCacheOverride);
-        } else {
-            routes = evaluateRoutesIncremental(state.nodes, changedNodeIds);
-        }
-        nextUnrouted = (int)nets->size();
-        nextBends = 0;
-        nextIntersects = 0;
-        for (const auto& r : routes) {
-            if (r.success) {
-                nextUnrouted--;
-                nextBends += r.bends;
-                nextIntersects += r.intersections;
-            }
+        routes = evaluateRoutesIncremental(state.nodes, changedNodeIds);
+    }
+    
+    int nextUnrouted = (int)nets->size();
+    int nextBends = 0;
+    int nextIntersects = 0;
+    for (const auto& r : routes) {
+        if (r.success) {
+            nextUnrouted--;
+            nextBends += r.bends;
+            nextIntersects += r.intersections;
         }
     }
 
@@ -717,9 +707,6 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
     int64_t deltaE = nextEnergy - state.energy;
     std::uniform_real_distribution<float> prob(0.0f, 1.0f);
     
-    // Track whether routing was estimated or computed
-    const bool routingWasEstimated = (T > config.routingEvaluationTemp);
-
     bool accepted = false;
     if (deltaE <= 0 || prob(localRng) < std::exp(-deltaE / (T * PENALTY_SCALE))) {
         accepted = true;
@@ -731,7 +718,8 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
         state.curBends = nextBends;
         state.curIntersections = nextIntersects;
         state.curPowerPenalty = nextPower;
-        state.routingIsEstimated = routingWasEstimated;
+        state.routingIsEstimated = false; // Always use actual A* routing now
+        state.routing = routes; // Store the actual routing results
         
         DEBUG_LOG("SA", "Iter " << iterationCount.load() << " | Action: " << actionName 
                   << " | ΔE: " << deltaE << " | ACCEPTED | E: " << nextEnergy 
@@ -851,19 +839,6 @@ CompactorSA::Delta CompactorSA::calcPowerPenaltyDelta(int nodeIdx, const Facilit
     if (wasPowered && !nowPowered) d.power += 1;
     else if (!wasPowered && nowPowered) d.power -= 1;
     return d;
-}
-
-int CompactorSA::estimateUnroutableNets(const std::vector<FacilityNode>& nodes) const {
-    int unroutable = 0;
-    for (const auto& netP : mappedNetIndices) {
-        const auto& a = nodes[netP.first];
-        const auto& b = nodes[netP.second];
-        int d = std::abs(a.x - b.x) + std::abs(a.y - b.y);
-        if (d > (grid->width + grid->height)) {
-            unroutable++;
-        }
-    }
-    return unroutable;
 }
 
 #ifdef DEBUG_OUTPUT

@@ -103,4 +103,25 @@ bool restoreBestStateFromMetadata(CompactorSA& sa,
  */
 bool tryUpdateBestState(CompactorSA& sa, const CompactorSA::LayoutState& candidate);
 
+/**
+ * @brief Verifies routing for a state with estimated routing metrics
+ * @details Runs actual A* routing if state has routingIsEstimated=true and claims 0 unrouted.
+ *          Used to validate states loaded from files that may have stale/estimated routing.
+ * @param[in] sa Optimizer instance
+ * @param[in] candidate State to verify
+ * @param[out] outUnrouted Verified unrouted count (or candidate's if not estimated)
+ * @param[out] outBends Verified bend count
+ * @param[out] outIntersections Verified intersection count
+ * @param[out] outEnergy Verified energy
+ * @param[out] outRouting Verified routing (empty if routing wasn't estimated)
+ * @return true if routing was verified (state had estimated routing), false otherwise
+ */
+bool verifyRoutingIfEstimated(const CompactorSA& sa, 
+                              const CompactorSA::LayoutState& candidate,
+                              int& outUnrouted,
+                              int& outBends,
+                              int& outIntersections,
+                              int64_t& outEnergy,
+                              std::vector<RoutedNet>& outRouting);
+
 } // namespace OptimizerHelpers

@@ -32,8 +32,7 @@ void CompactorMT::runParallel(CompactorSA& sa, int nthreads, int totalSteps) {
     if (sa.bestState.nodes.empty()) {
         // No best state yet - refresh currentState and check if it's valid
         sa.refreshState();
-        if (sa.currentState.curOverlap == 0 && sa.currentState.curOOB == 0 && 
-            sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0) {
+        if (sa.currentState.isValid()) {
             sa.bestState = sa.currentState;
             sa.bestGridWidth = sa.grid->width;
             sa.bestGridHeight = sa.grid->height;
