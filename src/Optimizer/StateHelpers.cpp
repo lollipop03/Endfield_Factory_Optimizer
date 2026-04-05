@@ -190,10 +190,9 @@ bool applyBestState(CompactorSA& sa,
         auto routedNets = Router::routeAll(nodes, nets, grid.width, grid.height,
                                           sa.config.zeta, sa.config.eta, enableDynamicPorts);
         sa.syncState(nodes, routedNets);
-    } else {
-        // CLI path: Just refresh metrics, routing happens later
-        sa.refreshState();
     }
+    // CLI path: bestState already has routing, don't recalculate (preserves determinism)
+    // currentState was already set to bestState above, so we're done
     
     DEBUG_LOG("ApplyBest", "AFTER: grid=" << grid.width << "x" << grid.height 
               << " | nodes[0]=(" << (nodes.empty() ? -1 : nodes[0].x) << "," << (nodes.empty() ? -1 : nodes[0].y) << ")"

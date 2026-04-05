@@ -1,4 +1,5 @@
 #include "CompactorMT.h"
+#include "StateHelpers.h"
 #include "../Core/Debug.h"
 #include <algorithm>
 #include <cmath>
@@ -84,6 +85,10 @@ void CompactorMT::runParallel(CompactorSA& sa, int nthreads, int totalSteps) {
     }
 
     isParallelRunning.store(false, std::memory_order_relaxed);
+    
+    // CRITICAL FIX: After all workers finish, check if currentState is better than bestState
+    // Workers might have found better states after their last syncPush
+    OptimizerHelpers::tryUpdateBestState(sa, sa.currentState);
     
 #ifdef DEBUG_OUTPUT
     // Validation: Ensure we have a best state before attempting restore
