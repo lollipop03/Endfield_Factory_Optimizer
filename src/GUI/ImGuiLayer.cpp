@@ -17,6 +17,7 @@ void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const Fixe
     requestLoad = false;
     requestUndo = false;
     requestAddFacility = false;
+    ioLineConfigChanged = false;
 
     ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(350, 700), ImGuiCond_Always);
@@ -45,6 +46,72 @@ void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const Fixe
             }
             ImGui::EndTabItem();
         } // End of "Facilities" tab
+
+        if (ImGui::BeginTabItem("Wolong IO Lines")) {
+            // --- Enable toggle ---
+            if (ImGui::Checkbox("Enable IO Line Constraints", &ioLineConfig.enabled)) {
+                ioLineConfigChanged = true;
+            }
+
+            ImGui::Spacing();
+            ImGui::SeparatorText("Direction Grid");
+            ImGui::Text("Active directions: North (N) and West (W)");
+            ImGui::Spacing();
+
+            // --- 3x3 Direction Grid (Slash Head style) ---
+            // Row 0: NW(0), N(1), NE(2)
+            // Row 1: W(3),  C(4), E(5)
+            // Row 2: SW(6), S(7), SE(8)
+            const float btnSize = 36.0f;
+            const ImVec2 btnSz(btnSize, btnSize);
+            const char* labels[9] = {"NW", "N", "NE", "W", "·", "E", "SW", "S", "SE"};
+            // Only N(1) and W(3) are functional
+            const bool functional[9] = {false, true, false, true, false, false, false, false, false};
+
+            for (int row = 0; row < 3; row++) {
+                for (int col = 0; col < 3; col++) {
+                    int idx = row * 3 + col;
+                    if (col > 0) ImGui::SameLine();
+
+                    if (!functional[idx]) {
+                        ImGui::BeginDisabled();
+                        ImGui::Button(labels[idx], btnSz);
+                        ImGui::EndDisabled();
+                    } else {
+                        // Highlight active directions in cyan
+                        bool active = (ioLineConfig.lengths[idx] > 0) && ioLineConfig.enabled;
+                        if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.65f, 0.85f, 0.8f));
+                        ImGui::Button(labels[idx], btnSz);
+                        if (active) ImGui::PopStyleColor();
+                    }
+                }
+            }
+
+            ImGui::Spacing();
+            ImGui::SeparatorText("Line Lengths");
+
+            // North slider (index 1)
+            ImGui::BeginDisabled(!ioLineConfig.enabled);
+            if (ImGui::SliderInt("North Length", &ioLineConfig.lengths[IOLineConfig::DIR_N], 0, 80)) {
+                ioLineConfigChanged = true;
+            }
+            // West slider (index 3)
+            if (ImGui::SliderInt("West Length",  &ioLineConfig.lengths[IOLineConfig::DIR_W], 0, 80)) {
+                ioLineConfigChanged = true;
+            }
+            ImGui::EndDisabled();
+
+            if (!ioLineConfig.enabled) {
+                ImGui::TextDisabled("(Enable constraint to activate sliders)");
+            } else {
+                ImGui::Spacing();
+                ImGui::TextColored(ImVec4(0.0f, 0.85f, 1.0f, 1.0f), 
+                    "N: %d cells   W: %d cells",
+                    ioLineConfig.northLength(), ioLineConfig.westLength());
+            }
+
+            ImGui::EndTabItem();
+        } // End of "Wolong IO Lines" tab
 
         if (ImGui::BeginTabItem("Controls")) {
 
