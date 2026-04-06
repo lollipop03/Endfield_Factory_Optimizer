@@ -95,8 +95,7 @@ int run(const CLI::Arguments& args) {
         CompactorMT mt;
         mt.runParallel(sa, args.threads, args.iterations);
         
-        // Get final state after MT-SA completion
-        sa.getLatestNodes(nodes);
+        // No need to getLatestNodes here - applyBestState will extract from bestState
     } else {
         // Single-SA mode
         sa.start(); // This clears bestState, so we restore after
@@ -158,8 +157,7 @@ int run(const CLI::Arguments& args) {
         sa.stop();
     }
     
-    // Get final nodes from SA (ensures we have bestState if it was restored)
-    sa.getLatestNodes(nodes);
+    // No need to getLatestNodes here - applyBestState will extract from bestState
     
     std::cout << "\nOptimization complete!\n";
     std::cout << "Total iterations: " << sa.iterationCount << "\n";
