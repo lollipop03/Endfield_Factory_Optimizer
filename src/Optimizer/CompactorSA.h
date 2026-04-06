@@ -195,8 +195,11 @@ public:
     /** @brief Initializes the optimizer with layout and constraints. */
     void init(const std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets, FixedOutlineGrid& grid);
     
-    /** @brief Thread-safe retrieval of current working nodes. */
+    /** @brief Thread-safe read of current node positions for display/GUI. */
     void getLatestNodes(std::vector<FacilityNode>& outNodes) const;
+    /** @brief Thread-safe read of current routing for display/GUI. */
+    void getLatestRouting(std::vector<RoutedNet>& outRouting) const;
+    
     void start();
     void stop();
     void stopAndRestoreBest(); // Restore currentState to bestState and stop

@@ -251,22 +251,26 @@ int run() {
             wasRunning = true;
             if (sa.isRunning) {
                 sa.runBatch(gui.stepsPerFrame);
+                // Get both nodes and routing from SA - don't re-route
                 sa.getLatestNodes(nodes);
-                markRoutingDirty();
+                sa.getLatestRouting(routedNets);
+                routingDirty = false; // We have fresh routing from SA
             }
             
             // Thread-safe update from SA internal state
-            if (mt.isRunning()) mt.getLatestNodes(sa, nodes);
-            else sa.getLatestNodes(nodes);
-            markRoutingDirty();
+            if (mt.isRunning()) {
+                mt.getLatestNodes(sa, nodes);
+                // For MT-SA, we need to get routing from SA's currentState
+                sa.getLatestRouting(routedNets);
+                routingDirty = false;
+            } else {
+                sa.getLatestNodes(nodes);
+                sa.getLatestRouting(routedNets);
+                routingDirty = false;
+            }
 
             gui.isStale = true;
-            const double now = GetTime();
-            const double routeUpdateIntervalSec = mt.isRunning() ? 0.20 : 0.08;
-            if (now - lastRouteUpdateTime >= routeUpdateIntervalSec) {
-                updateRoutes();
-                lastRouteUpdateTime = now;
-            }
+            // No need to call updateRoutes() - we already have routing from SA
 
             // Auto-Shrink logic (Main thread oversees this to avoid grid races)
             if (gui.autoShrink) {

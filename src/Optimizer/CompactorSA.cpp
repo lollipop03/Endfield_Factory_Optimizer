@@ -66,6 +66,11 @@ void CompactorSA::getLatestNodes(std::vector<FacilityNode>& outNodes) const {
     outNodes = currentState.nodes;
 }
 
+void CompactorSA::getLatestRouting(std::vector<RoutedNet>& outRouting) const {
+    std::shared_lock<std::shared_mutex> lock(stateMutex);
+    outRouting = currentState.routing;
+}
+
 void CompactorSA::start() {
     DEBUG_LOG("SA", "Starting optimization");
     DEBUG_LOG("SA", "Temperature: " << config.initialTemp << " | Cooling: " << config.coolingRate);
