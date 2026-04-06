@@ -5,6 +5,7 @@
 #include "Core/GameData.h"
 #include "Core/BlueprintParser.h"
 #include "Core/LogicNet.h"
+#include "Core/Debug.h"
 #include "Optimizer/StateHelpers.h"
 #include "Optimizer/CompactorSA.h"
 #include "Optimizer/CompactorMT.h"
@@ -56,14 +57,14 @@ int run() {
 
     auto updateRoutes = [&](bool force = false) {
         if (!force && !routingDirty) return;
-        routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.eta, gui.saConfig.enableDynamicPorts);
+        routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, gui.saConfig.zeta, gui.saConfig.enableDynamicPorts);
         sa.syncState(nodes, routedNets);
         routingDirty = false;
     };
 
     auto refreshOptimizer = [&]() {
         sa.stop();
-        mt.stop();
+        mt.stopAndWait();  // Wait for MT threads to fully stop
         sa.init(nodes, nets, grid);
         gui.isStale = true;
         routingDirty = true;
@@ -96,12 +97,9 @@ int run() {
         routingDirty = true;
         updateRoutes(true);
 
-        if (lpApplied && sa.currentState.curOverlap == 0 && sa.currentState.curOOB == 0 &&
-            sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0) {
-            sa.bestState = sa.currentState;
-            sa.bestGridWidth = grid.width;
-            sa.bestGridHeight = grid.height;
-            sa.bestStateIsStale = false;
+        if (lpApplied && sa.currentState.isValid()) {
+            sa.bestValidState = sa.currentState;
+            if (sa.bestState.nodes.empty() || sa.currentState.energy < sa.bestState.energy) sa.bestState = sa.currentState;
         }
     };
 
@@ -128,7 +126,8 @@ int run() {
             }
             nodes.push_back(newNode);
             
-            sa.invalidateBestState();
+            sa.bestState.clear();
+            sa.bestValidState.clear();
             refreshOptimizer();
         }
         if (gui.requestStart) {
@@ -142,26 +141,26 @@ int run() {
             sa.stop();
             mt.stop();
             
-            // Auto-restore grid to bestState if current state is invalid
-            if (sa.hasBestState()) {
+            // Auto-restore grid to bestValidState if current state is invalid
+            if (sa.hasBestValidState()) {
                 bool currentInvalid = (sa.currentState.curOverlap > 0 || 
                                        sa.currentState.curOOB > 0 || 
                                        sa.currentState.curUnrouted > 0 ||
                                        sa.currentState.curPowerPenalty > 0);
                 
-                bool gridMismatch = (grid.width != sa.bestGridWidth || 
-                                     grid.height != sa.bestGridHeight);
+                bool gridMismatch = (grid.width != sa.bestValidState.gridW || 
+                                     grid.height != sa.bestValidState.gridH);
                 
                 if (currentInvalid && gridMismatch) {
-                    // Restore grid to bestState dimensions
-                    grid.width = sa.bestGridWidth;
-                    grid.height = sa.bestGridHeight;
+                    // Restore grid to bestValidState dimensions
+                    grid.width = sa.bestValidState.gridW;
+                    grid.height = sa.bestValidState.gridH;
                     gui.gridWidth = grid.width;
                     gui.gridHeight = grid.height;
                     
-                    // Restore nodes to bestState
-                    nodes = sa.bestState.nodes;
-                    sa.currentState = sa.bestState;
+                    // Restore nodes to bestValidState
+                    nodes = sa.bestValidState.nodes;
+                    sa.currentState = sa.bestValidState;
                     routingDirty = true;
                     updateRoutes(true);
                     sa.refreshState();
@@ -172,40 +171,33 @@ int run() {
             sa.reset();
         }
         if (gui.requestApplyBest) {
-            // Apply bestState if available
-            if (sa.hasBestState()) {
-                nodes = sa.bestState.nodes;
-                sa.currentState = sa.bestState;
-                
-                // Restore grid dimensions from when bestState was saved
-                if (sa.bestGridWidth > 0 && sa.bestGridHeight > 0) {
-                    grid.width = sa.bestGridWidth;
-                    grid.height = sa.bestGridHeight;
-                    gui.gridWidth = grid.width;
-                    gui.gridHeight = grid.height;
-                }
-                
-                // Recalculate routing and refresh state
+            // GUI-specific: Call core logic helper to apply bestValidState
+            if (OptimizerHelpers::applyBestValidState(sa, grid, nodes, nets, true, gui.saConfig.enableDynamicPorts)) {
+                // GUI-specific: Update visual state after core logic completes
+                gui.gridWidth = grid.width;
+                gui.gridHeight = grid.height;
                 routingDirty = true;
                 updateRoutes(true);
-                sa.refreshState();
                 gui.isStale = false;
             }
+            gui.requestApplyBest = false;
         }
         if (gui.requestSave) {
             // Force exact route/stat sync before serializing metadata.
             routingDirty = true;
             updateRoutes(true);
-            const bool currentValid =
-                (sa.currentState.curOverlap == 0 && sa.currentState.curOOB == 0 &&
-                 sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0);
-            if (currentValid && (!sa.hasBestState() || sa.currentState.energy < sa.bestState.energy || sa.bestStateIsStale)) {
-                sa.bestState = sa.currentState;
-                sa.bestGridWidth = grid.width;
-                sa.bestGridHeight = grid.height;
-                sa.bestStateIsStale = false;
+            if (sa.currentState.isValid()) {
+                bool updateValid = sa.bestValidState.nodes.empty();
+                if (!updateValid) {
+                    int curArea = sa.currentState.gridW * sa.currentState.gridH;
+                    int bestArea = sa.bestValidState.gridW * sa.bestValidState.gridH;
+                    if (curArea < bestArea || (curArea == bestArea && sa.currentState.energy < sa.bestValidState.energy)) {
+                        updateValid = true;
+                    }
+                }
+                if (updateValid) sa.bestValidState = sa.currentState;
             }
-            ensureBestValidState(sa, grid, nets, gui.saConfig.enableDynamicPorts);
+            if (sa.bestState.nodes.empty() || sa.currentState.energy < sa.bestState.energy) sa.bestState = sa.currentState;
 
             BlueprintParser::Layout outLayout;
             outLayout.nodes = nodes;
@@ -219,6 +211,29 @@ int run() {
                 sa.stop();
                 nodes = std::move(layout.nodes);
                 nets = std::move(layout.nets);
+                
+                // Restore optimizer state if available
+                if (layout.optimizerState.hasBestValidState) {
+                    restoreBestStateFromMetadata(sa, layout.optimizerState);
+                    
+                    // Use bestValid routing if available, otherwise current routing
+                    if (!layout.optimizerState.bestValidRouting.empty()) {
+                        routedNets = layout.optimizerState.bestValidRouting;
+                        routingDirty = false;
+                    } else if (!layout.optimizerState.currentRouting.empty()) {
+                        routedNets = layout.optimizerState.currentRouting;
+                        routingDirty = false;
+                    } else {
+                        routingDirty = true;
+                    }
+                } else if (!layout.optimizerState.currentRouting.empty()) {
+                    // No best state, but have current routing
+                    routedNets = layout.optimizerState.currentRouting;
+                    routingDirty = false;
+                } else {
+                    routingDirty = true;
+                }
+                
                 refreshOptimizer();
             }
         }
@@ -239,22 +254,25 @@ int run() {
             wasRunning = true;
             if (sa.isRunning) {
                 sa.runBatch(gui.stepsPerFrame);
-                sa.getLatestNodes(nodes);
-                markRoutingDirty();
+                // Get both nodes and routing atomically from SA - don't re-route
+                sa.getLatestState(nodes, routedNets);
+                routingDirty = false; // We have fresh routing from SA
             }
             
             // Thread-safe update from SA internal state
-            if (mt.isRunning()) mt.getLatestNodes(sa, nodes);
-            else sa.getLatestNodes(nodes);
-            markRoutingDirty();
+            if (mt.isRunning()) {
+                mt.getLatestNodes(sa, nodes);
+                // For MT-SA, we need to get routing from SA's currentState
+                sa.getLatestRouting(routedNets);
+                routingDirty = false;
+            } else if (!sa.isRunning) {
+                // Only update if we haven't already updated for sa.isRunning
+                sa.getLatestState(nodes, routedNets);
+                routingDirty = false;
+            }
 
             gui.isStale = true;
-            const double now = GetTime();
-            const double routeUpdateIntervalSec = mt.isRunning() ? 0.20 : 0.08;
-            if (now - lastRouteUpdateTime >= routeUpdateIntervalSec) {
-                updateRoutes();
-                lastRouteUpdateTime = now;
-            }
+            // No need to call updateRoutes() - we already have routing from SA
 
             // Auto-Shrink logic (Main thread oversees this to avoid grid races)
             if (gui.autoShrink) {
@@ -274,11 +292,9 @@ int run() {
                         markRoutingDirty();
 
                         // Since we shrunk, the current valid state (if overlap==0) is the new Best Valid for these dimensions
-                        if (sa.currentState.curOverlap == 0 && sa.currentState.curOOB == 0 && sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0) {
-                            sa.bestState = sa.currentState;
-                            sa.bestGridWidth = grid.width;
-                            sa.bestGridHeight = grid.height;
-                            sa.bestStateIsStale = false; // Fresh valid state
+                        if (sa.currentState.isValid()) {
+                            sa.bestValidState = sa.currentState;
+                            if (sa.bestState.nodes.empty() || sa.currentState.energy < sa.bestState.energy) sa.bestState = sa.currentState;
                         }
                     }
                 }
@@ -289,17 +305,31 @@ int run() {
             grid.width = gui.gridWidth;
             grid.height = gui.gridHeight;
             // Only reheat if moving from a "working" (valid) state to potentially invalid
-            if (sa.currentState.curOverlap == 0 && sa.currentState.curOOB == 0 && (sa.isRunning || mt.isRunning())) {
+            if (sa.currentState.isValid() && (sa.isRunning || mt.isRunning())) {
                 sa.temperature = std::max(sa.temperature * 2.0f, sa.config.initialTemp);
             }
             sa.syncState(nodes, routedNets); // Ensure OOB and stats are updated for new grid size
             markRoutingDirty();
             gui.boundsChanged = false;
-        } else if (!sa.isRunning) {
+        } else if (!sa.isRunning && !mt.isRunning()) {
             lastRouteUpdateTime = 0.0;
             if (wasRunning) {
                 wasRunning = false;
-                // SA just finished. Run LP compaction if valid
+                // SA/MT-SA just finished. Update nodes from final state and run LP compaction if valid
+                if (mt.isRunning()) {
+                    mt.getLatestNodes(sa, nodes);
+                } else {
+                    sa.getLatestNodes(nodes);
+                }
+                
+                // Restore grid dimensions from bestValidState (stopAndRestoreBest restores positions, we restore grid)
+                if (sa.hasBestValidState() && sa.bestValidState.gridW > 0 && sa.bestValidState.gridH > 0) {
+                    grid.width = sa.bestValidState.gridW;
+                    grid.height = sa.bestValidState.gridH;
+                    DEBUG_LOG("GUI", "Optimization finished - restored grid to " 
+                              << grid.width << "x" << grid.height << " (bestValidGrid)");
+                }
+                
                 applyLPAndShrink();
             }
             updateRoutes();
@@ -334,10 +364,11 @@ int run() {
             ), nets.end());
             nodes.erase(nodes.begin() + res.targetNodeIdx);
             
-            sa.invalidateBestState();
+            sa.bestState.clear(); // Structural change: facility removed
+            sa.bestValidState.clear();
             refreshOptimizer();
         } else if (res.nodeMoved) {
-            sa.invalidateBestState();
+            // Node movement is NOT a structural change - bestState remains valid
             sa.syncState(nodes); // Keep basic stats up to date while dragging
             gui.isStale = true;
             markRoutingDirty();
@@ -345,19 +376,21 @@ int run() {
 
         // Process drag-and-drop connections
         if (processConnectionRequest(nodes, nets, appWindow.reqConnect)) {
-            sa.invalidateBestState();
+            sa.bestState.clear(); // Structural change: connection added
+            sa.bestValidState.clear();
             refreshOptimizer();
         }
 
         // Process deletion of connections via right-click
         if (processDeleteRequest(nodes, nets, appWindow.reqDelete)) {
-            sa.invalidateBestState();
+            sa.bestState.clear(); // Structural change: connection deleted
+            sa.bestValidState.clear();
             refreshOptimizer();
         }
 
         // Process rotation of facility via right-click
         if (processRotateRequest(nodes, appWindow.reqRotate)) {
-            sa.invalidateBestState();
+            // Rotation is NOT a structural change - bestState remains valid
             refreshOptimizer();
         }
 

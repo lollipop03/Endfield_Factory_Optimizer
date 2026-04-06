@@ -174,7 +174,6 @@ public:
      * @param gridW Grid width in cells
      * @param gridH Grid height in cells
      * @param bendWeight Penalty weight for path bends (default: 10.0)
-     * @param intersectWeight Penalty weight for belt intersections (default: 20.0)
      * @param enableDynamicPorts Allow dynamic port selection optimization (default: true)
      * @param cache Optional route cache for performance (default: nullptr)
      * @return Vector of routed nets with success status and path details
@@ -183,7 +182,6 @@ public:
                                            const std::vector<LogicNet>& nets, 
                                            int gridW, int gridH,
                                            float bendWeight = 10.0f,
-                                           float intersectWeight = 20.0f,
                                            bool enableDynamicPorts = true,
                                            RouteCache* cache = nullptr);
 };

@@ -5,6 +5,8 @@
 #include <string>
 #include <cstdint>
 
+struct RoutedNet;
+
 // Responsible for generating mock factory layouts and handling file Save/Load (JSON)
 /** @brief Static utility for generating mock layouts and file I/O operations. */
 class BlueprintParser {
@@ -28,9 +30,11 @@ public:
     struct OptimizerStateMetadata {
         bool hasState = false;
         LayoutStats currentState;
+        std::vector<RoutedNet> currentRouting;
         bool hasBestValidState = false;
         LayoutStats bestValidState;
         std::vector<FacilityNode> bestValidNodes;
+        std::vector<RoutedNet> bestValidRouting;
         int bestValidGridWidth = -1;
         int bestValidGridHeight = -1;
         bool bestValidStateIsStale = false;

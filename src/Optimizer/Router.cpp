@@ -33,7 +33,7 @@ struct AState {
 std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes, 
                                         const std::vector<LogicNet>& nets, 
                                         int gridW, int gridH,
-                                        float bendWeight, float intersectWeight,
+                                        float bendWeight,
                                         bool enableDynamicPorts,
                                         RouteCache* cache) {
     DEBUG_LOG("ROUTER", "Starting routing for " << nets.size() << " nets on " << gridW << "x" << gridH << " grid");
@@ -161,26 +161,41 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                              bestSrcIdx, bestDstIdx, maxW, maxH};
             auto cachedResult = cache->get(key);
             if (cachedResult.has_value()) {
-                // Cache hit - use cached route
-                auto& rNet = results[netIdx];
-                rNet = cachedResult.value();
-                rNet.netIdx = netIdx; // Ensure netIdx is correct
-                rNet.srcPortIdx = bestSrcIdx;
-                rNet.dstPortIdx = bestDstIdx;
-                
-                // Update grid map with cached path
-                if (rNet.success && rNet.path.size() > 2) {
-                    for (size_t i = 1; i < rNet.path.size() - 1; i++) {
-                        int curX = rNet.path[i].x;
-                        int curY = rNet.path[i].y;
-                        int pX = rNet.path[i - 1].x;
-                        
-                        int dir = (curX != pX) ? 1 : 2;
-                        if (dir == 1) gridMap[cellIdx(curX, curY)].setHorzBelt();
-                        if (dir == 2) gridMap[cellIdx(curX, curY)].setVertBelt();
+                bool pathSafe = true;
+                if (cachedResult.value().success) {
+                    for (const auto& point : cachedResult.value().path) {
+                        if (point.x < 0 || point.x >= maxW || point.y < 0 || point.y >= maxH ||
+                            gridMap[cellIdx(point.x, point.y)].hasBuilding() ||
+                            gridMap[cellIdx(point.x, point.y)].hasHorzBelt() ||
+                            gridMap[cellIdx(point.x, point.y)].hasVertBelt()) {
+                            pathSafe = false;
+                            break;
+                        }
                     }
                 }
-                continue; // Skip A* search
+
+                if (pathSafe) {
+                    // Cache hit - use cached route over validated free space
+                    auto& rNet = results[netIdx];
+                    rNet = cachedResult.value();
+                    rNet.netIdx = netIdx; // Ensure netIdx is correct
+                    rNet.srcPortIdx = bestSrcIdx;
+                    rNet.dstPortIdx = bestDstIdx;
+                    
+                    // Update grid map with cached path
+                    if (rNet.success && rNet.path.size() > 2) {
+                        for (size_t i = 1; i < rNet.path.size() - 1; i++) {
+                            int curX = rNet.path[i].x;
+                            int curY = rNet.path[i].y;
+                            int pX = rNet.path[i - 1].x;
+                            
+                            int dir = (curX != pX) ? 1 : 2;
+                            if (dir == 1) gridMap[cellIdx(curX, curY)].setHorzBelt();
+                            if (dir == 2) gridMap[cellIdx(curX, curY)].setVertBelt();
+                        }
+                    }
+                    continue; // Skip A* search
+                }
             }
         }
 
@@ -195,6 +210,10 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         int startY = bestSrc.y + bestSrc.dy;
         int endX = bestDst.x + bestDst.dx;
         int endY = bestDst.y + bestDst.dy;
+
+        if (startX == endX && startY == endY) {
+            continue; // Enforce minimal 1-block wide gap restriction between connections
+        }
 
         if (startX < 0 || startY < 0 || startX >= maxW || startY >= maxH) continue;
         if (endX < 0 || endY < 0 || endX >= maxW || endY >= maxH) continue;
@@ -256,15 +275,14 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                     if (nextDir != current.dir) continue;
                 }
                 
-                if (gridMap[cellIdx(nx, ny)].hasBuilding()) continue;
-
-                if (nextDir == 1 && gridMap[cellIdx(nx, ny)].hasHorzBelt()) continue; 
-                if (nextDir == 2 && gridMap[cellIdx(nx, ny)].hasVertBelt()) continue; 
+                if (gridMap[cellIdx(nx, ny)].hasBuilding() || 
+                    gridMap[cellIdx(nx, ny)].hasHorzBelt() || 
+                    gridMap[cellIdx(nx, ny)].hasVertBelt()) {
+                    continue; 
+                }
 
                 float addedCost = 1.0f;
                 if (current.dir != 0 && current.dir != nextDir) addedCost += bendWeight;
-                if (nextDir == 1 && gridMap[cellIdx(nx, ny)].hasVertBelt()) addedCost += intersectWeight;
-                if (nextDir == 2 && gridMap[cellIdx(nx, ny)].hasHorzBelt()) addedCost += intersectWeight;
                 
                 float newCost = current.g + addedCost;
                 const int nextState = stateIdx(nx, ny, nextDir);
@@ -302,7 +320,6 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
 
             // Calculate metrics for this path
             int bends = 0;
-            int intersections = 0;
             if (path.size() >= 3) {
                 for (size_t i = 1; i < path.size() - 1; i++) {
                     int px = path[i - 1].x, py = path[i - 1].y;
@@ -313,19 +330,14 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                     if ((cx - px) * (ny - cy) - (cy - py) * (nx - cx) != 0) {
                         bends++;
                     }
-
-                    // Intersection: current cell already has a perpendicular belt
-                    int nextDir = (nx != cx) ? 1 : 2; // 1=Horz, 2=Vert
-                    if (nextDir == 1 && gridMap[cellIdx(cx, cy)].hasVertBelt()) intersections++;
-                    if (nextDir == 2 && gridMap[cellIdx(cx, cy)].hasHorzBelt()) intersections++;
                 }
             }
+
             rNet.bends = bends;
-            rNet.intersections = intersections;
 
             DEBUG_LOG("ROUTER", "Net " << netIdx << " SUCCESS | Src(" << bestSrc.x << "," << bestSrc.y 
                       << ") -> Dst(" << bestDst.x << "," << bestDst.y << ") | Length: " << rNet.length 
-                      << " | Bends: " << bends << " | Intersections: " << intersections);
+                      << " | Bends: " << bends);
             // Store result in cache if available
             if (cache != nullptr) {
                 RouteCacheKey key{netIdx, src->x, src->y, src->rotation,
