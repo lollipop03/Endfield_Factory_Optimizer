@@ -47,7 +47,7 @@ void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const Fixe
             ImGui::EndTabItem();
         } // End of "Facilities" tab
 
-        if (ImGui::BeginTabItem("Wolong IO Lines")) {
+        if (ImGui::BeginTabItem("Valley IV Lines")) {
             // --- Enable toggle ---
             if (ImGui::Checkbox("Enable IO Line Constraints", &ioLineConfig.enabled)) {
                 ioLineConfigChanged = true;
@@ -111,7 +111,7 @@ void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const Fixe
             }
 
             ImGui::EndTabItem();
-        } // End of "Wolong IO Lines" tab
+        } // End of "Valley IV Lines" tab
 
         if (ImGui::BeginTabItem("Controls")) {
 

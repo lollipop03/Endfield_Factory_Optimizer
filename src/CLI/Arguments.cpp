@@ -83,14 +83,16 @@ Arguments parseArguments(int argc, char* argv[]) {
             try {
                 args.northIO = std::stoi(argv[++i]);
             } catch (const std::exception& e) {
-                std::cerr << "WARNING: Invalid north-io value, using default\n";
+                std::cerr << "WARNING: Invalid north-io value, using capped value\n";
+                args.northIO = std::max(0, std::min(args.northIO, 80));
             }
         }
         else if (arg == "--west-io" && i + 1 < argc) {
             try {
                 args.westIO = std::stoi(argv[++i]);
             } catch (const std::exception& e) {
-                std::cerr << "WARNING: Invalid west-io value, using default\n";
+                std::cerr << "WARNING: Invalid west-io value, using capped value\n";
+                args.westIO = std::max(0, std::min(args.westIO, 80));
             }
         }
         else {

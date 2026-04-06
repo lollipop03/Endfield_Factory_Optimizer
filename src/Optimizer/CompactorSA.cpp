@@ -408,7 +408,7 @@ int CompactorSA::calcIOLinePenalty(const std::vector<FacilityNode>& nodes) const
 
     for (const auto& n : nodes) {
         if (n.typeId == "ITEM_PORT_LOADER_1" || n.typeId == "ITEM_PORT_UNLOADER_1") {
-            int minNodePenalty = 1000000;
+            int minNodePenalty = std::numeric_limits<int>::max(); // no penalty if unattached.
 
             // Check North Line attachment (horizontal at y=0)
             if (ioLineConfig->northLength() > 0) {
@@ -947,7 +947,7 @@ bool CompactorSA::LayoutState::validateState(const CompactorSA& optimizer) const
     if (curBends != expectedBends) {
         valid = false;
     }
-    if (curIOLinePenalty != optimizer.calcIOLinePenalty()) {
+    if (curIOLinePenalty != optimizer.calcIOLinePenalty(nodes)) {
         valid = false;
     }
     

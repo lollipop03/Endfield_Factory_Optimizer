@@ -14,7 +14,7 @@
  *   1 2 3        SW  S  SE
  *
  * Stored as flat array [0..8] = {NW, N, NE, W, C, E, SW, S, SE}.
- * Only indices 1 (North) and 3 (West) are functional for current(Valiy IV) region.
+ * Only indices 1 (North) and 3 (West) are functional for current(Valley IV) region.
  */
 struct IOLineConfig {
     static constexpr int DIR_NW = 0;  // future

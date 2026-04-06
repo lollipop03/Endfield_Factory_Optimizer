@@ -4,6 +4,7 @@
 #include "imgui.h"
 #include <unordered_map>
 #include <cmath>
+#include <algorithm>
 
 static Vector2 getPortCenter(const Port& p) {
     // Exact center point of the 1x1 grid cell inside the facility
