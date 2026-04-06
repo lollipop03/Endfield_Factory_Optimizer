@@ -1,5 +1,4 @@
 #include "CompactorMT.h"
-#include "StateHelpers.h"
 #include "../Core/Debug.h"
 #include <algorithm>
 #include <cmath>
@@ -30,17 +29,22 @@ void CompactorMT::runParallel(CompactorSA& sa, int nthreads, int totalSteps) {
     // NOTE: Don't call sa.refreshState() here if currentState was just restored from bestState
     // because refreshState() recalculates routing which is non-deterministic and will destroy
     // the loaded solution. The caller (HeadlessRunner) should ensure currentState is in sync.
-    if (sa.bestState.nodes.empty()) {
-        // No best state yet - refresh currentState and check if it's valid
-        sa.refreshState();
-        if (sa.currentState.isValid()) {
-            sa.bestState = sa.currentState;
-            sa.bestGridWidth = sa.grid->width;
-            sa.bestGridHeight = sa.grid->height;
-            sa.bestStateIsStale = false;
-        }
+    sa.refreshState();
+    if (sa.bestState.nodes.empty() || sa.currentState.energy < sa.bestState.energy) {
+        sa.bestState = sa.currentState;
     }
-    // If we have a best state (even if stale/imperfect), keep it - MT-SA will update if it finds better
+    
+    if (sa.currentState.isValid()) {
+        bool updateValid = sa.bestValidState.nodes.empty();
+        if (!updateValid) {
+            int curArea = sa.currentState.gridW * sa.currentState.gridH;
+            int bestArea = sa.bestValidState.gridW * sa.bestValidState.gridH;
+            if (curArea < bestArea || (curArea == bestArea && sa.currentState.energy < sa.bestValidState.energy)) {
+                updateValid = true;
+            }
+        }
+        if (updateValid) sa.bestValidState = sa.currentState;
+    }
 
     // Pre-allocate worker states (avoids allocation during optimization)
     workerStates.clear();
@@ -86,28 +90,26 @@ void CompactorMT::runParallel(CompactorSA& sa, int nthreads, int totalSteps) {
 
     isParallelRunning.store(false, std::memory_order_relaxed);
     
-    // CRITICAL FIX: After all workers finish, check if currentState is better than bestState
-    // Workers might have found better states after their last syncPush
-    OptimizerHelpers::tryUpdateBestState(sa, sa.currentState);
+    // Workers might have found better states after their last syncPush, 
+    // but they used syncPush right before exiting their loops, so global bestState and bestValidState are accurate.
     
 #ifdef DEBUG_OUTPUT
-    // Validation: Ensure we have a best state before attempting restore
     if (sa.bestState.nodes.empty()) {
         DEBUG_LOG("MT-SA", "WARNING: MT-SA completed but no best state exists!");
     } else {
         DEBUG_LOG("MT-SA", "MT-SA completed with best state | Energy: " << sa.bestState.energy
-                  << " | Valid: " << (sa.hasBestState() ? "yes" : "no"));
+                  << " | Valid: " << (sa.hasBestValidState() ? "yes" : "no"));
     }
 #endif
     
     // Restore best state to current state (matches single-SA behavior)
     sa.stopAndRestoreBest();
     
-    // Also restore grid dimensions from bestState (critical for GUI/CLI consistency)
-    if (sa.grid && sa.hasBestState() && sa.bestGridWidth > 0 && sa.bestGridHeight > 0) {
-        sa.grid->width = sa.bestGridWidth;
-        sa.grid->height = sa.bestGridHeight;
-        DEBUG_LOG("MT-SA", "Restored grid dimensions to " << sa.bestGridWidth << "x" << sa.bestGridHeight);
+    // Also restore grid dimensions from bestValidState (critical for GUI/CLI consistency)
+    if (sa.grid && sa.hasBestValidState() && sa.bestValidState.gridW > 0 && sa.bestValidState.gridH > 0) {
+        sa.grid->width = sa.bestValidState.gridW;
+        sa.grid->height = sa.bestValidState.gridH;
+        DEBUG_LOG("MT-SA", "Restored grid dimensions to " << sa.bestValidState.gridW << "x" << sa.bestValidState.gridH);
     }
 }
 

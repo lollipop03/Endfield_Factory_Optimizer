@@ -20,7 +20,9 @@ bool processConnectionRequest(std::vector<FacilityNode>& nodes,
         int dId = nodes[dIdx].id;
         bool exists = false;
         for (const auto& net : nets) {
-            if (net.srcId == sId && net.dstId == dId && net.srcPortIdx == sPort && net.dstPortIdx == dPort) { 
+            // Prevent multiple routes from using the exact same physical port index
+            if ((net.srcId == sId && net.srcPortIdx == sPort) ||
+                (net.dstId == dId && net.dstPortIdx == dPort)) { 
                 exists = true; 
                 break; 
             }

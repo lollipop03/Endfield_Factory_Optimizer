@@ -11,7 +11,6 @@
 #include <atomic>
 #include <array>
 #include <map>
-#include <memory>
 
 constexpr int PENALTY_SCALE = 1000;
 
@@ -71,17 +70,16 @@ public:
         int gamma = 500;     // out-of-bounds penalty weight
         int epsilon = 500;  // unrouted net penalty weight
         int zeta = 10;      // bend count penalty weight
-        int eta = 20;       // intersection count penalty weight
         int theta = 100;    // power supply penalty weight
         
         // Feature flags
-        bool enableDynamicPorts = true; // allow routing port swaps
+        bool enableDynamicPorts = false; // allow routing port swaps
         bool useSimplifiedWireLength = true; // Use simplified (center-to-center) wire length during SA
     };
 
     struct LayoutState {
         std::vector<FacilityNode> nodes;
-        std::vector<RoutedNet> routing;
+        std::vector<RoutedNet> routing;  // INVARIANT: routing.size() == nets.size(), indices must match
         int64_t energy = 1000000000000000LL;
         int curWireLen = 0;
         int curOverlap = 0;
@@ -89,10 +87,9 @@ public:
         int curPowerPenalty = 0;
         int curUnrouted = 0;
         int curBends = 0;
-        int curIntersections = 0;
+
         int gridW = -1;
         int gridH = -1;
-        bool routingIsEstimated = false;  // True if curUnrouted was estimated, not computed via A*
         
         // Old node storage for efficient rollback without recalculation
         std::array<FacilityNode, 2> oldNodes;
@@ -102,10 +99,16 @@ public:
             return curOverlap == 0 && curOOB == 0 && curUnrouted == 0 && curPowerPenalty == 0;
         }
         
+        /** @brief Atomically update both nodes and routing (maintains invariant). */
+        void updateNodesAndRouting(const std::vector<FacilityNode>& newNodes, const std::vector<RoutedNet>& newRouting) {
+            nodes = newNodes;
+            routing = newRouting;
+        }
+        
         void clear() {
             nodes.clear();
+            routing.clear();
             energy = 1000000000000000LL;
-            routingIsEstimated = false;
         }
 
         void copyFrom(const LayoutState& other) {
@@ -118,10 +121,9 @@ public:
             curPowerPenalty = other.curPowerPenalty;
             curUnrouted = other.curUnrouted;
             curBends = other.curBends;
-            curIntersections = other.curIntersections;
+
             gridW = other.gridW;
             gridH = other.gridH;
-            routingIsEstimated = other.routingIsEstimated;
         }
 
         /**
@@ -138,7 +140,7 @@ public:
             curPowerPenalty += d.power;
             curUnrouted += d.unrouted;
             curBends += d.bends;
-            curIntersections += d.intersections;
+
             // Recalculate total energy
             // Note: config is not accessible here, so energy must be calculated externally
         }
@@ -156,10 +158,10 @@ public:
         int power = 0;
         int unrouted = 0;
         int bends = 0;
-        int intersections = 0;
+
         
         void clear() {
-            wireLen = overlap = oob = power = bends = intersections = 0;
+            wireLen = overlap = oob = power = bends = 0;
             unrouted = 0;
         }
     };
@@ -184,10 +186,8 @@ public:
 
     LayoutState currentState;
     LayoutState bestState;
+    LayoutState bestValidState;
 
-    int bestGridWidth = -1;
-    int bestGridHeight = -1;
-    bool bestStateIsStale = false;
     std::vector<FacilityNode> snapshotState;
 
     CompactorSA() : rng_(std::random_device{}()) {}
@@ -199,6 +199,8 @@ public:
     void getLatestNodes(std::vector<FacilityNode>& outNodes) const;
     /** @brief Thread-safe read of current routing for display/GUI. */
     void getLatestRouting(std::vector<RoutedNet>& outRouting) const;
+    /** @brief Thread-safe atomic read of both nodes and routing for consistent GUI display. */
+    void getLatestState(std::vector<FacilityNode>& outNodes, std::vector<RoutedNet>& outRouting) const;
     
     void start();
     void stop();
@@ -207,10 +209,8 @@ public:
     /** @brief Restores the last manual snapshot. */
     void restoreSnapshot();
 
-    /** @brief Marks bestState as stale when nodes/nets are modified. */
-    void invalidateBestState();
-    /** @brief Checks if a valid, non-stale bestState exists. */
-    bool hasBestState() const;
+    /** @brief Checks if a valid bestValidState exists. */
+    bool hasBestValidState() const;
 
     /** @brief Synchronizes the internal state with external nodes and routing results. */
     void syncState(const std::vector<FacilityNode>& externalNodes, const std::vector<RoutedNet>& routedNets = {});
@@ -250,7 +250,7 @@ public:
     [[nodiscard]] int calcPowerPenalty() const;
     [[nodiscard]] int calcPowerPenalty(const std::vector<FacilityNode>& nodes) const;
 
-    void recalculateNetMetrics(int& outUnrouted, int& outBends, int& outIntersections) const;
+    void recalculateNetMetrics(int& outUnrouted, int& outBends) const;
     [[nodiscard]] std::vector<RoutedNet> evaluateRoutes(const std::vector<FacilityNode>& nodesToRoute) const;
     [[nodiscard]] std::vector<RoutedNet> evaluateRoutesIncremental(const std::vector<FacilityNode>& nodesToRoute,
                                                      const std::vector<int>& changedNodeIds) const;

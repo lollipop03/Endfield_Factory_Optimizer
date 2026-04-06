@@ -101,14 +101,13 @@ void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const Fixe
     }
 
     // Show "Apply Best Result" button if valid result is available
-    if (sa.hasBestState()) {
-        // Show grid dimensions if they differ from current
-        bool gridDiffers = (sa.bestGridWidth != grid.width || sa.bestGridHeight != grid.height);
+    if (sa.hasBestValidState()) {
+        bool gridDiffers = (sa.bestValidState.gridW != grid.width || sa.bestValidState.gridH != grid.height);
         
-        std::string buttonText = "Apply Best Result";
+        std::string buttonText = "Apply Best Valid Result";
         if (gridDiffers) {
             char buf[32];
-            snprintf(buf, sizeof(buf), " %dx%d", sa.bestGridWidth, sa.bestGridHeight);
+            snprintf(buf, sizeof(buf), " %dx%d", sa.bestValidState.gridW, sa.bestValidState.gridH);
             buttonText += buf;
         }
         
@@ -141,7 +140,7 @@ void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const Fixe
             ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.3f, 1.0f), "SUCCESS"); // green
         }
     }
-    if (sa.bestState.energy < 1000000000000000LL) {
+    if (!sa.bestState.nodes.empty()) {
         ImGui::Text("Best Energy: %lld", (long long)sa.bestState.energy);
     } else {
         ImGui::Text("Best Energy: N/A");
@@ -154,7 +153,7 @@ void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const Fixe
         ImGui::Text("  OOB Penalty: %d", grid.calcOutOfBoundsPenalty(nodes));
         ImGui::Text("  Routing Failures: %d", sa.currentState.curUnrouted);
         ImGui::Text("  Bends Count: %d", sa.currentState.curBends);
-        ImGui::Text("  Intersects Count: %d", sa.currentState.curIntersections);
+
         ImGui::Text("  Unpowered Penalty: %d", sa.currentState.curPowerPenalty);
     }
 

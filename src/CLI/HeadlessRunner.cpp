@@ -56,7 +56,7 @@ int run(const CLI::Arguments& args) {
     
     // Initial routing
     std::vector<RoutedNet> routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, 
-                                                          config.zeta, config.eta, config.enableDynamicPorts);
+                                                          config.zeta, config.enableDynamicPorts);
     sa.syncState(nodes, routedNets);
     
     // Save loaded bestState for restoration after sa.start()
@@ -74,21 +74,12 @@ int run(const CLI::Arguments& args) {
         // MT-SA mode - does NOT call sa.start() because mt.runParallel handles initialization
         // CLI-specific: Restore bestState BEFORE MT-SA so it can be preserved
         if (OptimizerHelpers::restoreBestStateFromMetadata(sa, savedBestState)) {
-            // CLI-specific: Report restoration success
             std::cout << "Restoring best valid state from saved layout...\n";
-            std::cout << "  Restored best state: energy=" << sa.bestState.energy 
-                      << ", nodes=" << sa.bestState.nodes.size()
-                      << ", grid=" << sa.bestGridWidth << "x" << sa.bestGridHeight << "\n";
+            std::cout << "  Restored best valid state: energy=" << sa.bestValidState.energy 
+                      << ", nodes=" << sa.bestValidState.nodes.size()
+                      << ", grid=" << sa.bestValidState.gridW << "x" << sa.bestValidState.gridH << "\n";
             
-            // CRITICAL: Copy bestState to currentState so MT-SA workers start from the restored solution
-            // Workers copy from currentState (CompactorMT line 46), not bestState
-            // If we don't do this, workers start with the wrong node positions and routing
-            sa.currentState = sa.bestState;
-            
-            // CLI-specific: Validation warnings
-            if (savedBestState.bestValidStateIsStale) {
-                std::cout << "  Note: Restored state marked as stale (may need revalidation)\n";
-            }
+            sa.currentState = sa.bestValidState;
         }
         
         std::cout << "Using MT-SA with " << args.threads << " threads\n";
@@ -102,16 +93,10 @@ int run(const CLI::Arguments& args) {
         
         // CLI-specific: Restore bestState AFTER sa.start() (which clears it)
         if (OptimizerHelpers::restoreBestStateFromMetadata(sa, savedBestState)) {
-            // CLI-specific: Report restoration success
             std::cout << "Restoring best valid state from saved layout...\n";
-            std::cout << "  Restored best state: energy=" << sa.bestState.energy 
-                      << ", nodes=" << sa.bestState.nodes.size()
-                      << ", grid=" << sa.bestGridWidth << "x" << sa.bestGridHeight << "\n";
-            
-            // CLI-specific: Validation warnings
-            if (savedBestState.bestValidStateIsStale) {
-                std::cout << "  Note: Restored state marked as stale (may need revalidation)\n";
-            }
+            std::cout << "  Restored best valid state: energy=" << sa.bestValidState.energy 
+                      << ", nodes=" << sa.bestValidState.nodes.size()
+                      << ", grid=" << sa.bestValidState.gridW << "x" << sa.bestValidState.gridH << "\n";
         }
         
         int lastReport = 0;
@@ -133,10 +118,8 @@ int run(const CLI::Arguments& args) {
                     sa.refreshState();
                     
                     if (sa.currentState.isValid()) {
-                        sa.bestState = sa.currentState;
-                        sa.bestGridWidth = grid.width;
-                        sa.bestGridHeight = grid.height;
-                        sa.bestStateIsStale = false;
+                        sa.bestValidState = sa.currentState;
+                        if (sa.bestState.nodes.empty() || sa.currentState.energy < sa.bestState.energy) sa.bestState = sa.currentState;
                     }
                 }
             }
@@ -164,17 +147,11 @@ int run(const CLI::Arguments& args) {
     std::cout << "Final energy: " << sa.currentState.energy << "\n";
     std::cout << "Final grid: " << grid.width << "x" << grid.height << "\n";
     
-    // CLI-specific: Call core logic helper to apply bestState
-    if (OptimizerHelpers::applyBestState(sa, grid, nodes, nets, false, config.enableDynamicPorts)) {
-        // CLI-specific: Report what happened
-        std::cout << "Applied best valid state (energy: " << sa.bestState.energy << ")\n";
-        
-        // CLI-specific: Validation warnings
-        if (sa.bestState.curUnrouted > 0) {
-            std::cout << "  Note: Best state has " << sa.bestState.curUnrouted << " unrouted nets\n";
-        }
+    // CLI-specific: Call core logic helper to apply bestValidState
+    if (OptimizerHelpers::applyBestValidState(sa, grid, nodes, nets, false, config.enableDynamicPorts)) {
+        std::cout << "Applied best valid state (energy: " << sa.bestValidState.energy << ")\n";
     } else {
-        std::cout << "  Note: No best state available\n";
+        std::cout << "  Note: No best valid state available\n";
     }
     
     // LP compaction if enabled and valid
@@ -202,53 +179,23 @@ int run(const CLI::Arguments& args) {
     }
 
     // Final routing + exact state sync for output stats/metadata correction
-    // IMPORTANT: Only recalculate if bestState doesn't have routing (to avoid A* non-determinism)
-    if (sa.hasBestState() && !sa.bestState.routing.empty()) {
-        // Use saved routing from bestState (avoid recalculation which may differ)
-        DEBUG_LOG("CLI", "Using preserved routing from bestState (" << sa.bestState.routing.size() << " nets)");
-        routedNets = sa.bestState.routing;
-        // Ensure nodes match bestState (should already be true after applyBestState)
-        nodes = sa.bestState.nodes;
-        grid.width = sa.bestGridWidth > 0 ? sa.bestGridWidth : grid.width;
-        grid.height = sa.bestGridHeight > 0 ? sa.bestGridHeight : grid.height;
+    if (sa.hasBestValidState() && !sa.bestValidState.routing.empty()) {
+        DEBUG_LOG("CLI", "Using preserved routing from bestValidState (" << sa.bestValidState.routing.size() << " nets)");
+        routedNets = sa.bestValidState.routing;
+        nodes = sa.bestValidState.nodes;
+        grid.width = sa.bestValidState.gridW > 0 ? sa.bestValidState.gridW : grid.width;
+        grid.height = sa.bestValidState.gridH > 0 ? sa.bestValidState.gridH : grid.height;
     } else {
-        // No bestState routing - recalculate from current positions
-        DEBUG_LOG("CLI", "Recalculating routing (no bestState routing available)");
+        DEBUG_LOG("CLI", "Recalculating routing)");
         routedNets = Router::routeAll(nodes, nets, grid.width, grid.height,
-                                      config.zeta, config.eta, config.enableDynamicPorts);
+                                      config.zeta, config.enableDynamicPorts);
     }
     sa.syncState(nodes, routedNets);
 
-    // Ensure best-valid state metadata is up to date at save time
-    // CRITICAL: Never overwrite a valid bestState with an invalid one!
-    const bool currentValid = sa.currentState.isValid();
-    const bool bestIsValid = sa.hasBestState() && sa.bestState.isValid();
-    
-    DEBUG_LOG("CLI", "Before final bestState update: currentValid=" << currentValid 
-              << ", bestIsValid=" << bestIsValid
-              << ", current.energy=" << sa.currentState.energy
-              << ", best.energy=" << (sa.hasBestState() ? sa.bestState.energy : -1));
-    
-    bool bestStateWasModified = false;
-    // Only update bestState if:
-    // 1. currentState is valid AND
-    // 2. EITHER we don't have a valid bestState yet, OR currentState is better
-    // NEVER overwrite a valid bestState with invalid currentState!
-    if (currentValid && (!bestIsValid || sa.currentState.energy < sa.bestState.energy || sa.bestStateIsStale)) {
-        DEBUG_LOG("CLI", "Updating bestState from currentState (energy: " << sa.currentState.energy << ")");
+    // Keep bestState updated with currentState if it's the absolute best 
+    // (applyBestValidState makes currentState=bestValidState, but what if a non-valid state is bestState?)
+    if (sa.bestState.nodes.empty() || sa.currentState.energy < sa.bestState.energy) {
         sa.bestState = sa.currentState;
-        sa.bestGridWidth = grid.width;
-        sa.bestGridHeight = grid.height;
-        sa.bestStateIsStale = false;
-        bestStateWasModified = true;
-    }
-    // Reconcile metrics if we created/updated bestState in this run
-    // Or ensure routing is populated if bestState exists but has no routing
-    if (bestStateWasModified) {
-        OptimizerHelpers::ensureBestValidState(sa, grid, nets, config.enableDynamicPorts);
-    } else if (sa.hasBestState() && sa.bestState.routing.empty()) {
-        // Restore routing for loaded bestState before saving
-        OptimizerHelpers::ensureBestValidState(sa, grid, nets, config.enableDynamicPorts);
     }
     
     // Final statistics
