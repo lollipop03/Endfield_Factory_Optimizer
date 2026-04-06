@@ -222,6 +222,7 @@ void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const Fixe
         ImGui::Text("  Bends Count: %d", sa.currentState.curBends);
 
         ImGui::Text("  Unpowered Penalty: %d", sa.currentState.curPowerPenalty);
+        ImGui::Text("  IO Line Penalty: %d", sa.currentState.curIOLinePenalty);
     }
 
     ImGui::Separator();
