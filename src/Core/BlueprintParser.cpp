@@ -11,9 +11,10 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Port, x, y, dx, dy)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(RoutedNet, netIdx, path, success, length, bends, intersections, srcPortIdx, dstPortIdx)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(FacilityNode, id, typeId, baseW, baseH, x, y, rotation, recipeId, connectedNodeIds)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(LogicNet, srcId, dstId, itemId, srcPortIdx, dstPortIdx)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(IOLineConfig, enabled, lengths)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(BlueprintParser::LayoutStats,
                                                 energy, wireLength, overlap, outOfBounds, unrouted, bends,
-                                                intersections, powerPenalty, gridWidth, gridHeight, isValid)
+                                                intersections, powerPenalty, ioLinePenalty, gridWidth, gridHeight, isValid)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(BlueprintParser::OptimizerStateMetadata,
                                                 hasState, currentState, currentRouting, hasBestValidState, bestValidState,
                                                 bestValidNodes, bestValidRouting, bestValidGridWidth, bestValidGridHeight,
@@ -24,6 +25,7 @@ bool BlueprintParser::saveLayout(const Layout& layout, const std::string& path) 
         json j;
         j["nodes"] = layout.nodes;
         j["nets"] = layout.nets;
+        j["ioLines"] = layout.ioLines;
         if (layout.optimizerState.hasState || layout.optimizerState.hasBestValidState) {
             j["optimizerState"] = layout.optimizerState;
         }
@@ -46,6 +48,7 @@ bool BlueprintParser::loadLayout(Layout& layout, const std::string& path) {
         json j = json::parse(file);
         layout.nodes = j.value("nodes", std::vector<FacilityNode>{});
         layout.nets = j.value("nets", std::vector<LogicNet>{});
+        layout.ioLines = j.value("ioLines", IOLineConfig{});
         layout.optimizerState = j.value("optimizerState", BlueprintParser::OptimizerStateMetadata{});
 
         return true;

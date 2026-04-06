@@ -1,6 +1,7 @@
 #pragma once
 #include "../Core/FacilityNode.h"
 #include "../Core/LogicNet.h"
+#include "../Core/IOLineConfig.h"
 #include "FixedOutlineGrid.h"
 #include "Router.h"
 #include <vector>
@@ -71,6 +72,7 @@ public:
         int epsilon = 500;  // unrouted net penalty weight
         int zeta = 10;      // bend count penalty weight
         int theta = 100;    // power supply penalty weight
+        int iota = 200;     // IO line attachment penalty weight
         
         // Feature flags
         bool enableDynamicPorts = false; // allow routing port swaps
@@ -87,6 +89,7 @@ public:
         int curPowerPenalty = 0;
         int curUnrouted = 0;
         int curBends = 0;
+        int curIOLinePenalty = 0;
 
         int gridW = -1;
         int gridH = -1;
@@ -96,7 +99,7 @@ public:
         
         /** @brief Returns true if all critical penalties are zero (valid placement). */
         [[nodiscard]] bool isValid() const noexcept {
-            return curOverlap == 0 && curOOB == 0 && curUnrouted == 0 && curPowerPenalty == 0;
+            return curOverlap == 0 && curOOB == 0 && curUnrouted == 0 && curPowerPenalty == 0 && curIOLinePenalty == 0;
         }
         
         /** @brief Atomically update both nodes and routing (maintains invariant). */
@@ -121,6 +124,7 @@ public:
             curPowerPenalty = other.curPowerPenalty;
             curUnrouted = other.curUnrouted;
             curBends = other.curBends;
+            curIOLinePenalty = other.curIOLinePenalty;
 
             gridW = other.gridW;
             gridH = other.gridH;
@@ -140,6 +144,7 @@ public:
             curPowerPenalty += d.power;
             curUnrouted += d.unrouted;
             curBends += d.bends;
+            curIOLinePenalty += d.ioLine;
 
             // Recalculate total energy
             // Note: config is not accessible here, so energy must be calculated externally
@@ -158,10 +163,11 @@ public:
         int power = 0;
         int unrouted = 0;
         int bends = 0;
+        int ioLine = 0;
 
         
         void clear() {
-            wireLen = overlap = oob = power = bends = 0;
+            wireLen = overlap = oob = power = bends = ioLine = 0;
             unrouted = 0;
         }
     };
@@ -193,7 +199,7 @@ public:
     CompactorSA() : rng_(std::random_device{}()) {}
 
     /** @brief Initializes the optimizer with layout and constraints. */
-    void init(const std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets, FixedOutlineGrid& grid);
+    void init(const std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets, FixedOutlineGrid& grid, const IOLineConfig* ioCfg = nullptr);
     
     /** @brief Thread-safe read of current node positions for display/GUI. */
     void getLatestNodes(std::vector<FacilityNode>& outNodes) const;
@@ -249,6 +255,9 @@ public:
     /** @return Penalty for facilities not being within a pylon's range. */
     [[nodiscard]] int calcPowerPenalty() const;
     [[nodiscard]] int calcPowerPenalty(const std::vector<FacilityNode>& nodes) const;
+    /** @return Penalty for IO Loaders/Unloaders not attached to an IO line. */
+    [[nodiscard]] int calcIOLinePenalty() const;
+    [[nodiscard]] int calcIOLinePenalty(const std::vector<FacilityNode>& nodes) const;
 
     void recalculateNetMetrics(int& outUnrouted, int& outBends) const;
     [[nodiscard]] std::vector<RoutedNet> evaluateRoutes(const std::vector<FacilityNode>& nodesToRoute) const;
@@ -265,6 +274,7 @@ public:
     const std::vector<LogicNet>* nets = nullptr;
     std::vector<std::pair<int, int>> mappedNetIndices;
     FixedOutlineGrid* grid = nullptr;
+    const IOLineConfig* ioLineConfig = nullptr;
     
     // Port pair cache for wire length optimization
     mutable PortPairCache portCache;

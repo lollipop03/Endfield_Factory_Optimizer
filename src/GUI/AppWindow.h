@@ -2,6 +2,7 @@
 #include "raylib.h"
 #include "../Core/FacilityNode.h"
 #include "../Core/LogicNet.h"
+#include "../Core/IOLineConfig.h"
 #include "../Optimizer/FixedOutlineGrid.h"
 #include "../Optimizer/Router.h"
 #include <vector>
@@ -83,6 +84,8 @@ public:
     void drawConnections(const std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets, const std::vector<RoutedNet>& routedNets);
     /** @brief Renders the actual A* orthogonal belt paths. */
     void drawRoutes(const std::vector<RoutedNet>& routedNets);
+    /** @brief Renders Wolong IO lines on the north and west grid edges. */
+    void drawIOLines(const IOLineConfig& cfg, const FixedOutlineGrid& grid);
 
 private:
     Color getFacilityColor(const std::string& typeId) const;

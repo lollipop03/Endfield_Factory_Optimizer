@@ -16,13 +16,14 @@
 #include <unordered_set>
 #include <utility>
 
-void CompactorSA::init(const std::vector<FacilityNode>& n, const std::vector<LogicNet>& ne, FixedOutlineGrid& g) {
+void CompactorSA::init(const std::vector<FacilityNode>& n, const std::vector<LogicNet>& ne, FixedOutlineGrid& g, const IOLineConfig* ioCfg) {
     DEBUG_LOG("SA", "Initializing optimizer with " << n.size() << " nodes, " << ne.size() << " nets");
     DEBUG_LOG("SA", "Grid dimensions: " << g.width << "x" << g.height);
     
     currentState.nodes = n;
     nets = &ne;
     grid = &g;
+    ioLineConfig = ioCfg;
 
     mappedNetIndices.clear();
     for (const auto& net : ne) {
@@ -373,18 +374,18 @@ int CompactorSA::calcPowerPenalty(const std::vector<FacilityNode>& nodes) const 
                 if (it == pylonBuckets.end()) continue;
                 for (const auto* p : it->second) {
             // Create a temporary node representing the pylon's power range
-            FacilityNode rangeNode;
-            rangeNode.x = p->x - (int)PYLON_RANGE + 1;
-            rangeNode.y = p->y - (int)PYLON_RANGE + 1;
-            rangeNode.baseW = p->getW() + 2 * ((int)PYLON_RANGE - 1);
-            rangeNode.baseH = p->getH() + 2 * ((int)PYLON_RANGE - 1);
-            rangeNode.rotation = 0;
+                    FacilityNode rangeNode;
+                    rangeNode.x = p->x - (int)PYLON_RANGE + 1;
+                    rangeNode.y = p->y - (int)PYLON_RANGE + 1;
+                    rangeNode.baseW = p->getW() + 2 * ((int)PYLON_RANGE - 1);
+                    rangeNode.baseH = p->getH() + 2 * ((int)PYLON_RANGE - 1);
+                    rangeNode.rotation = 0;
 
             // Check if facility overlaps with pylon's power range
-            if (n.overlapArea(rangeNode) > 0) {
-                powered = true;
-                break;
-            }
+                    if (n.overlapArea(rangeNode) > 0) {
+                        powered = true;
+                        break;
+                    }
                 }
             }
         }
@@ -392,6 +393,55 @@ int CompactorSA::calcPowerPenalty(const std::vector<FacilityNode>& nodes) const 
         if (!powered) violations += 1;
     }
     return violations;
+}
+
+int CompactorSA::calcIOLinePenalty() const {
+    return calcIOLinePenalty(currentState.nodes);
+}
+
+int CompactorSA::calcIOLinePenalty(const std::vector<FacilityNode>& nodes) const {
+    if (!ioLineConfig || !ioLineConfig->enabled) return 0;
+
+    int totalPenalty = 0;
+    bool hasLines = (ioLineConfig->northLength() > 0 || ioLineConfig->westLength() > 0);
+    if (!hasLines) return 0;
+
+    for (const auto& n : nodes) {
+        if (n.typeId == "ITEM_PORT_LOADER_1" || n.typeId == "ITEM_PORT_UNLOADER_1") {
+            int minNodePenalty = 1000000;
+
+            // Check North Line attachment (horizontal at y=0)
+            if (ioLineConfig->northLength() > 0) {
+                int p = 0;
+                p += std::abs(n.y); // Must be flush with y=0
+                if (n.getW() != 3) p += 5; // Preference for 3-wide side
+
+                int maxX = ioLineConfig->northLength() - n.getW();
+                if (n.x < 0) p += -n.x;
+                else if (n.x > maxX) p += (n.x - maxX);
+                
+                minNodePenalty = std::min(minNodePenalty, p);
+            }
+
+            // Check West Line attachment (vertical at x=0)
+            if (ioLineConfig->westLength() > 0) {
+                int p = 0;
+                p += std::abs(n.x); // Must be flush with x=0
+                if (n.getH() != 3) p += 5; // Preference for 3-high side
+
+                int maxY = ioLineConfig->westLength() - n.getH();
+                if (n.y < 0) p += -n.y;
+                else if (n.y > maxY) p += (n.y - maxY);
+
+                minNodePenalty = std::min(minNodePenalty, p);
+            }
+
+            if (minNodePenalty != 1000000) {
+                totalPenalty += minNodePenalty;
+            }
+        }
+    }
+    return totalPenalty;
 }
 
 std::vector<RoutedNet> CompactorSA::evaluateRoutes(const std::vector<FacilityNode>& nodesToRoute) const {
@@ -427,6 +477,7 @@ void CompactorSA::syncState(const std::vector<FacilityNode>& externalNodes, cons
     currentState.curOverlap = calcOverlapArea();
     currentState.curOOB = grid ? grid->calcOutOfBoundsPenalty(currentState.nodes) : 0;
     currentState.curPowerPenalty = calcPowerPenalty();
+    currentState.curIOLinePenalty = calcIOLinePenalty();
     currentState.gridW = grid ? grid->width : -1;
     currentState.gridH = grid ? grid->height : -1;
 
@@ -449,7 +500,8 @@ void CompactorSA::syncState(const std::vector<FacilityNode>& externalNodes, cons
                           (int64_t)config.gamma * currentState.curOOB + 
                           (int64_t)config.epsilon * currentState.curUnrouted + 
                           (int64_t)config.zeta * currentState.curBends + 
-                          (int64_t)config.theta * currentState.curPowerPenalty;
+                          (int64_t)config.theta * currentState.curPowerPenalty +
+                          (int64_t)config.iota * currentState.curIOLinePenalty;
 }
 
 void CompactorSA::refreshState() {
@@ -459,6 +511,7 @@ void CompactorSA::refreshState() {
     currentState.curOverlap = calcOverlapArea();
     currentState.curOOB = grid ? grid->calcOutOfBoundsPenalty(currentState.nodes) : 0;
     currentState.curPowerPenalty = calcPowerPenalty();
+    currentState.curIOLinePenalty = calcIOLinePenalty();
     currentState.gridW = grid ? grid->width : -1;
     currentState.gridH = grid ? grid->height : -1;
     
@@ -483,7 +536,8 @@ void CompactorSA::refreshState() {
                           (int64_t)config.gamma * currentState.curOOB + 
                           (int64_t)config.epsilon * currentState.curUnrouted + 
                           (int64_t)config.zeta * currentState.curBends + 
-                          (int64_t)config.theta * currentState.curPowerPenalty;
+                          (int64_t)config.theta * currentState.curPowerPenalty +
+                          (int64_t)config.iota * currentState.curIOLinePenalty;
 }
 
 void CompactorSA::runBatch(int stepsPerFrame) {
@@ -676,6 +730,7 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
         : calcWireLength(state.nodes, &state.portCache);
     
     int nextPower = calcPowerPenalty(state.nodes);
+    int nextIOLine = calcIOLinePenalty(state.nodes);
     
     // ALWAYS do full A* routing - no lazy estimation
     // A* can fail even for close nodes, so we must know the true routing state
@@ -708,7 +763,8 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
                          (int64_t)config.gamma * nextOOB + 
                          (int64_t)config.epsilon * nextUnrouted + 
                          (int64_t)config.zeta * nextBends + 
-                         (int64_t)config.theta * nextPower;
+                         (int64_t)config.theta * nextPower +
+                         (int64_t)config.iota * nextIOLine;
 
     int64_t deltaE = nextEnergy - state.energy;
     std::uniform_real_distribution<float> prob(0.0f, 1.0f);
@@ -724,6 +780,7 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
         state.curBends = nextBends;
 
         state.curPowerPenalty = nextPower;
+        state.curIOLinePenalty = nextIOLine;
         state.routing = routes; // Store the actual routing results
         
         DEBUG_LOG("SA", "Iter " << iterationCount.load() << " | Action: " << actionName 
@@ -888,6 +945,9 @@ bool CompactorSA::LayoutState::validateState(const CompactorSA& optimizer) const
         valid = false;
     }
     if (curBends != expectedBends) {
+        valid = false;
+    }
+    if (curIOLinePenalty != optimizer.calcIOLinePenalty()) {
         valid = false;
     }
     

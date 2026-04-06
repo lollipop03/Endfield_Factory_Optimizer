@@ -480,3 +480,68 @@ Color AppWindow::getFacilityColor(const std::string& typeId) const {
     if (it != colorMap.end()) return it->second;
     return {180, 180, 180, 255}; // gray fallback
 }
+
+void AppWindow::drawIOLines(const IOLineConfig& cfg, const FixedOutlineGrid& grid) {
+    if (!cfg.enabled) return;
+
+    // IO line visuals: translucent cyan fill + solid border, plus per-cell tick marks
+    const Color fillCol   = {0, 200, 255, 40};   // translucent fill
+    const Color borderCol = {0, 220, 255, 180};   // solid border
+    const Color tickCol   = {0, 220, 255, 120};   // cell tick marks
+
+    // --- North IO Line (horizontal strip at y=0) ---
+    int northLen = cfg.northLength();
+    if (northLen > 0) {
+        int len = std::min(northLen, grid.width);
+        Vector2 tl = gridToScreen(0.0f, 0.0f);
+        Vector2 br = gridToScreen((float)len, 1.0f);  // 1 cell tall
+
+        Rectangle rect = {tl.x, tl.y, br.x - tl.x, br.y - tl.y};
+        DrawRectangleRec(rect, fillCol);
+        DrawRectangleLinesEx(rect, 1.5f, borderCol);
+
+        // Shade groups of 3 (valid Loader attachment positions)
+        for (int x = 0; x < len; x += 3) {
+            if (x + 3 > len) break;
+            Vector2 cellTL = gridToScreen((float)x, 0.0f);
+            DrawRectangleV(cellTL, {CELL_SIZE * 3.0f, CELL_SIZE}, {0, 220, 255, 60});
+        }
+        // Vertical tick lines between cells
+        for (int x = 1; x < len; x++) {
+            Vector2 from = gridToScreen((float)x, 0.0f);
+            DrawLineEx(from, {from.x, from.y + CELL_SIZE}, 1.0f, tickCol);
+        }
+
+        // Label
+        Vector2 labelPos = gridToScreen(0.15f, 0.12f);
+        DrawText("N-IO", (int)labelPos.x, (int)labelPos.y, 8, {0, 220, 255, 200});
+    }
+
+    // --- West IO Line (vertical strip at x=0) ---
+    int westLen = cfg.westLength();
+    if (westLen > 0) {
+        int len = std::min(westLen, grid.height);
+        Vector2 tl = gridToScreen(0.0f, 0.0f);
+        Vector2 br = gridToScreen(1.0f, (float)len);  // 1 cell wide
+
+        Rectangle rect = {tl.x, tl.y, br.x - tl.x, br.y - tl.y};
+        DrawRectangleRec(rect, fillCol);
+        DrawRectangleLinesEx(rect, 1.5f, borderCol);
+
+        // Shade groups of 3 (valid Loader attachment positions)
+        for (int y = 0; y < len; y += 3) {
+            if (y + 3 > len) break;
+            Vector2 cellTL = gridToScreen(0.0f, (float)y);
+            DrawRectangleV(cellTL, {CELL_SIZE, CELL_SIZE * 3.0f}, {0, 220, 255, 60});
+        }
+        // Horizontal tick lines between cells
+        for (int y = 1; y < len; y++) {
+            Vector2 from = gridToScreen(0.0f, (float)y);
+            DrawLineEx(from, {from.x + CELL_SIZE, from.y}, 1.0f, tickCol);
+        }
+
+        // Label
+        Vector2 labelPos = gridToScreen(0.12f, 0.5f);
+        DrawText("W-IO", (int)labelPos.x, (int)labelPos.y, 8, {0, 220, 255, 200});
+    }
+}

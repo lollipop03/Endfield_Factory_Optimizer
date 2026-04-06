@@ -1,6 +1,7 @@
 #pragma once
 #include "FacilityNode.h"
 #include "LogicNet.h"
+#include "IOLineConfig.h"
 #include <vector>
 #include <string>
 #include <cstdint>
@@ -21,6 +22,7 @@ public:
         int bends = 0;
         int intersections = 0;
         int powerPenalty = 0;
+        int ioLinePenalty = 0;
         int gridWidth = -1;
         int gridHeight = -1;
         bool isValid = false;
@@ -47,6 +49,7 @@ public:
     struct Layout {
         std::vector<FacilityNode> nodes;
         std::vector<LogicNet> nets;
+        IOLineConfig ioLines;
         OptimizerStateMetadata optimizerState;
     };
 

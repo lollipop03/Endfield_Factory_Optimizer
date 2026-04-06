@@ -14,6 +14,7 @@ BlueprintParser::LayoutStats makeStatsFromState(const CompactorSA::LayoutState& 
     stats.bends = state.curBends;
     stats.intersections = 0;  // Intersections forbidden by hard collision
     stats.powerPenalty = state.curPowerPenalty;
+    stats.ioLinePenalty = state.curIOLinePenalty;
     stats.gridWidth = state.gridW;
     stats.gridHeight = state.gridH;
     stats.isValid = state.isValid();
@@ -110,6 +111,7 @@ bool restoreBestStateFromMetadata(CompactorSA& sa,
     sa.bestValidState.curBends = savedState.bestValidState.bends;
 
     sa.bestValidState.curPowerPenalty = savedState.bestValidState.powerPenalty;
+    sa.bestValidState.curIOLinePenalty = savedState.bestValidState.ioLinePenalty;
     sa.bestValidState.gridW = savedState.bestValidGridWidth;
     sa.bestValidState.gridH = savedState.bestValidGridHeight;
     
