@@ -37,6 +37,11 @@ struct Arguments {
     // MT-SA configuration
     int threads = 0;  // 0 = single-SA, >0 = MT-SA with N threads
     
+    // IO Line configuration (overrides JSON)
+    int ioOverride = -1; // -1: use JSON, 0: disable, 1: enable
+    int northIO = -1;    // -1: use JSON, >=0: length
+    int westIO = -1;     // -1: use JSON, >=0: length
+    
     /// Minimum allowed iterations (prevents instant termination)
     static constexpr int MIN_ITERATIONS = 100;
     /// Maximum reasonable iterations (prevents extreme runtimes)
