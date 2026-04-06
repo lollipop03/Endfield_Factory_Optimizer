@@ -37,6 +37,19 @@ int run(const CLI::Arguments& args) {
     
     std::vector<FacilityNode> nodes = std::move(layout.nodes);
     std::vector<LogicNet> nets = std::move(layout.nets);
+
+    // Apply CLI overrides to IO Lines
+    if (args.ioOverride == 0) layout.ioLines.enabled = false;
+    else if (args.ioOverride == 1) layout.ioLines.enabled = true;
+    
+    if (args.northIO >= 0) {
+        layout.ioLines.lengths[IOLineConfig::DIR_N] = args.northIO;
+        layout.ioLines.enabled = true; 
+    }
+    if (args.westIO >= 0) {
+        layout.ioLines.lengths[IOLineConfig::DIR_W] = args.westIO;
+        layout.ioLines.enabled = true;
+    }
     
     std::cout << "Loaded " << nodes.size() << " nodes and " << nets.size() << " nets\n";
     
@@ -52,7 +65,7 @@ int run(const CLI::Arguments& args) {
     sa.temperature = config.initialTemp;
     
     // Initialize optimizer
-    sa.init(nodes, nets, grid);
+    sa.init(nodes, nets, grid, &layout.ioLines);
     
     // Initial routing
     std::vector<RoutedNet> routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, 
@@ -207,6 +220,9 @@ int run(const CLI::Arguments& args) {
         if (!rn.success) unrouted++;
     }
     std::cout << "  Unrouted nets: " << unrouted << " / " << nets.size() << "\n";
+    if (layout.ioLines.enabled) {
+        std::cout << "  IO Line penalty: " << sa.calcIOLinePenalty() << "\n";
+    }
     std::cout << "  Grid dimensions: " << grid.width << "x" << grid.height << "\n";
     
     // Save result
@@ -214,6 +230,7 @@ int run(const CLI::Arguments& args) {
     BlueprintParser::Layout outLayout;
     outLayout.nodes = std::move(nodes);
     outLayout.nets = std::move(nets);
+    outLayout.ioLines = layout.ioLines;
     outLayout.optimizerState = OptimizerHelpers::makeOptimizerStateMetadata(sa);
     
     if (!BlueprintParser::saveLayout(outLayout, args.outputFile)) {

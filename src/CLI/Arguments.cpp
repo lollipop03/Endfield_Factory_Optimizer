@@ -73,6 +73,28 @@ Arguments parseArguments(int argc, char* argv[]) {
                 std::cerr << "WARNING: Invalid threads value, using default\n";
             }
         }
+        else if (arg == "--enable-io") {
+            args.ioOverride = 1;
+        }
+        else if (arg == "--disable-io") {
+            args.ioOverride = 0;
+        }
+        else if (arg == "--north-io" && i + 1 < argc) {
+            try {
+                args.northIO = std::stoi(argv[++i]);
+            } catch (const std::exception& e) {
+                std::cerr << "WARNING: Invalid north-io value, using capped value\n";
+                args.northIO = std::max(0, std::min(args.northIO, 80));
+            }
+        }
+        else if (arg == "--west-io" && i + 1 < argc) {
+            try {
+                args.westIO = std::stoi(argv[++i]);
+            } catch (const std::exception& e) {
+                std::cerr << "WARNING: Invalid west-io value, using capped value\n";
+                args.westIO = std::max(0, std::min(args.westIO, 80));
+            }
+        }
         else {
             std::cerr << "WARNING: Unknown argument: " << arg << "\n";
         }
@@ -100,6 +122,10 @@ void printHelp() {
     std::cout << "  --auto-shrink           Enable automatic grid shrinking\n";
     std::cout << "  --enable-lp             Enable LP compaction after SA\n";
     std::cout << "  --threads N             Use MT-SA with N threads (default: 0 = single-SA)\n";
+    std::cout << "  --enable-io             Force enable IO line constraints\n";
+    std::cout << "  --disable-io            Force disable IO line constraints\n";
+    std::cout << "  --north-io N            Set North IO line length (overrides JSON)\n";
+    std::cout << "  --west-io N             Set West IO line length (overrides JSON)\n";
     std::cout << "  --debug-output, --debug Enable DEBUG_OUTPUT logs to stderr\n";
     std::cout << "  --help, -h              Show this help message\n\n";
     std::cout << "Examples:\n";

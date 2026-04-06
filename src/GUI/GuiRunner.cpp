@@ -48,7 +48,7 @@ int run() {
     bool routingDirty = true;
 
     // Start with empty layout
-    sa.init(nodes, nets, grid);
+    sa.init(nodes, nets, grid, &gui.ioLineConfig);
 
     auto markRoutingDirty = [&]() {
         routingDirty = true;
@@ -65,7 +65,7 @@ int run() {
     auto refreshOptimizer = [&]() {
         sa.stop();
         mt.stopAndWait();  // Wait for MT threads to fully stop
-        sa.init(nodes, nets, grid);
+        sa.init(nodes, nets, grid, &gui.ioLineConfig);
         gui.isStale = true;
         routingDirty = true;
         updateRoutes(true);
@@ -202,6 +202,7 @@ int run() {
             BlueprintParser::Layout outLayout;
             outLayout.nodes = nodes;
             outLayout.nets = nets;
+            outLayout.ioLines = gui.ioLineConfig;
             outLayout.optimizerState = makeOptimizerStateMetadata(sa);
             BlueprintParser::saveLayout(outLayout, gui.filename);
         }
@@ -211,6 +212,7 @@ int run() {
                 sa.stop();
                 nodes = std::move(layout.nodes);
                 nets = std::move(layout.nets);
+                gui.ioLineConfig = std::move(layout.ioLines);
                 
                 // Restore optimizer state if available
                 if (layout.optimizerState.hasBestValidState) {
@@ -311,7 +313,20 @@ int run() {
             sa.syncState(nodes, routedNets); // Ensure OOB and stats are updated for new grid size
             markRoutingDirty();
             gui.boundsChanged = false;
-        } else if (!sa.isRunning && !mt.isRunning()) {
+        }
+
+        // Do not apply IO-line config updates while SA/MT-SA is active.
+        // The optimizer reads this configuration during penalty evaluation,
+        // so defer refresh until both optimizers are idle.
+        if (gui.ioLineConfigChanged) {
+            if (!sa.isRunning && !mt.isRunning()) {
+                sa.refreshState();
+                gui.isStale = true;
+                gui.ioLineConfigChanged = false;
+            }
+        }
+
+        if (!sa.isRunning && !mt.isRunning()) {
             lastRouteUpdateTime = 0.0;
             if (wasRunning) {
                 wasRunning = false;
@@ -400,6 +415,7 @@ int run() {
         BeginMode2D(appWindow.camera);
         {
             appWindow.drawGrid(grid);
+            appWindow.drawIOLines(gui.ioLineConfig, grid);
             appWindow.drawConnections(nodes, nets, routedNets);
             appWindow.drawRoutes(routedNets);
             appWindow.drawFacilities(nodes);

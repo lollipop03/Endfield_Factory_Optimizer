@@ -2,6 +2,7 @@
 #include "raylib.h"
 #include "../Core/FacilityNode.h"
 #include "../Core/LogicNet.h"
+#include "../Core/IOLineConfig.h"
 #include "../Optimizer/FixedOutlineGrid.h"
 #include "../Optimizer/CompactorSA.h"
 #include "../Optimizer/Router.h"
@@ -45,6 +46,10 @@ public:
     bool requestAddFacility = false;
     std::string dragFacilityId;
     Vector2 dropPos = {0, 0};
+
+    // --- IO Line Config (Vally IV) ---
+    IOLineConfig ioLineConfig;
+    bool ioLineConfigChanged = false;
 
     /** @brief Renders the floating ImGui interface with control widgets. */
     void render(const CompactorSA& sa, const CompactorMT& mt, const FixedOutlineGrid& grid,

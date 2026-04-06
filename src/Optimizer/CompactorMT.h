@@ -18,13 +18,11 @@ class CompactorMT {
 public:
     CompactorMT() = default;
     
-    // Prevent copying to avoid thread safety issues
+    // Prevent copying and moving as the class manages threads and synchronization primitives
     CompactorMT(const CompactorMT&) = delete;
     CompactorMT& operator=(const CompactorMT&) = delete;
-    
-    // Allow moving
-    CompactorMT(CompactorMT&&) noexcept = default;
-    CompactorMT& operator=(CompactorMT&&) noexcept = default;
+    CompactorMT(CompactorMT&&) = delete;
+    CompactorMT& operator=(CompactorMT&&) = delete;
 
     /**
      * @brief Runs the optimizer in parallel using cooperative threads.
