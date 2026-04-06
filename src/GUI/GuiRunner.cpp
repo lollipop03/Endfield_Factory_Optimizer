@@ -315,9 +315,15 @@ int run() {
             gui.boundsChanged = false;
         }
 
+        // Do not apply IO-line config updates while SA/MT-SA is active.
+        // The optimizer reads this configuration during penalty evaluation,
+        // so defer refresh until both optimizers are idle.
         if (gui.ioLineConfigChanged) {
-            sa.refreshState();
-            gui.isStale = true;
+            if (!sa.isRunning && !mt.isRunning()) {
+                sa.refreshState();
+                gui.isStale = true;
+                gui.ioLineConfigChanged = false;
+            }
         }
 
         if (!sa.isRunning && !mt.isRunning()) {
