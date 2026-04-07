@@ -1,3 +1,8 @@
+/**
+ * @file GuiRunner.cpp
+ * @brief GUI mode implementation with Raylib and ImGui integration
+ */
+
 #include "GuiRunner.h"
 #include "AppWindow.h"
 #include "ImGuiLayer.h"

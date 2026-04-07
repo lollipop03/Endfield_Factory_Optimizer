@@ -1,3 +1,8 @@
+/**
+ * @file HeadlessRunner.cpp
+ * @brief Headless (CLI) optimization mode implementation
+ */
+
 #include "HeadlessRunner.h"
 #include "Core/BlueprintParser.h"
 #include "Core/Debug.h"

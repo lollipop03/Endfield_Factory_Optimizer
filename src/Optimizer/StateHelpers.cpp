@@ -1,3 +1,8 @@
+/**
+ * @file StateHelpers.cpp
+ * @brief Optimizer state management and validation utilities
+ */
+
 #include "StateHelpers.h"
 #include "Router.h"
 #include "../Core/Debug.h"

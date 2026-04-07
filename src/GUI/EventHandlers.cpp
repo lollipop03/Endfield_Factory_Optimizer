@@ -1,3 +1,8 @@
+/**
+ * @file EventHandlers.cpp
+ * @brief GUI event handler implementations for facility interactions
+ */
+
 #include "EventHandlers.h"
 #include "Core/GameData.h"
 #include <algorithm>

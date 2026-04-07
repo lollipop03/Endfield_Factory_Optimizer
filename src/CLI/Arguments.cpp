@@ -1,9 +1,20 @@
+/**
+ * @file Arguments.cpp
+ * @brief Command-line argument parsing implementation
+ */
+
 #include "Arguments.h"
 #include <iostream>
 #include <string>
 
 namespace CLI {
 
+/**
+ * @brief Parses command-line arguments into Arguments struct
+ * @param argc Argument count
+ * @param argv Argument values
+ * @return Parsed arguments with defaults for unspecified options
+ */
 Arguments parseArguments(int argc, char* argv[]) {
     Arguments args;
     
