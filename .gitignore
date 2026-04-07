@@ -39,6 +39,9 @@ cmake-build-*/
 .DS_Store
 .cache/
 
+# --- Doxygen Documentation ---
+docs/doxygen/
+
 # --- External Libraries ---
 vendor/
 !vendor/.gitkeep
