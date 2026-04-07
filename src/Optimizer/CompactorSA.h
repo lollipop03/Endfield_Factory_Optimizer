@@ -12,6 +12,7 @@
 #include <atomic>
 #include <array>
 #include <map>
+#include <limits>
 
 constexpr int PENALTY_SCALE = 1000;
 
@@ -64,7 +65,7 @@ public:
         // Temperature parameters (float, used in SA acceptance formula)
         float initialTemp = 1000.0f;
         float coolingRate = 0.9995f;
-        float minTemperature = 0.01f;
+        float minTemperature = 0.001f;
 
         int alpha = 1;      // wire length weight
         int beta = 100;     // overlap penalty weight
@@ -75,21 +76,21 @@ public:
         int iota = 200;     // IO line attachment penalty weight
         
         // Feature flags
-        bool enableDynamicPorts = false; // allow routing port swaps
+        bool enableDynamicPorts = true; // allow routing port swaps
         bool useSimplifiedWireLength = true; // Use simplified (center-to-center) wire length during SA
     };
 
     struct LayoutState {
         std::vector<FacilityNode> nodes;
         std::vector<RoutedNet> routing;  // INVARIANT: routing.size() == nets.size(), indices must match
-        int64_t energy = 1000000000000000LL;
-        int curWireLen = 0;
-        int curOverlap = 0;
-        int curOOB = 0;
-        int curPowerPenalty = 0;
-        int curUnrouted = 0;
-        int curBends = 0;
-        int curIOLinePenalty = 0;
+        int64_t energy = std::numeric_limits<int64_t>::max();
+        int curWireLen = std::numeric_limits<int>::max();
+        int curOverlap = std::numeric_limits<int>::max();
+        int curOOB = std::numeric_limits<int>::max();
+        int curPowerPenalty = std::numeric_limits<int>::max();
+        int curUnrouted = std::numeric_limits<int>::max();
+        int curBends = std::numeric_limits<int>::max();
+        int curIOLinePenalty = std::numeric_limits<int>::max();
 
         int gridW = -1;
         int gridH = -1;
@@ -111,7 +112,7 @@ public:
         void clear() {
             nodes.clear();
             routing.clear();
-            energy = 1000000000000000LL;
+            energy = std::numeric_limits<int64_t>::max();
         }
 
         void copyFrom(const LayoutState& other) {
@@ -174,7 +175,7 @@ public:
 
     /** @brief Thread-local state for worker threads. */
     struct ThreadState : public LayoutState {
-        int64_t lastAcceptEnergy = 1000000000000000LL;
+        int64_t lastAcceptEnergy = std::numeric_limits<int64_t>::max();
         PortPairCache portCache;  // Thread-local port cache to avoid races
         
         void copyFrom(const LayoutState& other) {
