@@ -16,6 +16,33 @@
 #include <unordered_set>
 #include <utility>
 
+namespace {
+constexpr int kNoPortDistance = std::numeric_limits<int>::max();
+
+void computeRouteMetrics(const std::vector<RoutedNet>& routes,
+                         int totalNets,
+                         int& outUnrouted,
+                         int& outBends) {
+    outUnrouted = 0;
+    outBends = 0;
+
+    for (const auto& route : routes) {
+        if (route.success) {
+            outBends += route.bends;
+        } else {
+            ++outUnrouted;
+        }
+    }
+
+    if (static_cast<int>(routes.size()) < totalNets) {
+        outUnrouted += totalNets - static_cast<int>(routes.size());
+    }
+    if (outUnrouted > totalNets) {
+        outUnrouted = totalNets;
+    }
+}
+} // namespace
+
 void CompactorSA::init(const std::vector<FacilityNode>& n, const std::vector<LogicNet>& ne, FixedOutlineGrid& g, const IOLineConfig* ioCfg) {
     DEBUG_LOG("SA", "Initializing optimizer with " << n.size() << " nodes, " << ne.size() << " nets");
     DEBUG_LOG("SA", "Grid dimensions: " << g.width << "x" << g.height);
@@ -161,7 +188,7 @@ int CompactorSA::calcWireLength(const std::vector<FacilityNode>& nodes, PortPair
         auto aOuts = a.getWorldOutputs();
         auto bIns = b.getWorldInputs();
         
-        int minDist = 1000000000;
+        int minDist = kNoPortDistance;
         std::pair<int, int> bestPo, bestPi;
         int bestSrcIdx = -1, bestDstIdx = -1;
 
@@ -189,7 +216,7 @@ int CompactorSA::calcWireLength(const std::vector<FacilityNode>& nodes, PortPair
         }
         
         // Cache miss or invalidated - do expensive O(P²) port matching
-        if (minDist == 1e9f) {
+        if (minDist == kNoPortDistance) {
             for (size_t srcIdx = 0; srcIdx < aOuts.size(); srcIdx++) {
                 const auto& po = aOuts[srcIdx];
                 if (usedPorts.count({po.x, po.y})) continue;
@@ -198,7 +225,7 @@ int CompactorSA::calcWireLength(const std::vector<FacilityNode>& nodes, PortPair
                     const auto& pi = bIns[dstIdx];
                     if (usedPorts.count({pi.x, pi.y})) continue;
                     
-                    float dist = std::abs(po.x - pi.x) + std::abs(po.y - pi.y);
+                    int dist = std::abs(po.x - pi.x) + std::abs(po.y - pi.y);
                     if (dist < minDist) { 
                         minDist = dist; 
                         bestPo = {po.x, po.y};
@@ -216,7 +243,7 @@ int CompactorSA::calcWireLength(const std::vector<FacilityNode>& nodes, PortPair
         }
         
         // Fallback to center distance if no ports exist or all are used
-        if (minDist == 1000000000) {
+        if (minDist == kNoPortDistance) {
             minDist = std::abs(a.x - b.x) + std::abs(a.y - b.y);
         } else {
             usedPorts.insert(bestPo);
@@ -408,7 +435,7 @@ int CompactorSA::calcIOLinePenalty(const std::vector<FacilityNode>& nodes) const
 
     for (const auto& n : nodes) {
         if (n.typeId == "ITEM_PORT_LOADER_1" || n.typeId == "ITEM_PORT_UNLOADER_1") {
-            int minNodePenalty = std::numeric_limits<int>::max(); // no penalty if unattached.
+            int minNodePenalty = std::numeric_limits<int>::max();
 
             // Check North Line attachment (horizontal at y=0)
             if (ioLineConfig->northLength() > 0) {
@@ -436,7 +463,8 @@ int CompactorSA::calcIOLinePenalty(const std::vector<FacilityNode>& nodes) const
                 minNodePenalty = std::min(minNodePenalty, p);
             }
 
-            if (minNodePenalty != 1000000) {
+            // Only add penalty if a valid attachment position was found
+            if (minNodePenalty != std::numeric_limits<int>::max()) {
                 totalPenalty += minNodePenalty;
             }
         }
@@ -454,16 +482,11 @@ std::vector<RoutedNet> CompactorSA::evaluateRoutes(const std::vector<FacilityNod
 }
 
 void CompactorSA::recalculateNetMetrics(int& outUnrouted, int& outBends) const {
-    outUnrouted = (int)nets->size();
+    outUnrouted = nets ? (int)nets->size() : 0;
     outBends = 0;
-    if (grid && config.epsilon > 0) {
+    if (grid && nets && config.epsilon > 0) {
         auto routes = evaluateRoutes(currentState.nodes);
-        for (const auto& r : routes) {
-            if (r.success) {
-                outUnrouted--;
-                outBends += r.bends;
-            }
-        }
+        computeRouteMetrics(routes, static_cast<int>(nets->size()), outUnrouted, outBends);
     }
 }
 
@@ -483,14 +506,10 @@ void CompactorSA::syncState(const std::vector<FacilityNode>& externalNodes, cons
 
     // Routing stats
     if (!routedNets.empty()) {
-        currentState.curUnrouted = (int)nets->size();
-        currentState.curBends = 0;
-        for (const auto& r : routedNets) {
-            if (r.success) {
-                currentState.curUnrouted--;
-                currentState.curBends += r.bends;
-            }
-        }
+        computeRouteMetrics(routedNets,
+                            static_cast<int>(nets->size()),
+                            currentState.curUnrouted,
+                            currentState.curBends);
     } else {
         recalculateNetMetrics(currentState.curUnrouted, currentState.curBends);
     }
@@ -517,14 +536,10 @@ void CompactorSA::refreshState() {
     
     if (grid && config.epsilon > 0) {
         currentState.routing = evaluateRoutes(currentState.nodes);
-        currentState.curUnrouted = (int)nets->size();
-        currentState.curBends = 0;
-        for (const auto& r : currentState.routing) {
-            if (r.success) {
-                currentState.curUnrouted--;
-                currentState.curBends += r.bends;
-            }
-        }
+        computeRouteMetrics(currentState.routing,
+                            static_cast<int>(nets->size()),
+                            currentState.curUnrouted,
+                            currentState.curBends);
     } else {
         currentState.routing.clear();
         currentState.curUnrouted = (int)nets->size();
@@ -748,15 +763,9 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
         routes = evaluateRoutesIncremental(state.nodes, changedNodeIds);
     }
     
-    int nextUnrouted = (int)nets->size();
+    int nextUnrouted = 0;
     int nextBends = 0;
-
-    for (const auto& r : routes) {
-        if (r.success) {
-            nextUnrouted--;
-            nextBends += r.bends;
-        }
-    }
+    computeRouteMetrics(routes, static_cast<int>(nets->size()), nextUnrouted, nextBends);
 
     int64_t nextEnergy = (int64_t)config.alpha * nextWireLen + 
                          (int64_t)config.beta * nextOverlap + 
@@ -778,10 +787,11 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
         state.curWireLen = nextWireLen;
         state.curUnrouted = nextUnrouted;
         state.curBends = nextBends;
-
         state.curPowerPenalty = nextPower;
         state.curIOLinePenalty = nextIOLine;
         state.routing = routes; // Store the actual routing results
+        state.gridW = grid ? grid->width : -1;
+        state.gridH = grid ? grid->height : -1;
         
         DEBUG_LOG("SA", "Iter " << iterationCount.load() << " | Action: " << actionName 
                   << " | ΔE: " << deltaE << " | ACCEPTED | E: " << nextEnergy 

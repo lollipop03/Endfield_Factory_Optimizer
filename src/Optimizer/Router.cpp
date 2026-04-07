@@ -114,7 +114,7 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         Port bestDst = {0,0};
         int bestSrcIdx = -1;
         int bestDstIdx = -1;
-        float minDist = 1e9f;
+        float minDist = std::numeric_limits<float>::infinity();
 
         for (size_t i = 0; i < srcOuts.size(); i++) {
             if (!enableDynamicPorts && net.srcPortIdx != -1 && net.srcPortIdx != (int)i) continue;
@@ -145,7 +145,7 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                 }
             }
         }
-        if (minDist == 1e9f) continue; 
+        if (!std::isfinite(minDist)) continue; 
         
         auto& currentRoute = results[netIdx];
         currentRoute.srcPortIdx = bestSrcIdx;

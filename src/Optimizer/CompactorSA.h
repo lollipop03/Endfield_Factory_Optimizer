@@ -98,7 +98,7 @@ public:
         // Old node storage for efficient rollback without recalculation
         std::array<FacilityNode, 2> oldNodes;
         
-        /** @brief Returns true if all critical penalties are zero (valid placement). */
+        /** @brief Returns true if hard placement/routing/power constraints are satisfied. */
         [[nodiscard]] bool isValid() const noexcept {
             return curOverlap == 0 && curOOB == 0 && curUnrouted == 0 && curPowerPenalty == 0 && curIOLinePenalty == 0;
         }
