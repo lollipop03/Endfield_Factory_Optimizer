@@ -1,3 +1,11 @@
+/**
+ * @file CompactorMT.cpp
+ * @brief Multi-threaded Simulated Annealing implementation
+ * 
+ * Implements parallel SA based on Vales et al. (2003) with independent
+ * threads and periodic state exchange for diversity maintenance.
+ */
+
 #include "CompactorMT.h"
 #include "../Core/Debug.h"
 #include <algorithm>
