@@ -10,6 +10,8 @@ _deps/
 *.exe
 *.out
 *.debug
+
+# --- Generated Files ---
 *layout*.json
 *output*.json
 *reload*.json
@@ -36,7 +38,6 @@ cmake-build-*/
 *.swo
 .DS_Store
 .cache/
-docs/
 
 # --- External Libraries ---
 vendor/
