@@ -18,5 +18,9 @@
   {"id": "ITEM_PORT_UNLOADER_1", "displayName": "Depot Unloader", "powerConsumption": 0, "tier": 3, "gridW": 3, "gridH": 1},
   {"id": "ITEM_PORT_STORAGER_1", "displayName": "Protocol Stash", "powerConsumption": 0, "tier": 1, "gridW": 3, "gridH": 3},
   {"id": "ITEM_PORT_SP_HUB_1", "displayName": "Sub PAC", "powerConsumption": 0, "tier": 0, "gridW": 9, "gridH": 9},
-  {"id": "ITEM_PORT_POWER_DIFFUSER_1", "displayName": "Electric Pylon", "powerConsumption": 0, "tier": 1, "gridW": 2, "gridH": 2}
+  {"id": "ITEM_PORT_POWER_DIFFUSER_1", "displayName": "Electric Pylon", "powerConsumption": 0, "tier": 1, "gridW": 2, "gridH": 2},
+
+  {"id": "ITEM_LOG_CONNECTOR", "displayName": "Belt Bridge", "powerConsumption": 0, "tier": 0, "gridW": 0, "gridH": 0},
+  {"id": "ITEM_LOG_CONVERGER", "displayName": "Converger", "powerConsumption": 0, "tier": 0, "gridW": 0, "gridH": 0},
+  {"id": "ITEM_LOG_SPLITTER", "displayName": "Splitter", "powerConsumption": 0, "tier": 0, "gridW": 0, "gridH": 0}
 ]

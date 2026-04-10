@@ -211,7 +211,7 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         int endX = bestDst.x + bestDst.dx;
         int endY = bestDst.y + bestDst.dy;
 
-        if (startX == endX && startY == endY) {
+        if ((startX == bestDst.x && startY == bestDst.y) || (endX == bestSrc.x && endY == bestSrc.y)) {
             continue; // Enforce minimal 1-block wide gap restriction between connections
         }
 
@@ -271,9 +271,9 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
 
                 // Enforce "one straight outside" rule for the start 
                 // (the move from the first belt cell must match the port exit direction)
-                if (current.x == startX && current.y == startY) {
-                    if (nextDir != current.dir) continue;
-                }
+                // if (current.x == startX && current.y == startY) {
+                //     if (nextDir != current.dir) continue;
+                // }
                 
                 if (gridMap[cellIdx(nx, ny)].hasBuilding() || 
                     gridMap[cellIdx(nx, ny)].hasHorzBelt() || 

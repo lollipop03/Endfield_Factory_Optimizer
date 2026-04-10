@@ -22,8 +22,8 @@ struct Arguments {
     
     // Optimization parameters
     int iterations = 100000;
-    float initialTemp = 1000.0f;
-    float coolingRate = 0.9995f;
+    float initialTemp = 500.0f;
+    float coolingRate = 0.9998f;
     
     // Grid configuration
     int gridWidth = 30;

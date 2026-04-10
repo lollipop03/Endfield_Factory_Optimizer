@@ -63,8 +63,8 @@ public:
 
     struct SAConfig {
         // Temperature parameters (float, used in SA acceptance formula)
-        float initialTemp = 1000.0f;
-        float coolingRate = 0.9995f;
+        float initialTemp = 500.0f;
+        float coolingRate = 0.9998f;
         float minTemperature = 0.001f;
 
         int alpha = 1;      // wire length weight
