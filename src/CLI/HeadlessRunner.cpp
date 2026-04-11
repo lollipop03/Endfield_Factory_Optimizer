@@ -128,6 +128,7 @@ int run(const CLI::Arguments& args) {
             // and stored it in currentState. We only extract nodes for final display/save.
             
             // Auto-shrink if enabled
+            if (args.autoShrink) {
                 OptimizerHelpers::tryAutoShrinkStep(sa, grid);
             }
             
@@ -160,7 +161,13 @@ int run(const CLI::Arguments& args) {
     } else {
         std::cout << "  Note: No best valid state available\n";
     }
+
+    // Final auto-shrink pass from the applied best-valid state.
+    if (args.autoShrink && sa.currentState.isValid()) {
+        while (OptimizerHelpers::tryAutoShrinkStep(sa, grid)) {
         }
+        nodes = sa.currentState.nodes;
+    }
     
     // LP compaction if enabled and valid
     if (args.enableLP) {

@@ -284,17 +284,9 @@ int run() {
             // Auto-Shrink logic (Main thread oversees this to avoid grid races)
             if (gui.autoShrink) {
                 if (OptimizerHelpers::tryAutoShrinkStep(sa, grid)) {
-                        gui.gridWidth = grid.width;
-                        gui.gridHeight = grid.height;
-                        sa.refreshState(); // Recalculate with new grid
-                        markRoutingDirty();
-
-                        // Since we shrunk, the current valid state (if overlap==0) is the new Best Valid for these dimensions
-                        if (sa.currentState.isValid()) {
-                            sa.bestValidState = sa.currentState;
-                            if (sa.bestState.nodes.empty() || sa.currentState.energy < sa.bestState.energy) sa.bestState = sa.currentState;
-                        }
-                    }
+                    gui.gridWidth = grid.width;
+                    gui.gridHeight = grid.height;
+                    markRoutingDirty();
                 }
             }
         }

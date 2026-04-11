@@ -27,7 +27,21 @@ namespace OptimizerHelpers {
  */
 [[nodiscard]] int calcOverlapAreaForNodes(const std::vector<FacilityNode>& nodes);
 
+/**
+ * @brief Attempts a single safe auto-shrink step on the grid.
+ * @details Shrinks width or height by 1, validates the new state, and rolls back if invalid.
+ *          Preference alternates by iteration to avoid biasing one axis.
+ * @param sa Simulated annealing optimizer instance
+ * @param grid Grid bounds to shrink
+ * @param minGridSize Minimum allowed width/height (inclusive)
+ * @param alternationPeriod Iteration period used to alternate preferred shrink axis
+ * @return true if a shrink step was applied and kept, false otherwise
  */
+bool tryAutoShrinkStep(CompactorSA& sa,
+                       FixedOutlineGrid& grid,
+                       int minGridSize = 5,
+                       int alternationPeriod = 200);
+
 
 
 /**
