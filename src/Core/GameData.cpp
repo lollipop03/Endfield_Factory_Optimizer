@@ -69,6 +69,21 @@ void GameData::loadData() {
                 // Configure ports based on facility type
                 if (ft.id.find("POWER_DIFFUSER") != std::string::npos) {
                     // Pylons have no IO ports
+                } else if (isConvergerType(ft.id)) {
+                    // Converger: 3-way input (left/right/top) to 1-way output (bottom)
+                    ft.inputPorts.push_back({0, 0, -1, 0});
+                    ft.inputPorts.push_back({0, 0, 1, 0});
+                    ft.inputPorts.push_back({0, 0, 0, -1});
+                    ft.outputPorts.push_back({0, 0, 0, 1});
+                } else if (isSplitterType(ft.id)) {
+                    // Splitter: 1-way input (top) to 3-way output (left/right/bottom)
+                    ft.inputPorts.push_back({0, 0, 0, -1});
+                    ft.outputPorts.push_back({0, 0, -1, 0});
+                    ft.outputPorts.push_back({0, 0, 1, 0});
+                    ft.outputPorts.push_back({0, 0, 0, 1});
+                } else if (isBridgeType(ft.id)) {
+                    // Belt bridge is auto-inserted from routed intersections.
+                    // Keep no direct ports so it behaves as a passive marker.
                 } else if (ft.gridW == 3 && ft.gridH == 1) {
                     // 3x1 Loader/Unloader: center cell is the port
                     if (ft.id.find("UNLOADER") != std::string::npos) {

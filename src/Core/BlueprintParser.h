@@ -33,6 +33,7 @@ public:
         bool hasState = false;
         LayoutStats currentState;
         std::vector<RoutedNet> currentRouting;
+        std::vector<FacilityNode> autoBridgeNodes;
         bool hasBestValidState = false;
         LayoutStats bestValidState;
         std::vector<FacilityNode> bestValidNodes;

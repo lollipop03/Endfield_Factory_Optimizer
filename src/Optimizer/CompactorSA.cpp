@@ -434,7 +434,7 @@ int CompactorSA::calcIOLinePenalty(const std::vector<FacilityNode>& nodes) const
     if (!hasLines) return 0;
 
     for (const auto& n : nodes) {
-        if (n.typeId == "ITEM_PORT_LOADER_1" || n.typeId == "ITEM_PORT_UNLOADER_1") {
+        if (isLoaderOrUnloaderType(n.typeId)) {
             int minNodePenalty = std::numeric_limits<int>::max();
 
             // Check North Line attachment (horizontal at y=0)

@@ -30,6 +30,44 @@ static constexpr float PYLON_RANGE = 6.0f;
 /// Identifier for power pylon facility type
 static constexpr const char* PYLON_ID = "ITEM_PORT_POWER_DIFFUSER_1";
 
+/// Logistics module IDs
+static constexpr const char* LOG_BRIDGE_ID = "ITEM_LOG_CONNECTOR";
+static constexpr const char* LOG_CONVERGER_ID = "ITEM_LOG_CONVERGER";
+static constexpr const char* LOG_SPLITTER_ID = "ITEM_LOG_SPLITTER";
+
+/// IO facility IDs
+static constexpr const char* LOADER_ID = "ITEM_PORT_LOADER_1";
+static constexpr const char* UNLOADER_ID = "ITEM_PORT_UNLOADER_1";
+
+[[nodiscard]] inline bool isConvergerType(const std::string& typeId) {
+    return typeId == LOG_CONVERGER_ID;
+}
+
+[[nodiscard]] inline bool isSplitterType(const std::string& typeId) {
+    return typeId == LOG_SPLITTER_ID;
+}
+
+[[nodiscard]] inline bool isBridgeType(const std::string& typeId) {
+    return typeId == LOG_BRIDGE_ID;
+}
+
+[[nodiscard]] inline bool isLogisticsType(const std::string& typeId) {
+    return isConvergerType(typeId) || isSplitterType(typeId) || isBridgeType(typeId);
+}
+
+[[nodiscard]] inline bool isLogisticsJunctionType(const std::string& typeId) {
+    return isConvergerType(typeId) || isSplitterType(typeId);
+}
+
+[[nodiscard]] inline bool isLoaderOrUnloaderType(const std::string& typeId) {
+    return typeId == LOADER_ID || typeId == UNLOADER_ID;
+}
+
+[[nodiscard]] inline bool allowsDirectIOAttachment(const std::string& aTypeId, const std::string& bTypeId) {
+    return (isLoaderOrUnloaderType(aTypeId) && isLogisticsJunctionType(bTypeId)) ||
+           (isLoaderOrUnloaderType(bTypeId) && isLogisticsJunctionType(aTypeId));
+}
+
 /**
  * @brief Metadata for a facility type from game data.
  * 
