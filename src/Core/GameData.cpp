@@ -82,8 +82,7 @@ void GameData::loadData() {
                     ft.outputPorts.push_back({0, 0, 1, 0});
                     ft.outputPorts.push_back({0, 0, 0, 1});
                 } else if (isBridgeType(ft.id)) {
-                    // Belt bridge is auto-inserted from routed intersections.
-                    // Keep no direct ports so it behaves as a passive marker.
+                    // Belt bridge is a passive logistics marker with no direct ports.
                 } else if (ft.gridW == 3 && ft.gridH == 1) {
                     // 3x1 Loader/Unloader: center cell is the port
                     if (ft.id.find("UNLOADER") != std::string::npos) {

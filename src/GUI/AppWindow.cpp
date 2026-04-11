@@ -449,30 +449,6 @@ void AppWindow::drawConnections(const std::vector<FacilityNode>& nodes, const st
 }
 
 void AppWindow::drawRoutes(const std::vector<RoutedNet>& routedNets) {
-    struct PairHash {
-        std::size_t operator()(const std::pair<int, int>& p) const {
-            std::size_t h1 = std::hash<int>{}(p.first);
-            std::size_t h2 = std::hash<int>{}(p.second);
-            return h1 ^ (h2 << 1);
-        }
-    };
-
-    std::unordered_map<std::pair<int, int>, uint8_t, PairHash> orientAtCell;
-    orientAtCell.reserve(routedNets.size() * 16 + 1);
-
-    for (const auto& rNet : routedNets) {
-        if (!rNet.success || rNet.path.size() < 3) continue;
-        for (size_t i = 1; i < rNet.path.size() - 1; i++) {
-            const int curX = rNet.path[i].x;
-            const int curY = rNet.path[i].y;
-            const int prevX = rNet.path[i - 1].x;
-            const int dir = (curX != prevX) ? 1 : 2;
-            auto& flags = orientAtCell[{curX, curY}];
-            if (dir == 1) flags |= 0x1; // horizontal
-            if (dir == 2) flags |= 0x2; // vertical
-        }
-    }
-
     for (const auto& rNet : routedNets) {
         if (!rNet.success || rNet.path.size() < 2) continue;
         
@@ -484,21 +460,6 @@ void AppWindow::drawRoutes(const std::vector<RoutedNet>& routedNets) {
         }
         Vector2 pend = gridToScreen(rNet.path.back().x + 0.5f, rNet.path.back().y + 0.5f);
         DrawCircleV(pend, 2.5f, {0, 200, 100, 255});
-    }
-
-    // Auto-overlay belt bridges on detected crossing cells.
-    for (const auto& [cell, flags] : orientAtCell) {
-        if ((flags & 0x3) != 0x3) continue;
-        Vector2 center = gridToScreen(cell.first + 0.5f, cell.second + 0.5f);
-        const float bridgeSize = CELL_SIZE * 0.65f;
-        Rectangle rect{
-            center.x - bridgeSize * 0.5f,
-            center.y - bridgeSize * 0.5f,
-            bridgeSize,
-            bridgeSize
-        };
-        DrawRectangleRec(rect, {40, 80, 220, 210});
-        DrawRectangleLinesEx(rect, 1.5f, {120, 200, 255, 240});
     }
 }
 

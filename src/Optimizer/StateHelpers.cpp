@@ -9,18 +9,8 @@
 #include "../Core/GameData.h"
 #include <algorithm>
 #include <cstdint>
-#include <unordered_map>
-#include <unordered_set>
 
 namespace {
-
-struct PairHash {
-    std::size_t operator()(const std::pair<int, int>& p) const {
-        std::size_t h1 = std::hash<int>{}(p.first);
-        std::size_t h2 = std::hash<int>{}(p.second);
-        return h1 ^ (h2 << 1);
-    }
-};
 
 int sumRouteIntersections(const std::vector<RoutedNet>& routes) {
     int total = 0;
@@ -29,64 +19,6 @@ int sumRouteIntersections(const std::vector<RoutedNet>& routes) {
         total += r.intersections;
     }
     return total;
-}
-
-std::vector<FacilityNode> buildAutoBridgeNodes(const std::vector<RoutedNet>& routes,
-                                               const std::vector<FacilityNode>& existingNodes) {
-    std::unordered_map<std::pair<int, int>, uint8_t, PairHash> orientAtCell;
-    orientAtCell.reserve(routes.size() * 16 + 1);
-
-    for (const auto& route : routes) {
-        if (!route.success || route.path.size() < 3) continue;
-        for (size_t i = 1; i + 1 < route.path.size(); ++i) {
-            const int curX = route.path[i].x;
-            const int curY = route.path[i].y;
-            const int prevX = route.path[i - 1].x;
-            const int dir = (curX != prevX) ? 1 : 2;
-            auto& flags = orientAtCell[{curX, curY}];
-            if (dir == 1) flags |= 0x1; // horizontal
-            if (dir == 2) flags |= 0x2; // vertical
-        }
-    }
-
-    std::unordered_set<std::pair<int, int>, PairHash> existingBridgeCells;
-    existingBridgeCells.reserve(existingNodes.size());
-    int minExistingId = 0;
-    for (const auto& node : existingNodes) {
-        minExistingId = std::min(minExistingId, node.id);
-        if (isBridgeType(node.typeId)) {
-            existingBridgeCells.insert({node.x, node.y});
-        }
-    }
-
-    std::vector<std::pair<int, int>> bridgeCells;
-    bridgeCells.reserve(orientAtCell.size());
-    for (const auto& [cell, flags] : orientAtCell) {
-        if ((flags & 0x3) != 0x3) continue;
-        if (existingBridgeCells.count(cell)) continue;
-        bridgeCells.push_back(cell);
-    }
-
-    std::sort(bridgeCells.begin(), bridgeCells.end(), [](const auto& a, const auto& b) {
-        if (a.second != b.second) return a.second < b.second;
-        return a.first < b.first;
-    });
-
-    std::vector<FacilityNode> bridges;
-    bridges.reserve(bridgeCells.size());
-    int nextId = minExistingId - 1;
-    for (const auto& [x, y] : bridgeCells) {
-        FacilityNode bridge;
-        bridge.id = nextId--;
-        bridge.typeId = LOG_BRIDGE_ID;
-        bridge.baseW = 1;
-        bridge.baseH = 1;
-        bridge.x = x;
-        bridge.y = y;
-        bridge.rotation = 0;
-        bridges.push_back(std::move(bridge));
-    }
-    return bridges;
 }
 
 } // namespace
@@ -188,16 +120,13 @@ BlueprintParser::OptimizerStateMetadata makeOptimizerStateMetadata(const Compact
     meta.hasState = true;
     meta.currentState = makeStatsFromState(sa.currentState);
     meta.currentRouting = sa.currentState.routing;
-    meta.autoBridgeNodes = buildAutoBridgeNodes(meta.currentRouting, sa.currentState.nodes);
+    meta.autoBridgeNodes.clear();
     
     if (sa.hasBestValidState()) {
         meta.hasBestValidState = true;
         meta.bestValidState = makeStatsFromState(sa.bestValidState);
         meta.bestValidNodes = sa.bestValidState.nodes;
         meta.bestValidRouting = sa.bestValidState.routing;
-        if (!meta.bestValidRouting.empty()) {
-            meta.autoBridgeNodes = buildAutoBridgeNodes(meta.bestValidRouting, meta.bestValidNodes);
-        }
         meta.bestValidGridWidth = sa.bestValidState.gridW;
         meta.bestValidGridHeight = sa.bestValidState.gridH;
         meta.bestValidStateIsStale = false;

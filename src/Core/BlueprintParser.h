@@ -33,6 +33,8 @@ public:
         bool hasState = false;
         LayoutStats currentState;
         std::vector<RoutedNet> currentRouting;
+        // Legacy field retained for backward compatibility with older saved layouts.
+        // New exports keep this empty (no auto-generated bridge markers).
         std::vector<FacilityNode> autoBridgeNodes;
         bool hasBestValidState = false;
         LayoutStats bestValidState;
