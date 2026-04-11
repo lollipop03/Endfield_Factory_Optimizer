@@ -250,7 +250,7 @@ int run() {
             sa.temperature = gui.saConfig.initialTemp; 
             // Launch parallel SA in a background thread
             std::thread([&sa, &mt, &gui]() {
-                mt.runParallel(sa, gui.threadCount, 500000); 
+                mt.runParallel(sa, gui.threadCount, 1000000); 
             }).detach();
         }
 
@@ -283,16 +283,7 @@ int run() {
 
             // Auto-Shrink logic (Main thread oversees this to avoid grid races)
             if (gui.autoShrink) {
-                float overlap = sa.calcOverlapArea();
-                float oob = grid.calcOutOfBoundsPenalty(nodes);
-
-                if (overlap == 0 && oob == 0 && sa.currentState.curUnrouted == 0 && sa.currentState.curPowerPenalty == 0) {
-                    // Try to shrink width or height (alternate fairly every 200 iterations)
-                    if (grid.width > 5 && grid.height > 5) {
-                        int iter = sa.iterationCount.load();
-                        if ((iter / 200) % 2 == 0) grid.width--;
-                        else grid.height--;
-                        
+                if (OptimizerHelpers::tryAutoShrinkStep(sa, grid)) {
                         gui.gridWidth = grid.width;
                         gui.gridHeight = grid.height;
                         sa.refreshState(); // Recalculate with new grid

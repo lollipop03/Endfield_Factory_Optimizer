@@ -52,10 +52,12 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
     nodeById.reserve(nodes.size());
     for (const auto& n : nodes) {
         nodeById[n.id] = &n;
-        for (int y = n.y; y < n.y + n.getH(); y++) {
-            for (int x = n.x; x < n.x + n.getW(); x++) {
-                if (y >= 0 && y < maxH && x >= 0 && x < maxW) {
-                    gridMap[cellIdx(x, y)].setBuilding();
+        if (!isBridgeType(n.typeId)) {
+            for (int y = n.y; y < n.y + n.getH(); y++) {
+                for (int x = n.x; x < n.x + n.getW(); x++) {
+                    if (y >= 0 && y < maxH && x >= 0 && x < maxW) {
+                        gridMap[cellIdx(x, y)].setBuilding();
+                    }
                 }
             }
         }
@@ -88,6 +90,25 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         }
     };
 
+    struct PortUseKey {
+        int nodeId;
+        int portIdx;
+        bool isOutput;
+
+        bool operator==(const PortUseKey& other) const {
+            return nodeId == other.nodeId && portIdx == other.portIdx && isOutput == other.isOutput;
+        }
+    };
+
+    struct PortUseKeyHash {
+        std::size_t operator()(const PortUseKey& k) const {
+            std::size_t h1 = std::hash<int>{}(k.nodeId);
+            std::size_t h2 = std::hash<int>{}(k.portIdx);
+            std::size_t h3 = std::hash<bool>{}(k.isOutput);
+            return h1 ^ (h2 << 1) ^ (h3 << 2);
+        }
+    };
+
     std::unordered_map<std::pair<int, int>, std::string, PairHash> srcPortItem;
     std::unordered_map<std::pair<int, int>, std::string, PairHash> dstPortItem;
     srcPortItem.reserve(nets.size());
@@ -98,7 +119,7 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         if (n.dstPortIdx != -1) dstPortItem[{n.dstId, n.dstPortIdx}] = n.itemId;
     }
 
-    std::unordered_set<std::pair<int, int>, PairHash> usedPorts;
+    std::unordered_set<PortUseKey, PortUseKeyHash> usedPorts;
     usedPorts.reserve(nets.size() * 4 + 1);
 
     for (int netIdx : netOrder) {
@@ -122,7 +143,7 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
             if (itSrc != srcPortItem.end() && itSrc->second != net.itemId) continue;
 
             auto po = srcOuts[i];
-            if (usedPorts.count({po.x, po.y})) continue;
+            if (usedPorts.count(PortUseKey{net.srcId, (int)i, true})) continue;
 
             for (size_t j = 0; j < dstIns.size(); j++) {
                 if (!enableDynamicPorts && net.dstPortIdx != -1 && net.dstPortIdx != (int)j) continue;
@@ -130,7 +151,7 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                 if (itDst != dstPortItem.end() && itDst->second != net.itemId) continue;
 
                 auto pi = dstIns[j];
-                if (usedPorts.count({pi.x, pi.y})) continue;
+                if (usedPorts.count(PortUseKey{net.dstId, (int)j, false})) continue;
 
                 float d = (float)(std::abs(po.x - pi.x) + std::abs(po.y - pi.y));
                 if (net.srcPortIdx == (int)i) d -= 0.1f;
@@ -151,8 +172,8 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         currentRoute.srcPortIdx = bestSrcIdx;
         currentRoute.dstPortIdx = bestDstIdx;
         
-        usedPorts.insert({bestSrc.x, bestSrc.y});
-        usedPorts.insert({bestDst.x, bestDst.y});
+        usedPorts.insert(PortUseKey{net.srcId, bestSrcIdx, true});
+        usedPorts.insert(PortUseKey{net.dstId, bestDstIdx, false});
 
         // Check cache if available
         if (cache != nullptr) {
@@ -163,11 +184,21 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
             if (cachedResult.has_value()) {
                 bool pathSafe = true;
                 if (cachedResult.value().success) {
-                    for (const auto& point : cachedResult.value().path) {
-                        if (point.x < 0 || point.x >= maxW || point.y < 0 || point.y >= maxH ||
-                            gridMap[cellIdx(point.x, point.y)].hasBuilding() ||
-                            gridMap[cellIdx(point.x, point.y)].hasHorzBelt() ||
-                            gridMap[cellIdx(point.x, point.y)].hasVertBelt()) {
+                    const auto& path = cachedResult.value().path;
+                    for (size_t pathIdx = 1; pathIdx + 1 < path.size(); ++pathIdx) {
+                        const auto& point = path[pathIdx];
+                        const auto& prev = path[pathIdx - 1];
+                        const int dir = (point.x != prev.x) ? 1 : 2;
+                        if (point.x < 0 || point.x >= maxW || point.y < 0 || point.y >= maxH) {
+                            pathSafe = false;
+                            break;
+                        }
+                        const auto& cell = gridMap[cellIdx(point.x, point.y)];
+                        if (cell.hasBuilding()) {
+                            pathSafe = false;
+                            break;
+                        }
+                        if ((dir == 1 && cell.hasHorzBelt()) || (dir == 2 && cell.hasVertBelt())) {
                             pathSafe = false;
                             break;
                         }
@@ -184,15 +215,23 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                     
                     // Update grid map with cached path
                     if (rNet.success && rNet.path.size() > 2) {
+                        int intersections = 0;
                         for (size_t i = 1; i < rNet.path.size() - 1; i++) {
                             int curX = rNet.path[i].x;
                             int curY = rNet.path[i].y;
                             int pX = rNet.path[i - 1].x;
-                            
                             int dir = (curX != pX) ? 1 : 2;
-                            if (dir == 1) gridMap[cellIdx(curX, curY)].setHorzBelt();
-                            if (dir == 2) gridMap[cellIdx(curX, curY)].setVertBelt();
+                            auto& cell = gridMap[cellIdx(curX, curY)];
+                            if (dir == 1) {
+                                if (cell.hasVertBelt()) intersections++;
+                                cell.setHorzBelt();
+                            }
+                            if (dir == 2) {
+                                if (cell.hasHorzBelt()) intersections++;
+                                cell.setVertBelt();
+                            }
                         }
+                        rNet.intersections = intersections;
                     }
                     continue; // Skip A* search
                 }
@@ -202,7 +241,20 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         if (bestSrc.x < 0 || bestSrc.y < 0 || bestDst.x < 0 || bestDst.y < 0 ||
             bestSrc.x >= maxW || bestSrc.y >= maxH || bestDst.x >= maxW || bestDst.y >= maxH) continue;
 
+        auto commitDirectAttachmentRoute = [&](RoutedNet& routeOut) {
+            routeOut.success = true;
+            routeOut.path.clear();
+            routeOut.path.push_back(bestSrc);
+            routeOut.path.push_back(bestDst);
+            routeOut.length = (int)routeOut.path.size();
+            routeOut.bends = 0;
+            routeOut.intersections = 0;
+        };
+
         if (bestSrc.x + bestSrc.dx == bestDst.x && bestSrc.y + bestSrc.dy == bestDst.y) {
+            if (allowsDirectIOAttachment(src->typeId, dst->typeId)) {
+                commitDirectAttachmentRoute(results[netIdx]);
+            }
             continue;
         }
 
@@ -212,6 +264,9 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         int endY = bestDst.y + bestDst.dy;
 
         if ((startX == bestDst.x && startY == bestDst.y) || (endX == bestSrc.x && endY == bestSrc.y)) {
+            if (allowsDirectIOAttachment(src->typeId, dst->typeId)) {
+                commitDirectAttachmentRoute(results[netIdx]);
+            }
             continue; // Enforce minimal 1-block wide gap restriction between connections
         }
 
@@ -275,9 +330,12 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                 //     if (nextDir != current.dir) continue;
                 // }
                 
-                if (gridMap[cellIdx(nx, ny)].hasBuilding() || 
-                    gridMap[cellIdx(nx, ny)].hasHorzBelt() || 
-                    gridMap[cellIdx(nx, ny)].hasVertBelt()) {
+                const auto& nextCell = gridMap[cellIdx(nx, ny)];
+                if (nextCell.hasBuilding()) {
+                    continue;
+                }
+                if ((nextDir == 1 && nextCell.hasHorzBelt()) ||
+                    (nextDir == 2 && nextCell.hasVertBelt())) {
                     continue; 
                 }
 
@@ -346,15 +404,23 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                 cache->put(key, rNet);
             }
 
+            int intersections = 0;
             for (size_t i = 1; i < path.size() - 1; i++) {
                 int curX = path[i].x;
                 int curY = path[i].y;
                 int pX = path[i - 1].x;
-                int pY = path[i - 1].y;
                 int dir = (curX != pX) ? 1 : 2;
-                if (dir == 1) gridMap[cellIdx(curX, curY)].setHorzBelt();
-                if (dir == 2) gridMap[cellIdx(curX, curY)].setVertBelt();
+                auto& cell = gridMap[cellIdx(curX, curY)];
+                if (dir == 1) {
+                    if (cell.hasVertBelt()) intersections++;
+                    cell.setHorzBelt();
+                }
+                if (dir == 2) {
+                    if (cell.hasHorzBelt()) intersections++;
+                    cell.setVertBelt();
+                }
             }
+            rNet.intersections = intersections;
         } else {
             DEBUG_LOG("ROUTER", "Net " << netIdx << " FAILED | No path found from src(" 
                       << bestSrc.x << "," << bestSrc.y << ") to dst(" << bestDst.x << "," << bestDst.y << ")");

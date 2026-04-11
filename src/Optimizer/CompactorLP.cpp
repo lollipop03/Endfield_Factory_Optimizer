@@ -27,7 +27,10 @@ bool CompactorLP::compact1D(std::vector<FacilityNode>& nodes, const std::vector<
             if (i == j) continue;
             
             bool connected = areConnected(nodes[i], nodes[j], nets);
-            int gap = connected ? 1 : 0;
+            int gap = 0;
+            if (connected && !allowsDirectIOAttachment(nodes[i].typeId, nodes[j].typeId)) {
+                gap = 1;
+            }
 
             if (isXAxis) {
                 // Check Y-overlap

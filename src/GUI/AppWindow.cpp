@@ -5,19 +5,38 @@
 #include <unordered_map>
 #include <cmath>
 #include <algorithm>
+#include <cstdint>
 
-static Vector2 getPortCenter(const Port& p) {
-    // Exact center point of the 1x1 grid cell inside the facility
+static bool useCompactLogisticsPortGui(const FacilityNode& n) {
+    return isLogisticsJunctionType(n.typeId) && n.getW() == 1 && n.getH() == 1;
+}
+
+static float getPortGuiSizeCells(const FacilityNode& n) {
+    return useCompactLogisticsPortGui(n) ? (1.0f / 3.0f) : 1.0f;
+}
+
+static float getPortHitRadiusCells(const FacilityNode& n) {
+    return useCompactLogisticsPortGui(n) ? 0.22f : 0.45f;
+}
+
+static Vector2 getPortCenter(const FacilityNode& n, const Port& p) {
     float cx = p.x + 0.5f;
     float cy = p.y + 0.5f;
+    if (useCompactLogisticsPortGui(n)) {
+        // For 1x1 logistics junctions, push GUI ports toward their facing side.
+        constexpr float kOffsetToEdge = 1.0f / 3.0f;
+        cx += p.dx * kOffsetToEdge;
+        cy += p.dy * kOffsetToEdge;
+    }
     return {cx, cy};
 }
 
 static int hitPort(const FacilityNode& n, float gx, float gy, bool isOutput) {
     auto ports = isOutput ? n.getWorldOutputs() : n.getWorldInputs();
+    const float hitRadius = getPortHitRadiusCells(n);
     for (size_t i = 0; i < ports.size(); ++i) {
-        Vector2 c = getPortCenter(ports[i]);
-        if ((gx - c.x) * (gx - c.x) + (gy - c.y) * (gy - c.y) < 0.45f * 0.45f) {
+        Vector2 c = getPortCenter(n, ports[i]);
+        if ((gx - c.x) * (gx - c.x) + (gy - c.y) * (gy - c.y) < hitRadius * hitRadius) {
             return (int)i;
         }
     }
@@ -324,11 +343,13 @@ void AppWindow::drawFacilities(const std::vector<FacilityNode>& nodes) {
             const auto& p = inPorts[i];
             bool hovered = ((int)i == hoveredInputIdx);
             Color col = {80, 220, 80, (unsigned char)(hovered ? 200 : 100)};
-            
-            // Draw exactly on the 1x1 cell inside the facility
-            Vector2 tl = gridToScreen((float)p.x, (float)p.y);
-            DrawRectangleV(tl, {CELL_SIZE, CELL_SIZE}, col);
-            DrawRectangleLinesEx({tl.x, tl.y, CELL_SIZE, CELL_SIZE}, 1.5f, {50, 255, 50, 220});
+
+            const float portSizeCells = getPortGuiSizeCells(n);
+            const float portSizePx = CELL_SIZE * portSizeCells;
+            Vector2 c = getPortCenter(n, p);
+            Vector2 tl = gridToScreen(c.x - portSizeCells * 0.5f, c.y - portSizeCells * 0.5f);
+            DrawRectangleV(tl, {portSizePx, portSizePx}, col);
+            DrawRectangleLinesEx({tl.x, tl.y, portSizePx, portSizePx}, 1.5f, {50, 255, 50, 220});
         }
 
         auto outPorts = n.getWorldOutputs();
@@ -338,10 +359,12 @@ void AppWindow::drawFacilities(const std::vector<FacilityNode>& nodes) {
             bool hovered = ((int)i == hoveredOutputIdx);
             Color col = {220, 80, 80, (unsigned char)(hovered ? 200 : 100)};
 
-            // Draw exactly on the 1x1 cell inside the facility
-            Vector2 tl = gridToScreen((float)p.x, (float)p.y);
-            DrawRectangleV(tl, {CELL_SIZE, CELL_SIZE}, col);
-            DrawRectangleLinesEx({tl.x, tl.y, CELL_SIZE, CELL_SIZE}, 1.5f, {255, 50, 50, 220});
+            const float portSizeCells = getPortGuiSizeCells(n);
+            const float portSizePx = CELL_SIZE * portSizeCells;
+            Vector2 c = getPortCenter(n, p);
+            Vector2 tl = gridToScreen(c.x - portSizeCells * 0.5f, c.y - portSizeCells * 0.5f);
+            DrawRectangleV(tl, {portSizePx, portSizePx}, col);
+            DrawRectangleLinesEx({tl.x, tl.y, portSizePx, portSizePx}, 1.5f, {255, 50, 50, 220});
         }
     }
 }
@@ -376,7 +399,7 @@ void AppWindow::drawConnections(const std::vector<FacilityNode>& nodes, const st
         if (rSrcPort >= 0) {
             auto outPorts = a->getWorldOutputs();
             if (rSrcPort < (int)outPorts.size()) {
-                Vector2 c = getPortCenter(outPorts[rSrcPort]);
+                Vector2 c = getPortCenter(*a, outPorts[rSrcPort]);
                 start = gridToScreen(c.x, c.y);
             }
         }
@@ -384,7 +407,7 @@ void AppWindow::drawConnections(const std::vector<FacilityNode>& nodes, const st
         if (rDstPort >= 0) {
             auto inPorts = b->getWorldInputs();
             if (rDstPort < (int)inPorts.size()) {
-                Vector2 c = getPortCenter(inPorts[rDstPort]);
+                Vector2 c = getPortCenter(*b, inPorts[rDstPort]);
                 end = gridToScreen(c.x, c.y);
             }
         }
@@ -408,14 +431,14 @@ void AppWindow::drawConnections(const std::vector<FacilityNode>& nodes, const st
                 auto outPorts = srcNode.getWorldOutputs();
                 if (interact.connectingSrcPortIdx < (int)outPorts.size()) {
                     const auto& p = outPorts[interact.connectingSrcPortIdx];
-                    Vector2 c = getPortCenter(p);
+                    Vector2 c = getPortCenter(srcNode, p);
                     start = gridToScreen(c.x, c.y);
                 }
             } else {
                 auto inPorts = srcNode.getWorldInputs();
                 if (interact.connectingSrcPortIdx < (int)inPorts.size()) {
                     const auto& p = inPorts[interact.connectingSrcPortIdx];
-                    Vector2 c = getPortCenter(p);
+                    Vector2 c = getPortCenter(srcNode, p);
                     start = gridToScreen(c.x, c.y);
                 }
             }
@@ -426,6 +449,30 @@ void AppWindow::drawConnections(const std::vector<FacilityNode>& nodes, const st
 }
 
 void AppWindow::drawRoutes(const std::vector<RoutedNet>& routedNets) {
+    struct PairHash {
+        std::size_t operator()(const std::pair<int, int>& p) const {
+            std::size_t h1 = std::hash<int>{}(p.first);
+            std::size_t h2 = std::hash<int>{}(p.second);
+            return h1 ^ (h2 << 1);
+        }
+    };
+
+    std::unordered_map<std::pair<int, int>, uint8_t, PairHash> orientAtCell;
+    orientAtCell.reserve(routedNets.size() * 16 + 1);
+
+    for (const auto& rNet : routedNets) {
+        if (!rNet.success || rNet.path.size() < 3) continue;
+        for (size_t i = 1; i < rNet.path.size() - 1; i++) {
+            const int curX = rNet.path[i].x;
+            const int curY = rNet.path[i].y;
+            const int prevX = rNet.path[i - 1].x;
+            const int dir = (curX != prevX) ? 1 : 2;
+            auto& flags = orientAtCell[{curX, curY}];
+            if (dir == 1) flags |= 0x1; // horizontal
+            if (dir == 2) flags |= 0x2; // vertical
+        }
+    }
+
     for (const auto& rNet : routedNets) {
         if (!rNet.success || rNet.path.size() < 2) continue;
         
@@ -437,6 +484,21 @@ void AppWindow::drawRoutes(const std::vector<RoutedNet>& routedNets) {
         }
         Vector2 pend = gridToScreen(rNet.path.back().x + 0.5f, rNet.path.back().y + 0.5f);
         DrawCircleV(pend, 2.5f, {0, 200, 100, 255});
+    }
+
+    // Auto-overlay belt bridges on detected crossing cells.
+    for (const auto& [cell, flags] : orientAtCell) {
+        if ((flags & 0x3) != 0x3) continue;
+        Vector2 center = gridToScreen(cell.first + 0.5f, cell.second + 0.5f);
+        const float bridgeSize = CELL_SIZE * 0.65f;
+        Rectangle rect{
+            center.x - bridgeSize * 0.5f,
+            center.y - bridgeSize * 0.5f,
+            bridgeSize,
+            bridgeSize
+        };
+        DrawRectangleRec(rect, {40, 80, 220, 210});
+        DrawRectangleLinesEx(rect, 1.5f, {120, 200, 255, 240});
     }
 }
 
@@ -475,6 +537,9 @@ Color AppWindow::getFacilityColor(const std::string& typeId) const {
         {"ITEM_PORT_THICKENER_1",      {200, 150, 100, 255}},   // tan
         {"ITEM_PORT_XIRANITE_OVEN_1",  {255, 50, 150, 255}},    // magenta
         {"ITEM_PORT_POWER_DIFFUSER_1", {50, 150, 255, 255}},    // sky blue
+        {LOG_BRIDGE_ID,                {80, 120, 255, 255}},    // belt bridge
+        {LOG_CONVERGER_ID,             {255, 170, 60, 255}},    // converger
+        {LOG_SPLITTER_ID,              {255, 220, 80, 255}},    // splitter
     };
 
     auto it = colorMap.find(typeId);

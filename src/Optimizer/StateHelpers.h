@@ -27,6 +27,7 @@ namespace OptimizerHelpers {
  */
 [[nodiscard]] int calcOverlapAreaForNodes(const std::vector<FacilityNode>& nodes);
 
+ */
 
 
 /**
