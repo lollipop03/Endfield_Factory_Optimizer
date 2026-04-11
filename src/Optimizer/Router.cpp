@@ -174,9 +174,10 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         auto& currentRoute = results[netIdx];
         currentRoute.srcPortIdx = bestSrcIdx;
         currentRoute.dstPortIdx = bestDstIdx;
-        
-        usedPorts.insert(PortUseKey{net.srcId, bestSrcIdx, true});
-        usedPorts.insert(PortUseKey{net.dstId, bestDstIdx, false});
+        auto reserveSelectedPorts = [&]() {
+            usedPorts.insert(PortUseKey{net.srcId, bestSrcIdx, true});
+            usedPorts.insert(PortUseKey{net.dstId, bestDstIdx, false});
+        };
 
         // Check cache if available
         if (cache != nullptr) {
@@ -236,6 +237,9 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                         }
                         rNet.intersections = intersections;
                     }
+                    if (rNet.success) {
+                        reserveSelectedPorts();
+                    }
                     continue; // Skip A* search
                 }
             }
@@ -252,6 +256,7 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
             routeOut.length = (int)routeOut.path.size();
             routeOut.bends = 0;
             routeOut.intersections = 0;
+            reserveSelectedPorts();
         };
 
         if (bestSrc.x + bestSrc.dx == bestDst.x && bestSrc.y + bestSrc.dy == bestDst.y) {
@@ -331,12 +336,6 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
 
                 int nextDir = (dx[i] != 0) ? 1 : 2; 
 
-                // Enforce "one straight outside" rule for the start 
-                // (the move from the first belt cell must match the port exit direction)
-                // if (current.x == startX && current.y == startY) {
-                //     if (nextDir != current.dir) continue;
-                // }
-                
                 const auto& nextCell = gridMap[cellIdx(nx, ny)];
                 if (nextCell.hasBuilding()) {
                     continue;
@@ -427,6 +426,7 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                 }
             }
             rNet.intersections = intersections;
+            reserveSelectedPorts();
         } else {
             DEBUG_LOG("ROUTER", "Net " << netIdx << " FAILED | No path found from src(" 
                       << bestSrc.x << "," << bestSrc.y << ") to dst(" << bestDst.x << "," << bestDst.y << ")");

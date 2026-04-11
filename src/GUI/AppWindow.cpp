@@ -5,7 +5,6 @@
 #include <unordered_map>
 #include <cmath>
 #include <algorithm>
-#include <cstdint>
 
 static bool useCompactLogisticsPortGui(const FacilityNode& n) {
     return isLogisticsJunctionType(n.typeId) && n.getW() == 1 && n.getH() == 1;

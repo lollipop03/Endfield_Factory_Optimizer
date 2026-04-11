@@ -221,6 +221,8 @@ public:
 
     /** @brief Synchronizes the internal state with external nodes and routing results. */
     void syncState(const std::vector<FacilityNode>& externalNodes, const std::vector<RoutedNet>& routedNets = {});
+    /** @brief Updates grid dimensions under optimizer state lock (safe with MT-SA readers). */
+    void setGridDimensionsThreadSafe(int width, int height);
 
     /** @brief Executes a fixed number of cooling steps. */
     void runBatch(int stepsPerFrame);

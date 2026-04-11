@@ -6,9 +6,7 @@
 #include "StateHelpers.h"
 #include "Router.h"
 #include "../Core/Debug.h"
-#include "../Core/GameData.h"
 #include <algorithm>
-#include <cstdint>
 
 namespace {
 
@@ -89,12 +87,11 @@ bool tryAutoShrinkStep(CompactorSA& sa,
 
     auto tryAxis = [&](bool shrinkWidth) {
         if ((shrinkWidth && !canShrinkW) || (!shrinkWidth && !canShrinkH)) return false;
-        grid.width = originalW;
-        grid.height = originalH;
+        sa.setGridDimensionsThreadSafe(originalW, originalH);
         if (shrinkWidth) {
-            --grid.width;
+            sa.setGridDimensionsThreadSafe(originalW - 1, originalH);
         } else {
-            --grid.height;
+            sa.setGridDimensionsThreadSafe(originalW, originalH - 1);
         }
 
         sa.refreshState();
@@ -107,8 +104,7 @@ bool tryAutoShrinkStep(CompactorSA& sa,
     if (tryAxis(preferWidth)) return true;
     if (tryAxis(!preferWidth)) return true;
 
-    grid.width = originalW;
-    grid.height = originalH;
+    sa.setGridDimensionsThreadSafe(originalW, originalH);
     sa.refreshState();
     return false;
 }

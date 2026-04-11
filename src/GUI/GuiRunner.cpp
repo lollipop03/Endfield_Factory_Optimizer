@@ -112,6 +112,7 @@ int run() {
     while (!appWindow.shouldClose()) {
         // --- Handle GUI actions ---
         if (gui.requestAddFacility) {
+            mt.stopAndWait();
             sa.stop();
             Vector2 worldPos = GetScreenToWorld2D(gui.dropPos, appWindow.camera);
             int gx = (int)round(worldPos.x / AppWindow::CELL_SIZE);
@@ -136,6 +137,7 @@ int run() {
             refreshOptimizer();
         }
         if (gui.requestStart) {
+            mt.stopAndWait();
             grid.width = gui.gridWidth;
             grid.height = gui.gridHeight;
             sa.temperature = gui.saConfig.initialTemp;
@@ -144,7 +146,7 @@ int run() {
         }
         if (gui.requestStop) {
             sa.stop();
-            mt.stop();
+            mt.stopAndWait();
             
             // Auto-restore grid to bestValidState if current state is invalid
             if (sa.hasBestValidState()) {
@@ -173,9 +175,12 @@ int run() {
             }
         }
         if (gui.requestReset) {
+            mt.stopAndWait();
             sa.reset();
         }
         if (gui.requestApplyBest) {
+            mt.stopAndWait();
+            sa.stop();
             // GUI-specific: Call core logic helper to apply bestValidState
             if (OptimizerHelpers::applyBestValidState(sa, grid, nodes, nets, true, gui.saConfig.enableDynamicPorts)) {
                 // GUI-specific: Update visual state after core logic completes
@@ -214,6 +219,7 @@ int run() {
         if (gui.requestLoad) {
             BlueprintParser::Layout layout;
             if (BlueprintParser::loadLayout(layout, gui.filename)) {
+                mt.stopAndWait();
                 sa.stop();
                 nodes = std::move(layout.nodes);
                 nets = std::move(layout.nets);
@@ -246,6 +252,7 @@ int run() {
         }
 
         if (gui.requestParallel && !mt.isRunning()) {
+            sa.stop();
             sa.config = gui.saConfig;
             sa.temperature = gui.saConfig.initialTemp; 
             // Launch parallel SA in a background thread
@@ -292,8 +299,7 @@ int run() {
         }
         
         if (gui.boundsChanged) {
-            grid.width = gui.gridWidth;
-            grid.height = gui.gridHeight;
+            sa.setGridDimensionsThreadSafe(gui.gridWidth, gui.gridHeight);
             // Only reheat if moving from a "working" (valid) state to potentially invalid
             if (sa.currentState.isValid() && (sa.isRunning || mt.isRunning())) {
                 sa.temperature = std::max(sa.temperature * 2.0f, sa.config.initialTemp);
@@ -354,6 +360,8 @@ int run() {
         }
 
         if (gui.requestUndo) {
+            mt.stopAndWait();
+            sa.stop();
             sa.restoreSnapshot();
         }
 

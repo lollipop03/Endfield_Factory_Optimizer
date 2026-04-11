@@ -11,7 +11,6 @@
 #include <chrono>
 #include <cmath>
 #include <random>
-#include <set>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -175,7 +174,29 @@ int CompactorSA::calcWireLength() const {
 
 int CompactorSA::calcWireLength(const std::vector<FacilityNode>& nodes, PortPairCache* cacheOverride) const {
     int total = 0;
-    std::set<std::pair<int, int>> usedPorts;
+    struct PortUseKey {
+        int nodeId;
+        int portIdx;
+        bool isOutput;
+
+        bool operator==(const PortUseKey& other) const noexcept {
+            return nodeId == other.nodeId &&
+                   portIdx == other.portIdx &&
+                   isOutput == other.isOutput;
+        }
+    };
+
+    struct PortUseKeyHash {
+        std::size_t operator()(const PortUseKey& key) const noexcept {
+            std::size_t h1 = std::hash<int>{}(key.nodeId);
+            std::size_t h2 = std::hash<int>{}(key.portIdx);
+            std::size_t h3 = std::hash<bool>{}(key.isOutput);
+            return h1 ^ (h2 << 1) ^ (h3 << 2);
+        }
+    };
+
+    std::unordered_set<PortUseKey, PortUseKeyHash> usedPorts;
+    usedPorts.reserve(mappedNetIndices.size() * 2 + 1);
     
     // Use thread-local cache if provided, otherwise use shared cache
     PortPairCache* cache = cacheOverride ? cacheOverride : &portCache;
@@ -189,8 +210,10 @@ int CompactorSA::calcWireLength(const std::vector<FacilityNode>& nodes, PortPair
         auto bIns = b.getWorldInputs();
         
         int minDist = kNoPortDistance;
-        std::pair<int, int> bestPo, bestPi;
         int bestSrcIdx = -1, bestDstIdx = -1;
+        auto isUsed = [&](int nodeId, int portIdx, bool isOutput) {
+            return usedPorts.count(PortUseKey{nodeId, portIdx, isOutput}) != 0;
+        };
 
         // Check cache first if both nodes haven't moved recently
         auto cacheIt = cache->bestPairs.find(netIdx);
@@ -204,11 +227,9 @@ int CompactorSA::calcWireLength(const std::vector<FacilityNode>& nodes, PortPair
                 const auto& po = aOuts[srcIdx];
                 const auto& pi = bIns[dstIdx];
                 
-                if (!usedPorts.count({po.x, po.y}) && !usedPorts.count({pi.x, pi.y})) {
+                if (!isUsed(a.id, srcIdx, true) && !isUsed(b.id, dstIdx, false)) {
                     // Cache hit - use cached port pair
                     minDist = std::abs(po.x - pi.x) + std::abs(po.y - pi.y);
-                    bestPo = {po.x, po.y};
-                    bestPi = {pi.x, pi.y};
                     bestSrcIdx = srcIdx;
                     bestDstIdx = dstIdx;
                 }
@@ -219,17 +240,15 @@ int CompactorSA::calcWireLength(const std::vector<FacilityNode>& nodes, PortPair
         if (minDist == kNoPortDistance) {
             for (size_t srcIdx = 0; srcIdx < aOuts.size(); srcIdx++) {
                 const auto& po = aOuts[srcIdx];
-                if (usedPorts.count({po.x, po.y})) continue;
+                if (isUsed(a.id, (int)srcIdx, true)) continue;
                 
                 for (size_t dstIdx = 0; dstIdx < bIns.size(); dstIdx++) {
                     const auto& pi = bIns[dstIdx];
-                    if (usedPorts.count({pi.x, pi.y})) continue;
+                    if (isUsed(b.id, (int)dstIdx, false)) continue;
                     
                     int dist = std::abs(po.x - pi.x) + std::abs(po.y - pi.y);
                     if (dist < minDist) { 
                         minDist = dist; 
-                        bestPo = {po.x, po.y};
-                        bestPi = {pi.x, pi.y};
                         bestSrcIdx = srcIdx;
                         bestDstIdx = dstIdx;
                     }
@@ -245,9 +264,9 @@ int CompactorSA::calcWireLength(const std::vector<FacilityNode>& nodes, PortPair
         // Fallback to center distance if no ports exist or all are used
         if (minDist == kNoPortDistance) {
             minDist = std::abs(a.x - b.x) + std::abs(a.y - b.y);
-        } else {
-            usedPorts.insert(bestPo);
-            usedPorts.insert(bestPi);
+        } else if (bestSrcIdx >= 0 && bestDstIdx >= 0) {
+            usedPorts.insert(PortUseKey{a.id, bestSrcIdx, true});
+            usedPorts.insert(PortUseKey{b.id, bestDstIdx, false});
         }
         total += minDist;
     }
@@ -523,6 +542,15 @@ void CompactorSA::syncState(const std::vector<FacilityNode>& externalNodes, cons
                           (int64_t)config.iota * currentState.curIOLinePenalty;
 }
 
+void CompactorSA::setGridDimensionsThreadSafe(int width, int height) {
+    std::unique_lock<std::shared_mutex> lock(stateMutex);
+    if (!grid) return;
+    grid->width = width;
+    grid->height = height;
+    currentState.gridW = grid->width;
+    currentState.gridH = grid->height;
+}
+
 void CompactorSA::refreshState() {
     std::unique_lock<std::shared_mutex> lock(stateMutex);
     
@@ -648,6 +676,7 @@ void CompactorSA::perturbRandom() {
 }
 
 void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localRng, RouteCache* routeCacheOverride) {
+    std::shared_lock<std::shared_mutex> gridReadLock(stateMutex);
     int n = (int)state.nodes.size();
     if (n == 0) return;
 
