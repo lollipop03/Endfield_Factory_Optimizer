@@ -130,6 +130,9 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
 
         auto srcOuts = src->getWorldOutputs();
         auto dstIns = dst->getWorldInputs();
+        auto hasSameAxisBelt = [](const CellState& cell, int dir) {
+            return (dir == 1 && cell.hasHorzBelt()) || (dir == 2 && cell.hasVertBelt());
+        };
 
         Port bestSrc = {0,0};
         Port bestDst = {0,0};
@@ -273,12 +276,17 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         if (startX < 0 || startY < 0 || startX >= maxW || startY >= maxH) continue;
         if (endX < 0 || endY < 0 || endX >= maxW || endY >= maxH) continue;
         if (gridMap[cellIdx(startX, startY)].hasBuilding() || gridMap[cellIdx(endX, endY)].hasBuilding()) continue;
+        const int startDir = (bestSrc.dx != 0) ? 1 : 2;
+        const int requiredApproachDir = (bestDst.dx != 0) ? 1 : 2;
+        if (hasSameAxisBelt(gridMap[cellIdx(startX, startY)], startDir) ||
+            hasSameAxisBelt(gridMap[cellIdx(endX, endY)], requiredApproachDir)) {
+            continue;
+        }
 
         std::priority_queue<AState, std::vector<AState>, std::greater<AState>> open;
         std::vector<float> costSoFar(stateCount, std::numeric_limits<float>::infinity());
         std::vector<int> parentState(stateCount, -1);
 
-        int startDir = (bestSrc.dx != 0) ? 1 : 2;
         float minD = (float)(std::abs(startX - endX) + std::abs(startY - endY));
         open.push({startX, startY, startDir, 0.0f, minD});
         costSoFar[stateIdx(startX, startY, startDir)] = 0.0f;
@@ -288,7 +296,6 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         
         bool found = false;
         int bestEndState = -1;
-        const int requiredApproachDir = (bestDst.dx != 0) ? 1 : 2;
 
         while (!open.empty()) {
             AState current = open.top();
@@ -334,8 +341,7 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                 if (nextCell.hasBuilding()) {
                     continue;
                 }
-                if ((nextDir == 1 && nextCell.hasHorzBelt()) ||
-                    (nextDir == 2 && nextCell.hasVertBelt())) {
+                if (hasSameAxisBelt(nextCell, nextDir)) {
                     continue; 
                 }
 
