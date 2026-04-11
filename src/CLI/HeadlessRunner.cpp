@@ -128,18 +128,8 @@ int run(const CLI::Arguments& args) {
             // and stored it in currentState. We only extract nodes for final display/save.
             
             // Auto-shrink if enabled
-            if (args.autoShrink && sa.currentState.isValid()) {
-                if (grid.width > 5 && grid.height > 5) {
-                    const int iter = sa.iterationCount.load();
-                    if ((iter / 200) % 2 == 0) grid.width--;
-                    else grid.height--;
-                    sa.refreshState();
-                    
-                    if (sa.currentState.isValid()) {
-                        sa.bestValidState = sa.currentState;
-                        if (sa.bestState.nodes.empty() || sa.currentState.energy < sa.bestState.energy) sa.bestState = sa.currentState;
-                    }
-                }
+            if (args.autoShrink) {
+                OptimizerHelpers::tryAutoShrinkStep(sa, grid);
             }
             
             // Progress reporting
@@ -170,6 +160,13 @@ int run(const CLI::Arguments& args) {
         std::cout << "Applied best valid state (energy: " << sa.bestValidState.energy << ")\n";
     } else {
         std::cout << "  Note: No best valid state available\n";
+    }
+
+    // Final auto-shrink pass from the applied best-valid state.
+    if (args.autoShrink && sa.currentState.isValid()) {
+        while (OptimizerHelpers::tryAutoShrinkStep(sa, grid)) {
+        }
+        nodes = sa.currentState.nodes;
     }
     
     // LP compaction if enabled and valid

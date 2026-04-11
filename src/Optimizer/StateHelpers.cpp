@@ -6,6 +6,20 @@
 #include "StateHelpers.h"
 #include "Router.h"
 #include "../Core/Debug.h"
+#include <algorithm>
+
+namespace {
+
+int sumRouteIntersections(const std::vector<RoutedNet>& routes) {
+    int total = 0;
+    for (const auto& r : routes) {
+        if (!r.success) continue;
+        total += r.intersections;
+    }
+    return total;
+}
+
+} // namespace
 
 namespace OptimizerHelpers {
 
@@ -17,7 +31,7 @@ BlueprintParser::LayoutStats makeStatsFromState(const CompactorSA::LayoutState& 
     stats.outOfBounds = state.curOOB;
     stats.unrouted = state.curUnrouted;
     stats.bends = state.curBends;
-    stats.intersections = 0;  // Intersections forbidden by hard collision
+    stats.intersections = sumRouteIntersections(state.routing);
     stats.powerPenalty = state.curPowerPenalty;
     stats.ioLinePenalty = state.curIOLinePenalty;
     stats.gridWidth = state.gridW;
@@ -36,6 +50,65 @@ int calcOverlapAreaForNodes(const std::vector<FacilityNode>& nodes) {
     return total;
 }
 
+bool tryAutoShrinkStep(CompactorSA& sa,
+                       FixedOutlineGrid& grid,
+                       int minGridSize,
+                       int alternationPeriod) {
+    minGridSize = std::max(minGridSize, 1);
+    alternationPeriod = std::max(alternationPeriod, 1);
+    if (!sa.currentState.isValid()) return false;
+
+    const bool canShrinkW = grid.width > minGridSize;
+    const bool canShrinkH = grid.height > minGridSize;
+    if (!canShrinkW && !canShrinkH) return false;
+
+    const int originalW = grid.width;
+    const int originalH = grid.height;
+    const int iter = std::max(0, sa.iterationCount.load());
+    const bool preferWidth = ((iter / alternationPeriod) % 2) == 0;
+
+    auto updateBestStates = [&]() {
+        if (sa.bestState.nodes.empty() || sa.currentState.energy < sa.bestState.energy) {
+            sa.bestState = sa.currentState;
+        }
+
+        bool updateValid = sa.bestValidState.nodes.empty();
+        if (!updateValid) {
+            const int curArea = sa.currentState.gridW * sa.currentState.gridH;
+            const int bestArea = sa.bestValidState.gridW * sa.bestValidState.gridH;
+            if (curArea < bestArea || (curArea == bestArea && sa.currentState.energy < sa.bestValidState.energy)) {
+                updateValid = true;
+            }
+        }
+        if (updateValid) {
+            sa.bestValidState = sa.currentState;
+        }
+    };
+
+    auto tryAxis = [&](bool shrinkWidth) {
+        if ((shrinkWidth && !canShrinkW) || (!shrinkWidth && !canShrinkH)) return false;
+        sa.setGridDimensionsThreadSafe(originalW, originalH);
+        if (shrinkWidth) {
+            sa.setGridDimensionsThreadSafe(originalW - 1, originalH);
+        } else {
+            sa.setGridDimensionsThreadSafe(originalW, originalH - 1);
+        }
+
+        sa.refreshState();
+        if (!sa.currentState.isValid()) return false;
+
+        updateBestStates();
+        return true;
+    };
+
+    if (tryAxis(preferWidth)) return true;
+    if (tryAxis(!preferWidth)) return true;
+
+    sa.setGridDimensionsThreadSafe(originalW, originalH);
+    sa.refreshState();
+    return false;
+}
+
 
 
 BlueprintParser::OptimizerStateMetadata makeOptimizerStateMetadata(const CompactorSA& sa) {
@@ -43,6 +116,7 @@ BlueprintParser::OptimizerStateMetadata makeOptimizerStateMetadata(const Compact
     meta.hasState = true;
     meta.currentState = makeStatsFromState(sa.currentState);
     meta.currentRouting = sa.currentState.routing;
+    meta.autoBridgeNodes.clear();
     
     if (sa.hasBestValidState()) {
         meta.hasBestValidState = true;
