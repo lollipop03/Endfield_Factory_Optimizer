@@ -67,7 +67,19 @@ void GameData::loadData() {
                 ft.gridH = item.value("gridH", 3);
 
                 // Configure ports based on facility type
-                if (ft.id.find("POWER_DIFFUSER") != std::string::npos) {
+                if (ft.id == "ITEM_PORT_SP_HUB_1") {
+                    // Sub PAC custom port layout
+                    // Input ports (i): left/right mid row (y=0 and y=8, x=1..7)
+                    for (int x = 1; x <= 7; ++x) {
+                        ft.inputPorts.push_back({x, 0, 0, -1});
+                        ft.inputPorts.push_back({x, 8, 0, 1});
+                    }
+                    // Output ports (o): left/right, y=1,4,7
+                    for (int y : {1, 4, 7}) {
+                        ft.outputPorts.push_back({0, y, -1, 0});
+                        ft.outputPorts.push_back({8, y, 1, 0});
+                    }
+                } else if (ft.id.find("POWER_DIFFUSER") != std::string::npos) {
                     // Pylons have no IO ports
                 } else if (isConvergerType(ft.id)) {
                     // Converger: 3-way input (left/right/top) to 1-way output (bottom)
