@@ -18,10 +18,16 @@ option(USE_PREBUILT_RAYLIB "Use prebuilt raylib from vendor/raylib_lib" ON)
 # --- Fetch Dependencies ---
 include(FetchContent)
 
-# Raylib
-set(RAYLIB_ROOT "${CMAKE_SOURCE_DIR}/vendor/raylib_lib")
-set(RAYLIB_INCLUDE_DIR "${RAYLIB_ROOT}/include")
-set(RAYLIB_LIB_DIR "${RAYLIB_ROOT}/lib")
+# Raylib (Build from source)
+FetchContent_Declare(
+    raylib
+    GIT_REPOSITORY https://github.com/raysan5/raylib.git
+    GIT_TAG 5.0
+    GIT_SHALLOW TRUE
+)
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(raylib)
 
 if(USE_PREBUILT_RAYLIB AND EXISTS "${RAYLIB_LIB_DIR}/libraylib.a" AND EXISTS "${RAYLIB_INCLUDE_DIR}/raylib.h")
     add_library(raylib STATIC IMPORTED)
