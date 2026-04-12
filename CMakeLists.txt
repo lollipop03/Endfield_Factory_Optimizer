@@ -75,7 +75,7 @@ add_library(imgui_lib STATIC
 )
 target_include_directories(imgui_lib PUBLIC ${imgui_SOURCE_DIR})
 
-# rlImGui (Raylib ImGui binding)
+# rlImGui (Raylib ImGui binding) 
 FetchContent_Declare(
     rlimgui
     GIT_REPOSITORY https://github.com/raylib-extras/rlImGui.git
