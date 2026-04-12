@@ -35,8 +35,8 @@ cmake --build build -j
 ### Testing
 No formal test framework currently exists. Manual testing is done via:
 ```bash
-# Test script for comparing single-threaded vs multi-threaded SA
-.agents/test-mt-st-sa.sh
+# Logistics validation script (ST-SA, MT-SA, crossing, IO attachment, persistence)
+./test_logistics_module.sh
 ```
 
 ## High-Level Architecture
@@ -222,11 +222,12 @@ DEBUG_LOG("SA", "Iteration " << iter << ", Energy: " << energy);
 - Follow separation: GUI sets flags → main loop processes → optimizer executes
 - Add debug logging for new algorithms/features
 - Update this file if adding new build commands or major architecture changes
-- Check `docs/agents.md` and `.agents/rules/code-guide.md` for detailed conventions
+- Check `CONTRIBUTING.md` and `docs/file_summaries.md` for repository conventions and file map
 
 ### Existing agent documentation
 This project has extensive agent documentation in:
-- `.agents/rules/code-guide.md`: Detailed technical rules and conventions
-- `docs/agents.md`: Architecture guide for AI agents
+- `.github/copilot-instructions.md`: Primary technical guide for Copilot agents in this repository
 - `docs/file_summaries.md`: File-by-file descriptions
-- `.agents/copilot-instructions.md`: Previous agent instructions (now superseded by this file)
+- `docs/doxygen_guide.md`: API documentation generation workflow
+- `README.md`: User-facing overview, build/run, validation, and release packaging
+- `CONTRIBUTING.md`: Contribution process, issue templates, commits, and code of conduct link
