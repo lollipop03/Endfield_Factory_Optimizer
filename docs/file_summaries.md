@@ -79,6 +79,7 @@ This document summarizes the current repository files and key directories.
 ## GitHub Configuration (`.github/`)
 
 - **`.github/copilot-instructions.md`**: Repository-specific Copilot coding instructions.
+- **`.github/workflows/cmake-multi-platform.yml`**: Multi-platform CMake CI/CD workflow that builds Linux/Windows/macOS artifacts and publishes tag releases.
 - **`.github/ISSUE_TEMPLATE/bug_report.md`**: Bug report template.
 - **`.github/ISSUE_TEMPLATE/feature_request.md`**: Feature request template.
 

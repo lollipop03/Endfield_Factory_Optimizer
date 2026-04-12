@@ -57,6 +57,16 @@ zip -r Endfield_Factory_Optimizer-vX.Y.Z-windows.zip \
   Endfield_Factory_Optimizer.exe data/ README.md LICENSE
 ```
 
+### Automated multi-platform releases (GitHub Actions)
+The workflow **`.github/workflows/cmake-multi-platform.yml`** builds Linux, Windows (`.exe`), and macOS artifacts automatically.
+
+Create and push a version tag to publish release assets:
+
+```bash
+git tag vX.Y.Z
+git push origin vX.Y.Z
+```
+
 ## Documentation
 
 - **[Contributing Guide](CONTRIBUTING.md)** - Commits, code style, and git worktree workflow

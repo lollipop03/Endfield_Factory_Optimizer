@@ -12,19 +12,36 @@ if(ENABLE_DEBUG_OUTPUT)
     message(STATUS "Debug output enabled (DEBUG_OUTPUT defined)")
 endif()
 
+# Keep local/Linux convenience while allowing CI to fetch cross-platform raylib.
+option(USE_PREBUILT_RAYLIB "Use prebuilt raylib from vendor/raylib_lib" ON)
+
 # --- Fetch Dependencies ---
 include(FetchContent)
 
-# Raylib (Using pre-compiled to bypass missing system headers)
+# Raylib
 set(RAYLIB_ROOT "${CMAKE_SOURCE_DIR}/vendor/raylib_lib")
 set(RAYLIB_INCLUDE_DIR "${RAYLIB_ROOT}/include")
 set(RAYLIB_LIB_DIR "${RAYLIB_ROOT}/lib")
 
-add_library(raylib STATIC IMPORTED)
-set_target_properties(raylib PROPERTIES
-    IMPORTED_LOCATION "${RAYLIB_LIB_DIR}/libraylib.a"
-    INTERFACE_INCLUDE_DIRECTORIES "${RAYLIB_INCLUDE_DIR}"
-)
+if(USE_PREBUILT_RAYLIB AND EXISTS "${RAYLIB_LIB_DIR}/libraylib.a" AND EXISTS "${RAYLIB_INCLUDE_DIR}/raylib.h")
+    add_library(raylib STATIC IMPORTED)
+    set_target_properties(raylib PROPERTIES
+        IMPORTED_LOCATION "${RAYLIB_LIB_DIR}/libraylib.a"
+        INTERFACE_INCLUDE_DIRECTORIES "${RAYLIB_INCLUDE_DIR}"
+    )
+    message(STATUS "Using prebuilt raylib from ${RAYLIB_ROOT}")
+else()
+    set(BUILD_EXAMPLES OFF CACHE BOOL "Disable raylib examples" FORCE)
+    set(BUILD_GAMES OFF CACHE BOOL "Disable raylib games" FORCE)
+    FetchContent_Declare(
+        raylib
+        GIT_REPOSITORY https://github.com/raysan5/raylib.git
+        GIT_TAG        5.5
+        GIT_SHALLOW    TRUE
+    )
+    FetchContent_MakeAvailable(raylib)
+    message(STATUS "Using FetchContent raylib")
+endif()
 
 # Dear ImGui (docking branch)
 FetchContent_Declare(
