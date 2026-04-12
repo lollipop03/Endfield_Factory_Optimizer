@@ -1,0 +1,140 @@
+name: CMake Multi-Platform
+
+on:
+  push:
+    branches: [main]
+    tags:
+      - "v*"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux
+            artifact_name: release-linux
+            use_prebuilt_raylib: OFF
+          - os: windows-latest
+            target: windows
+            artifact_name: release-windows
+            use_prebuilt_raylib: OFF
+          - os: macos-latest
+            target: macos
+            artifact_name: release-macos
+            use_prebuilt_raylib: OFF
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libx11-dev \
+            libxrandr-dev \
+            libxinerama-dev \
+            libxi-dev \
+            libxext-dev \
+            libxcursor-dev \
+            libgl1-mesa-dev \
+            pkg-config
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DUSE_PREBUILT_RAYLIB=${{ matrix.use_prebuilt_raylib }} .
+
+      - name: Build
+        run: cmake --build build --config Release -j 2
+
+      - name: Package (Linux/macOS)
+        id: package_unix
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME}"
+          else
+            VERSION="${GITHUB_SHA::7}"
+          fi
+          PKG_DIR="Endfield_Factory_Optimizer-${VERSION}-${{ matrix.target }}"
+          mkdir -p "${PKG_DIR}"
+          cp README.md LICENSE "${PKG_DIR}/"
+          cp -r data "${PKG_DIR}/data"
+
+          EXE_PATH="$(find build -maxdepth 4 -type f -name Endfield_Factory_Optimizer | head -n 1)"
+          if [[ -z "${EXE_PATH}" ]]; then
+            echo "Could not find Endfield_Factory_Optimizer binary under build/."
+            exit 1
+          fi
+          cp "${EXE_PATH}" "${PKG_DIR}/Endfield_Factory_Optimizer"
+
+          tar -czf "${PKG_DIR}.tar.gz" "${PKG_DIR}"
+          echo "package_file=${PKG_DIR}.tar.gz" >> "${GITHUB_OUTPUT}"
+
+      - name: Package (Windows)
+        id: package_windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "${{ github.sha }}".Substring(0, 7) }
+          $pkgDir = "Endfield_Factory_Optimizer-$version-${{ matrix.target }}"
+          New-Item -ItemType Directory -Path $pkgDir -Force | Out-Null
+
+          Copy-Item README.md, LICENSE -Destination $pkgDir
+          Copy-Item data -Destination "$pkgDir\data" -Recurse -Force
+
+          $exe = Get-ChildItem -Path build -Filter Endfield_Factory_Optimizer.exe -Recurse | Select-Object -First 1
+          if (-not $exe) {
+            throw "Could not find Endfield_Factory_Optimizer.exe under build/"
+          }
+          Copy-Item $exe.FullName -Destination "$pkgDir\Endfield_Factory_Optimizer.exe"
+
+          Compress-Archive -Path "$pkgDir\*" -DestinationPath "$pkgDir.zip" -Force
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "package_file=$pkgDir.zip"
+
+      - name: Upload artifact (Linux/macOS)
+        if: runner.os != 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ steps.package_unix.outputs.package_file }}
+          if-no-files-found: error
+
+      - name: Upload artifact (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ steps.package_windows.outputs.package_file }}
+          if-no-files-found: error
+
+  release:
+    name: Publish release assets
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    needs: build
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
