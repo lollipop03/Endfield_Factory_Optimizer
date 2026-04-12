@@ -1,15 +1,78 @@
-# Endfield_Factory_Optimizer
-make endfield factory more compact using various algorithms
+# Endfield Factory Optimizer
+
+Factory layout optimizer for **Arknights: Endfield** blueprints, with GUI and headless modes.
+
+## Key features
+
+- Simulated Annealing (single-threaded and multi-threaded) for layout optimization
+- Optional LP compaction and A* routing refinement
+- GUI mode for interactive iteration and headless mode for automation/CI
+- JSON import/export pipeline for layout persistence
+- Logistics validation script for regression-style scenario checks
+
+## Quick start
+
+### Build (Release)
+```bash
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+```
+
+### Build (Debug)
+```bash
+cmake -B build -DCMAKE_BUILD_TYPE=Debug
+cmake --build build -j
+```
+
+### Run
+```bash
+# GUI mode
+./build/Endfield_Factory_Optimizer
+
+# Headless optimization
+./build/Endfield_Factory_Optimizer --headless --input layout.json --output result.json
+```
+
+## Validation
+
+There is no formal unit test framework yet. Use the logistics validation script:
+
+```bash
+./test_logistics_module.sh
+```
+
+## Release notes
+
+### Linux package (tar.gz)
+```bash
+tar czvf Endfield_Factory_Optimizer-vX.Y.Z-linux.tar.gz \
+  build/Endfield_Factory_Optimizer data/ README.md LICENSE
+```
+
+### Windows executable (.exe)
+Build on Windows (recommended) or cross-compile with `mingw-w64`, then package:
+
+```bash
+zip -r Endfield_Factory_Optimizer-vX.Y.Z-windows.zip \
+  Endfield_Factory_Optimizer.exe data/ README.md LICENSE
+```
 
 ## Documentation
 
-- **[File Summaries](docs/file_summaries.md)** - Overview of all project files
-- **[Doxygen Guide](docs/doxygen_guide.md)** - How to generate API documentation
+- **[Contributing Guide](CONTRIBUTING.md)** - Commits, code style, and git worktree workflow
+- **[Code of Conduct](CODE_OF_CONDUCT.md)** - Community standards and expected behavior
+- **[File Summaries](docs/file_summaries.md)** - Overview of project files
+- **[Doxygen Guide](docs/doxygen_guide.md)** - API documentation generation
 - **[Agents Guide](docs/agents.md)** - Technical guide for AI agents
 
-To generate API documentation:
+Generate API docs:
 ```bash
 ./generate_docs.sh
 ```
 
-Then open `docs/doxygen/html/index.html` in your browser.
+Then open `docs/doxygen/html/index.html`.
+
+## License
+
+This project is licensed under the **MIT License**.  
+See [LICENSE](LICENSE) for the full text and reuse terms.
