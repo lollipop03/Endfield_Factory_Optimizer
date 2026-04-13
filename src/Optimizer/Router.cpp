@@ -14,13 +14,16 @@ struct CellState {
     static constexpr uint8_t BUILDING = 1u << 0;
     static constexpr uint8_t HORZ_BELT = 1u << 1;
     static constexpr uint8_t VERT_BELT = 1u << 2;
+    static constexpr uint8_t TURN_BELT = 1u << 3;
 
     bool hasBuilding() const { return (flags & BUILDING) != 0; }
     bool hasHorzBelt() const { return (flags & HORZ_BELT) != 0; }
     bool hasVertBelt() const { return (flags & VERT_BELT) != 0; }
+    bool hasTurn() const { return (flags & TURN_BELT) != 0; }
     void setBuilding() { flags |= BUILDING; }
     void setHorzBelt() { flags |= HORZ_BELT; }
     void setVertBelt() { flags |= VERT_BELT; }
+    void setTurn() { flags |= TURN_BELT; }
 };
 
 struct AState {
@@ -230,6 +233,10 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                             pathSafe = false;
                             break;
                         }
+                        if (cell.hasTurn()) {
+                            pathSafe = false;
+                            break;
+                        }
                         if ((dir == 1 && cell.hasHorzBelt()) || (dir == 2 && cell.hasVertBelt())) {
                             pathSafe = false;
                             break;
@@ -249,7 +256,9 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                                 int curX = rNet.path[pathCellIdx].x;
                                 int curY = rNet.path[pathCellIdx].y;
                                 int pX = rNet.path[pathCellIdx - 1].x;
+                                int nX = rNet.path[pathCellIdx + 1].x;
                                 int dir = (curX != pX) ? 1 : 2;
+                                int outDir = (nX != curX) ? 1 : 2;
                                 auto& cell = gridMap[cellIdx(curX, curY)];
                                 if (dir == 1) {
                                     if (cell.hasVertBelt()) intersections++;
@@ -258,6 +267,9 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                                 if (dir == 2) {
                                     if (cell.hasHorzBelt()) intersections++;
                                     cell.setVertBelt();
+                                }
+                                if (dir != outDir) {
+                                    cell.setTurn();
                                 }
                             }
                             rNet.intersections = intersections;
@@ -314,6 +326,7 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
             if (startX < 0 || startY < 0 || startX >= maxW || startY >= maxH) continue;
             if (endX < 0 || endY < 0 || endX >= maxW || endY >= maxH) continue;
             if (gridMap[cellIdx(startX, startY)].hasBuilding() || gridMap[cellIdx(endX, endY)].hasBuilding()) continue;
+            if (gridMap[cellIdx(startX, startY)].hasTurn() || gridMap[cellIdx(endX, endY)].hasTurn()) continue;
 
             const int startDir = (bestSrc.dx != 0) ? 1 : 2;
             const int requiredApproachDir = (bestDst.dx != 0) ? 1 : 2;
@@ -368,8 +381,13 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                     if (nx < 0 || nx >= maxW || ny < 0 || ny >= maxH) continue;
 
                     int nextDir = (dx[dirIdx] != 0) ? 1 : 2;
+                    if (current.dir != 0 && current.dir != nextDir) {
+                        const auto& currentCell = gridMap[cellIdx(current.x, current.y)];
+                        if (currentCell.hasHorzBelt() || currentCell.hasVertBelt()) continue;
+                    }
                     const auto& nextCell = gridMap[cellIdx(nx, ny)];
                     if (nextCell.hasBuilding()) continue;
+                    if (nextCell.hasTurn()) continue;
                     if (hasSameAxisBelt(nextCell, nextDir)) continue;
 
                     float addedCost = 1.0f;
@@ -439,7 +457,9 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                 int curX = path[pathIdx].x;
                 int curY = path[pathIdx].y;
                 int pX = path[pathIdx - 1].x;
+                int nX = path[pathIdx + 1].x;
                 int dir = (curX != pX) ? 1 : 2;
+                int outDir = (nX != curX) ? 1 : 2;
                 auto& cell = gridMap[cellIdx(curX, curY)];
                 if (dir == 1) {
                     if (cell.hasVertBelt()) intersections++;
@@ -448,6 +468,9 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                 if (dir == 2) {
                     if (cell.hasHorzBelt()) intersections++;
                     cell.setVertBelt();
+                }
+                if (dir != outDir) {
+                    cell.setTurn();
                 }
             }
             rNet.intersections = intersections;
