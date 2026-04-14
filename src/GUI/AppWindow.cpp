@@ -497,6 +497,8 @@ Color AppWindow::getFacilityColor(const std::string& typeId) const {
         {"ITEM_PORT_THICKENER_1",      {200, 150, 100, 255}},   // tan
         {"ITEM_PORT_XIRANITE_OVEN_1",  {255, 50, 150, 255}},    // magenta
         {"ITEM_PORT_POWER_DIFFUSER_1", {50, 150, 255, 255}},    // sky blue
+        {"ITEM_PORT_LOG_HONGS_BUS_SOURCE", {255, 120, 180, 255}}, // depot bus port
+        {"ITEM_PORT_LOG_HONGS_BUS", {220, 90, 150, 255}},         // depot bus section
         {LOG_BRIDGE_ID,                {80, 120, 255, 255}},    // belt bridge
         {LOG_CONVERGER_ID,             {255, 170, 60, 255}},    // converger
         {LOG_SPLITTER_ID,              {255, 220, 80, 255}},    // splitter
