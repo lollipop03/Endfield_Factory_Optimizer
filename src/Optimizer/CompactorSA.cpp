@@ -615,7 +615,7 @@ int CompactorSA::calcIOLinePenalty() const {
 }
 
 int CompactorSA::calcIOLinePenalty(const std::vector<FacilityNode>& nodes) const {
-    if (!ioLineConfig || !ioLineConfig->enabled) return 0;
+    if (!ioLineConfig) return 0;
 
     int totalPenalty = 0;
     const bool hasValleyLines = (ioLineConfig->northLength() > 0 || ioLineConfig->westLength() > 0);
@@ -914,7 +914,7 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
             std::uniform_int_distribution<int> xDist(-2, grid->width + 4);
             std::uniform_int_distribution<int> yDist(-2, grid->height + 4);
 
-            if (ioLineConfig && ioLineConfig->enabled && isLoaderOrUnloaderType(state.nodes[idxA].typeId)) {
+            if (ioLineConfig && isLoaderOrUnloaderType(state.nodes[idxA].typeId)) {
                 std::vector<std::pair<int, int>> ioCandidates;
                 std::unordered_set<int64_t> seen;
                 seen.reserve(128);

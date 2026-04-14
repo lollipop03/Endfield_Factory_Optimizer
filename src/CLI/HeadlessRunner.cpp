@@ -43,9 +43,8 @@ int run(const CLI::Arguments& args) {
     std::vector<FacilityNode> nodes = std::move(layout.nodes);
     std::vector<LogicNet> nets = std::move(layout.nets);
 
-    // Apply CLI overrides to IO Lines
-    if (args.ioOverride == 0) layout.ioLines.enabled = false;
-    else if (args.ioOverride == 1) layout.ioLines.enabled = true;
+    // IO constraints are always enabled.
+    layout.ioLines.enabled = true;
     
     if (args.northIO >= 0) {
         layout.ioLines.lengths[IOLineConfig::DIR_N] = args.northIO;

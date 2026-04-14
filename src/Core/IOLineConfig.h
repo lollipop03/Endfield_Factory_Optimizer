@@ -27,8 +27,8 @@ struct IOLineConfig {
     static constexpr int DIR_S  = 7;  // future
     static constexpr int DIR_SE = 8;  // future
 
-    /// Whether the IO line constraint system is active
-    bool enabled = false;
+    /// Backward-compatible field; runtime forces this true.
+    bool enabled = true;
 
     /// Length of each IO line (in grid cells, 0 = disabled for that direction)
     /// Valid range: 0–80. Only DIR_N and DIR_W are currently functional.
