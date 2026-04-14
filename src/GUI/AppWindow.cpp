@@ -510,7 +510,7 @@ Color AppWindow::getFacilityColor(const std::string& typeId) const {
 }
 
 void AppWindow::drawIOLines(const IOLineConfig& cfg, const FixedOutlineGrid& grid) {
-    if (!cfg.enabled) return;
+    if (cfg.northLength() <= 0 && cfg.westLength() <= 0) return;
 
     // IO line visuals: translucent cyan fill + solid border, plus per-cell tick marks
     const Color fillCol   = {0, 200, 255, 40};   // translucent fill

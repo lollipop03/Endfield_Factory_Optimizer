@@ -59,6 +59,8 @@ std::vector<std::pair<int, int>> adjacentCellsForSide(const FacilityNode& node, 
 }
 
 bool isLoaderAttachedToTarget(const FacilityNode& loader, const FacilityNode& target) {
+    if (loader.overlaps(target)) return false;
+
     const int w = loader.getW();
     const int h = loader.getH();
     const bool longHorizontal = w >= h;
@@ -104,6 +106,7 @@ std::vector<std::pair<int, int>> collectWolongLoaderMoveCandidates(
                 FacilityNode probe = loader;
                 probe.x = candX;
                 probe.y = candY;
+                if (probe.overlaps(target)) continue;
                 if (isLoaderAttachedToTarget(probe, target)) {
                     addCandidate(candX, candY);
                 }
@@ -624,6 +627,16 @@ int CompactorSA::calcIOLinePenalty(const std::vector<FacilityNode>& nodes) const
     if (!hasValleyLines && !hasWolongIO) return 0;
 
     totalPenalty += wolong.structuralPenalty;
+    std::vector<const FacilityNode*> validWolongTargets;
+    if (hasWolongIO) {
+        validWolongTargets.reserve(nodes.size());
+        for (const auto& target : nodes) {
+            if (!isDepotBusType(target.typeId)) continue;
+            if (isDepotBusPortType(target.typeId) && !wolong.validPortNodeIds.count(target.id)) continue;
+            if (isDepotBusSectionType(target.typeId) && !wolong.validSectionNodeIds.count(target.id)) continue;
+            validWolongTargets.push_back(&target);
+        }
+    }
 
     for (const auto& n : nodes) {
         if (isLoaderOrUnloaderType(n.typeId)) {
@@ -655,11 +668,8 @@ int CompactorSA::calcIOLinePenalty(const std::vector<FacilityNode>& nodes) const
 
             if (hasWolongIO) {
                 bool attachedToValidWolongTarget = false;
-                for (const auto& target : nodes) {
-                    if (!isDepotBusType(target.typeId)) continue;
-                    if (isDepotBusPortType(target.typeId) && !wolong.validPortNodeIds.count(target.id)) continue;
-                    if (isDepotBusSectionType(target.typeId) && !wolong.validSectionNodeIds.count(target.id)) continue;
-                    if (isLoaderAttachedToTarget(n, target)) {
+                for (const auto* target : validWolongTargets) {
+                    if (isLoaderAttachedToTarget(n, *target)) {
                         attachedToValidWolongTarget = true;
                         break;
                     }
@@ -942,9 +952,14 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
                     }
                 }
 
-                const auto wolongCandidates = collectWolongLoaderMoveCandidates(state.nodes[idxA], state.nodes);
-                for (const auto& p : wolongCandidates) {
-                    addCandidate(p.first, p.second);
+                const bool hasWolongBus = std::any_of(
+                    state.nodes.begin(), state.nodes.end(),
+                    [](const FacilityNode& node) { return isDepotBusType(node.typeId); });
+                if (hasWolongBus) {
+                    const auto wolongCandidates = collectWolongLoaderMoveCandidates(state.nodes[idxA], state.nodes);
+                    for (const auto& p : wolongCandidates) {
+                        addCandidate(p.first, p.second);
+                    }
                 }
 
                 if (!ioCandidates.empty()) {
