@@ -63,7 +63,7 @@ public:
 
     struct SAConfig {
         // Temperature parameters (float, used in SA acceptance formula)
-        float initialTemp = 500.0f;
+        float initialTemp = 50.0f;
         float coolingRate = 0.9998f;
         float minTemperature = 0.001f;
 
@@ -258,7 +258,7 @@ public:
     /** @return Penalty for facilities not being within a pylon's range. */
     [[nodiscard]] int calcPowerPenalty() const;
     [[nodiscard]] int calcPowerPenalty(const std::vector<FacilityNode>& nodes) const;
-    /** @return Penalty for IO Loaders/Unloaders not attached to an IO line. */
+    /** @return Penalty for Valley/Wolong IO attachment constraints. */
     [[nodiscard]] int calcIOLinePenalty() const;
     [[nodiscard]] int calcIOLinePenalty(const std::vector<FacilityNode>& nodes) const;
 

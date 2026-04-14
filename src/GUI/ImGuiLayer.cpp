@@ -18,6 +18,10 @@ void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const Fixe
     requestUndo = false;
     requestAddFacility = false;
     ioLineConfigChanged = false;
+    if (!ioLineConfig.enabled) {
+        ioLineConfig.enabled = true;
+        ioLineConfigChanged = true;
+    }
 
     ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(350, 700), ImGuiCond_Always);
@@ -48,12 +52,6 @@ void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const Fixe
         } // End of "Facilities" tab
 
         if (ImGui::BeginTabItem("Valley IV Lines")) {
-            // --- Enable toggle ---
-            if (ImGui::Checkbox("Enable IO Line Constraints", &ioLineConfig.enabled)) {
-                ioLineConfigChanged = true;
-            }
-
-            ImGui::Spacing();
             ImGui::SeparatorText("Direction Grid");
             ImGui::Text("Active directions: North (N) and West (W)");
             ImGui::Spacing();
@@ -79,7 +77,7 @@ void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const Fixe
                         ImGui::EndDisabled();
                     } else {
                         // Highlight active directions in cyan
-                        bool active = (ioLineConfig.lengths[idx] > 0) && ioLineConfig.enabled;
+                        bool active = (ioLineConfig.lengths[idx] > 0);
                         if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.65f, 0.85f, 0.8f));
                         ImGui::Button(labels[idx], btnSz);
                         if (active) ImGui::PopStyleColor();
@@ -91,7 +89,6 @@ void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const Fixe
             ImGui::SeparatorText("Line Lengths");
 
             // North slider (index 1)
-            ImGui::BeginDisabled(!ioLineConfig.enabled);
             if (ImGui::SliderInt("North Length", &ioLineConfig.lengths[IOLineConfig::DIR_N], 0, 80)) {
                 ioLineConfigChanged = true;
             }
@@ -99,16 +96,11 @@ void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const Fixe
             if (ImGui::SliderInt("West Length",  &ioLineConfig.lengths[IOLineConfig::DIR_W], 0, 80)) {
                 ioLineConfigChanged = true;
             }
-            ImGui::EndDisabled();
 
-            if (!ioLineConfig.enabled) {
-                ImGui::TextDisabled("(Enable constraint to activate sliders)");
-            } else {
-                ImGui::Spacing();
-                ImGui::TextColored(ImVec4(0.0f, 0.85f, 1.0f, 1.0f), 
-                    "N: %d cells   W: %d cells",
-                    ioLineConfig.northLength(), ioLineConfig.westLength());
-            }
+            ImGui::Spacing();
+            ImGui::TextColored(ImVec4(0.0f, 0.85f, 1.0f, 1.0f), 
+                "N: %d cells   W: %d cells",
+                ioLineConfig.northLength(), ioLineConfig.westLength());
 
             ImGui::EndTabItem();
         } // End of "Valley IV Lines" tab
@@ -133,7 +125,7 @@ void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const Fixe
 
     // --- SA Parameters ---
     ImGui::SeparatorText("SA Parameters");
-    if (ImGui::SliderFloat("Init Temp", &saConfig.initialTemp, 10.0f, 1000.0f, "%.0f")) isStale = true;
+    if (ImGui::SliderFloat("Init Temp", &saConfig.initialTemp, 1.0f, 100.0f, "%.0f")) isStale = true;
     if (ImGui::SliderFloat("Cooling Rate", &saConfig.coolingRate, 0.9990f, 0.99999f, "%.5f")) isStale = true;
     ImGui::SliderInt("Steps/Frame (ST-SA)", &stepsPerFrame, 1, 500);
     ImGui::SliderInt("Threads (MT-SA)", &threadCount, 1, 8);

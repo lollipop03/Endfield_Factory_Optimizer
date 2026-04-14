@@ -79,8 +79,9 @@ void GameData::loadData() {
                         ft.outputPorts.push_back({0, y, -1, 0});
                         ft.outputPorts.push_back({8, y, 1, 0});
                     }
-                } else if (ft.id.find("POWER_DIFFUSER") != std::string::npos) {
-                    // Pylons have no IO ports
+                } else if (ft.id.find("POWER_DIFFUSER") != std::string::npos || 
+                            ft.id.find("HONGS_BUS") != std::string::npos) {
+                    // Pylons, wolong IO bus have no IO ports
                 } else if (isConvergerType(ft.id)) {
                     // Converger: 3-way input (left/right/top) to 1-way output (bottom)
                     ft.inputPorts.push_back({0, 0, -1, 0});

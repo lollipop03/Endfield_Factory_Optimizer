@@ -49,6 +49,7 @@ bool BlueprintParser::loadLayout(Layout& layout, const std::string& path) {
         layout.nodes = j.value("nodes", std::vector<FacilityNode>{});
         layout.nets = j.value("nets", std::vector<LogicNet>{});
         layout.ioLines = j.value("ioLines", IOLineConfig{});
+        layout.ioLines.enabled = true;
         layout.optimizerState = j.value("optimizerState", BlueprintParser::OptimizerStateMetadata{});
 
         return true;

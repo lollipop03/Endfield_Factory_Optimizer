@@ -38,6 +38,8 @@ static constexpr const char* LOG_SPLITTER_ID = "ITEM_LOG_SPLITTER";
 /// IO facility IDs
 static constexpr const char* LOADER_ID = "ITEM_PORT_LOADER_1";
 static constexpr const char* UNLOADER_ID = "ITEM_PORT_UNLOADER_1";
+static constexpr const char* DEPOT_BUS_PORT_ID = "ITEM_PORT_LOG_HONGS_BUS_SOURCE";
+static constexpr const char* DEPOT_BUS_SECTION_ID = "ITEM_PORT_LOG_HONGS_BUS";
 
 [[nodiscard]] inline bool isConvergerType(const std::string& typeId) {
     return typeId == LOG_CONVERGER_ID;
@@ -63,9 +65,29 @@ static constexpr const char* UNLOADER_ID = "ITEM_PORT_UNLOADER_1";
     return typeId == LOADER_ID || typeId == UNLOADER_ID;
 }
 
+[[nodiscard]] inline bool isDepotBusPortType(const std::string& typeId) {
+    return typeId == DEPOT_BUS_PORT_ID;
+}
+
+[[nodiscard]] inline bool isDepotBusSectionType(const std::string& typeId) {
+    return typeId == DEPOT_BUS_SECTION_ID;
+}
+
+[[nodiscard]] inline bool isDepotBusType(const std::string& typeId) {
+    return isDepotBusPortType(typeId) || isDepotBusSectionType(typeId);
+}
+
 [[nodiscard]] inline bool allowsDirectIOAttachment(const std::string& aTypeId, const std::string& bTypeId) {
-    return (isLoaderOrUnloaderType(aTypeId) && isLogisticsJunctionType(bTypeId)) ||
-           (isLoaderOrUnloaderType(bTypeId) && isLogisticsJunctionType(aTypeId));
+    if ((isLoaderOrUnloaderType(aTypeId) && isLogisticsJunctionType(bTypeId)) ||
+        (isLoaderOrUnloaderType(bTypeId) && isLogisticsJunctionType(aTypeId))) {
+        return true;
+    }
+    if ((isLoaderOrUnloaderType(aTypeId) && isDepotBusType(bTypeId)) ||
+        (isLoaderOrUnloaderType(bTypeId) && isDepotBusType(aTypeId))) {
+        return true;
+    }
+    return (isDepotBusPortType(aTypeId) && isDepotBusSectionType(bTypeId)) ||
+           (isDepotBusPortType(bTypeId) && isDepotBusSectionType(aTypeId));
 }
 
 /**

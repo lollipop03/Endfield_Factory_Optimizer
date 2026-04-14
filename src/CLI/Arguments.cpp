@@ -133,8 +133,8 @@ void printHelp() {
     std::cout << "  --auto-shrink           Enable automatic grid shrinking\n";
     std::cout << "  --enable-lp             Enable LP compaction after SA\n";
     std::cout << "  --threads N             Use MT-SA with N threads (default: 0 = single-SA)\n";
-    std::cout << "  --enable-io             Force enable IO line constraints\n";
-    std::cout << "  --disable-io            Force disable IO line constraints\n";
+    std::cout << "  --enable-io             Kept for compatibility (IO constraints are always enabled)\n";
+    std::cout << "  --disable-io            Deprecated/ignored (IO constraints are always enabled)\n";
     std::cout << "  --north-io N            Set North IO line length (overrides JSON)\n";
     std::cout << "  --west-io N             Set West IO line length (overrides JSON)\n";
     std::cout << "  --debug-output, --debug Enable DEBUG_OUTPUT logs to stderr\n";

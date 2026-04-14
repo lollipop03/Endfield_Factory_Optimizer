@@ -2,10 +2,10 @@
 #include <array>
 
 /**
- * @brief Configuration for AIC IO Lines.
+ * @brief Configuration for IO attachment constraints.
  *
- * IO Lines are stretchable paths along the north and west edges of the
- * factory grid to which IO Loaders and Unloaders must be attached.
+ * For Valley IV, IO lines are stretchable paths along the north and west edges.
+ * The same enable flag is also used to activate Wolong bus-attachment checks.
  * The 3x3 direction grid mirrors the Slash Head indicator visible in-game.
  *
  * Index layout (compass rose / numpad order):
@@ -27,8 +27,8 @@ struct IOLineConfig {
     static constexpr int DIR_S  = 7;  // future
     static constexpr int DIR_SE = 8;  // future
 
-    /// Whether the IO line constraint system is active
-    bool enabled = false;
+    /// Backward-compatible field; runtime forces this true.
+    bool enabled = true;
 
     /// Length of each IO line (in grid cells, 0 = disabled for that direction)
     /// Valid range: 0–80. Only DIR_N and DIR_W are currently functional.
