@@ -17,6 +17,175 @@
 
 namespace {
 constexpr int kNoPortDistance = std::numeric_limits<int>::max();
+constexpr int kInvalidBusPortAttachmentPenalty = 15;
+constexpr int kInvalidBusSectionAttachmentPenalty = 10;
+constexpr int kInvalidLoaderBusAttachmentPenalty = 8;
+
+enum class Side {
+    Top,
+    Bottom,
+    Left,
+    Right
+};
+
+struct WolongAttachmentAnalysis {
+    bool hasBusEntities = false;
+    int structuralPenalty = 0;
+    std::unordered_set<int> validPortNodeIds;
+    std::unordered_set<int> validSectionNodeIds;
+};
+
+bool occupiesCell(const FacilityNode& node, int cx, int cy) {
+    return cx >= node.x && cx < node.x + node.getW() &&
+           cy >= node.y && cy < node.y + node.getH();
+}
+
+std::vector<std::pair<int, int>> adjacentCellsForSide(const FacilityNode& node, Side side) {
+    std::vector<std::pair<int, int>> cells;
+    if (side == Side::Top || side == Side::Bottom) {
+        cells.reserve(node.getW());
+        const int y = (side == Side::Top) ? node.y - 1 : node.y + node.getH();
+        for (int x = node.x; x < node.x + node.getW(); ++x) {
+            cells.emplace_back(x, y);
+        }
+    } else {
+        cells.reserve(node.getH());
+        const int x = (side == Side::Left) ? node.x - 1 : node.x + node.getW();
+        for (int y = node.y; y < node.y + node.getH(); ++y) {
+            cells.emplace_back(x, y);
+        }
+    }
+    return cells;
+}
+
+bool isLoaderAttachedToTarget(const FacilityNode& loader, const FacilityNode& target) {
+    const int w = loader.getW();
+    const int h = loader.getH();
+    const bool longHorizontal = w >= h;
+
+    if (longHorizontal) {
+        auto isEdgeCovered = [&](int y) {
+            for (int x = loader.x; x < loader.x + w; ++x) {
+                if (!occupiesCell(target, x, y)) return false;
+            }
+            return true;
+        };
+        return isEdgeCovered(loader.y - 1) || isEdgeCovered(loader.y + h);
+    }
+
+    auto isEdgeCovered = [&](int x) {
+        for (int y = loader.y; y < loader.y + h; ++y) {
+            if (!occupiesCell(target, x, y)) return false;
+        }
+        return true;
+    };
+    return isEdgeCovered(loader.x - 1) || isEdgeCovered(loader.x + w);
+}
+
+std::vector<std::pair<int, int>> collectWolongLoaderMoveCandidates(
+    const FacilityNode& loader,
+    const std::vector<FacilityNode>& nodes) {
+    std::vector<std::pair<int, int>> candidates;
+    std::unordered_set<int64_t> seen;
+    seen.reserve(nodes.size() * 8);
+
+    auto addCandidate = [&](int x, int y) {
+        const int64_t key = (static_cast<int64_t>(x) << 32) ^ static_cast<uint32_t>(y);
+        if (seen.insert(key).second) {
+            candidates.emplace_back(x, y);
+        }
+    };
+
+    for (const auto& target : nodes) {
+        if (!isDepotBusType(target.typeId)) continue;
+
+        for (int candX = target.x - loader.getW(); candX <= target.x + target.getW(); ++candX) {
+            for (int candY = target.y - loader.getH(); candY <= target.y + target.getH(); ++candY) {
+                FacilityNode probe = loader;
+                probe.x = candX;
+                probe.y = candY;
+                if (isLoaderAttachedToTarget(probe, target)) {
+                    addCandidate(candX, candY);
+                }
+            }
+        }
+    }
+    return candidates;
+}
+
+WolongAttachmentAnalysis analyzeWolongAttachments(const std::vector<FacilityNode>& nodes) {
+    WolongAttachmentAnalysis analysis;
+    std::vector<int> portIndices;
+    std::vector<int> sectionIndices;
+    portIndices.reserve(nodes.size());
+    sectionIndices.reserve(nodes.size());
+
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        const auto& node = nodes[i];
+        if (isDepotBusPortType(node.typeId)) {
+            portIndices.push_back(static_cast<int>(i));
+        } else if (isDepotBusSectionType(node.typeId)) {
+            sectionIndices.push_back(static_cast<int>(i));
+        }
+    }
+
+    analysis.hasBusEntities = !portIndices.empty() || !sectionIndices.empty();
+    if (!analysis.hasBusEntities) return analysis;
+
+    for (int portIdx : portIndices) {
+        const auto& port = nodes[portIdx];
+        bool portHasValidSide = false;
+
+        for (Side side : {Side::Top, Side::Bottom, Side::Left, Side::Right}) {
+            const auto sideCells = adjacentCellsForSide(port, side);
+            int coveringSection = -1;
+            bool sideValid = true;
+
+            for (const auto& cell : sideCells) {
+                int matchedSection = -1;
+                for (int secIdx : sectionIndices) {
+                    if (!occupiesCell(nodes[secIdx], cell.first, cell.second)) continue;
+                    if (matchedSection != -1) {
+                        matchedSection = -2; // overlap by multiple sections
+                        break;
+                    }
+                    matchedSection = secIdx;
+                }
+
+                if (matchedSection < 0) {
+                    sideValid = false;
+                    break;
+                }
+                if (coveringSection == -1) {
+                    coveringSection = matchedSection;
+                } else if (coveringSection != matchedSection) {
+                    sideValid = false; // side is split between multiple sections
+                    break;
+                }
+            }
+
+            if (sideValid && coveringSection >= 0) {
+                portHasValidSide = true;
+                analysis.validSectionNodeIds.insert(nodes[coveringSection].id);
+            }
+        }
+
+        if (portHasValidSide) {
+            analysis.validPortNodeIds.insert(port.id);
+        } else {
+            analysis.structuralPenalty += kInvalidBusPortAttachmentPenalty;
+        }
+    }
+
+    for (int secIdx : sectionIndices) {
+        const auto& section = nodes[secIdx];
+        if (!analysis.validSectionNodeIds.count(section.id)) {
+            analysis.structuralPenalty += kInvalidBusSectionAttachmentPenalty;
+        }
+    }
+
+    return analysis;
+}
 
 void computeRouteMetrics(const std::vector<RoutedNet>& routes,
                          int totalNets,
@@ -449,18 +618,21 @@ int CompactorSA::calcIOLinePenalty(const std::vector<FacilityNode>& nodes) const
     if (!ioLineConfig || !ioLineConfig->enabled) return 0;
 
     int totalPenalty = 0;
-    bool hasLines = (ioLineConfig->northLength() > 0 || ioLineConfig->westLength() > 0);
-    if (!hasLines) return 0;
+    const bool hasValleyLines = (ioLineConfig->northLength() > 0 || ioLineConfig->westLength() > 0);
+    const auto wolong = analyzeWolongAttachments(nodes);
+    const bool hasWolongIO = wolong.hasBusEntities;
+    if (!hasValleyLines && !hasWolongIO) return 0;
+
+    totalPenalty += wolong.structuralPenalty;
 
     for (const auto& n : nodes) {
         if (isLoaderOrUnloaderType(n.typeId)) {
             int minNodePenalty = std::numeric_limits<int>::max();
 
             // Check North Line attachment (horizontal at y=0)
-            if (ioLineConfig->northLength() > 0) {
+            if (hasValleyLines && ioLineConfig->northLength() > 0) {
                 int p = 0;
                 p += std::abs(n.y); // Must be flush with y=0
-                if (n.getW() != 3) p += 5; // Preference for 3-wide side
 
                 int maxX = ioLineConfig->northLength() - n.getW();
                 if (n.x < 0) p += -n.x;
@@ -470,16 +642,30 @@ int CompactorSA::calcIOLinePenalty(const std::vector<FacilityNode>& nodes) const
             }
 
             // Check West Line attachment (vertical at x=0)
-            if (ioLineConfig->westLength() > 0) {
+            if (hasValleyLines && ioLineConfig->westLength() > 0) {
                 int p = 0;
                 p += std::abs(n.x); // Must be flush with x=0
-                if (n.getH() != 3) p += 5; // Preference for 3-high side
 
                 int maxY = ioLineConfig->westLength() - n.getH();
                 if (n.y < 0) p += -n.y;
                 else if (n.y > maxY) p += (n.y - maxY);
 
                 minNodePenalty = std::min(minNodePenalty, p);
+            }
+
+            if (hasWolongIO) {
+                bool attachedToValidWolongTarget = false;
+                for (const auto& target : nodes) {
+                    if (!isDepotBusType(target.typeId)) continue;
+                    if (isDepotBusPortType(target.typeId) && !wolong.validPortNodeIds.count(target.id)) continue;
+                    if (isDepotBusSectionType(target.typeId) && !wolong.validSectionNodeIds.count(target.id)) continue;
+                    if (isLoaderAttachedToTarget(n, target)) {
+                        attachedToValidWolongTarget = true;
+                        break;
+                    }
+                }
+                minNodePenalty = std::min(minNodePenalty,
+                                          attachedToValidWolongTarget ? 0 : kInvalidLoaderBusAttachmentPenalty);
             }
 
             // Only add penalty if a valid attachment position was found
@@ -727,8 +913,53 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
         case 2: {
             std::uniform_int_distribution<int> xDist(-2, grid->width + 4);
             std::uniform_int_distribution<int> yDist(-2, grid->height + 4);
-            state.nodes[idxA].x = xDist(localRng);
-            state.nodes[idxA].y = yDist(localRng);
+
+            if (ioLineConfig && ioLineConfig->enabled && isLoaderOrUnloaderType(state.nodes[idxA].typeId)) {
+                std::vector<std::pair<int, int>> ioCandidates;
+                std::unordered_set<int64_t> seen;
+                seen.reserve(128);
+
+                auto addCandidate = [&](int x, int y) {
+                    const int64_t key = (static_cast<int64_t>(x) << 32) ^ static_cast<uint32_t>(y);
+                    if (seen.insert(key).second) {
+                        ioCandidates.emplace_back(x, y);
+                    }
+                };
+
+                if (ioLineConfig->northLength() > 0) {
+                    const int len = std::min(ioLineConfig->northLength(), grid->width);
+                    const int maxX = len - state.nodes[idxA].getW();
+                    for (int x = 0; x <= maxX; ++x) {
+                        addCandidate(x, 0);
+                    }
+                }
+
+                if (ioLineConfig->westLength() > 0) {
+                    const int len = std::min(ioLineConfig->westLength(), grid->height);
+                    const int maxY = len - state.nodes[idxA].getH();
+                    for (int y = 0; y <= maxY; ++y) {
+                        addCandidate(0, y);
+                    }
+                }
+
+                const auto wolongCandidates = collectWolongLoaderMoveCandidates(state.nodes[idxA], state.nodes);
+                for (const auto& p : wolongCandidates) {
+                    addCandidate(p.first, p.second);
+                }
+
+                if (!ioCandidates.empty()) {
+                    std::uniform_int_distribution<int> ioDist(0, static_cast<int>(ioCandidates.size()) - 1);
+                    const auto selected = ioCandidates[ioDist(localRng)];
+                    state.nodes[idxA].x = selected.first;
+                    state.nodes[idxA].y = selected.second;
+                } else {
+                    state.nodes[idxA].x = xDist(localRng);
+                    state.nodes[idxA].y = yDist(localRng);
+                }
+            } else {
+                state.nodes[idxA].x = xDist(localRng);
+                state.nodes[idxA].y = yDist(localRng);
+            }
             state.nodes[idxA].invalidatePortCache();
             break;
         }
