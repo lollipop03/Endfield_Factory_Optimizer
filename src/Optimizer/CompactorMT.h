@@ -37,7 +37,7 @@ public:
      * @return true if workers are active
      */
     [[nodiscard]] bool isRunning() const noexcept { 
-        return isParallelRunning.load(std::memory_order_relaxed); 
+        return isParallelRunning.load(std::memory_order_acquire); 
     }
     
     /**

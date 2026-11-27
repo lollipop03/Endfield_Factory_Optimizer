@@ -38,6 +38,7 @@ void CompactorMT::runParallel(CompactorSA& sa, int nthreads, int totalSteps) {
     // because refreshState() recalculates routing which is non-deterministic and will destroy
     // the loaded solution. The caller (HeadlessRunner) should ensure currentState is in sync.
     sa.refreshState();
+    sa.snapshotState = sa.currentState.nodes;
     if (sa.bestState.nodes.empty() || sa.currentState.energy < sa.bestState.energy) {
         sa.bestState = sa.currentState;
     }
@@ -95,8 +96,6 @@ void CompactorMT::runParallel(CompactorSA& sa, int nthreads, int totalSteps) {
         }
         workerThreads.clear();
     }
-
-    isParallelRunning.store(false, std::memory_order_relaxed);
     
     // Workers might have found better states after their last syncPush, 
     // but they used syncPush right before exiting their loops, so global bestState and bestValidState are accurate.
@@ -110,15 +109,9 @@ void CompactorMT::runParallel(CompactorSA& sa, int nthreads, int totalSteps) {
     }
 #endif
     
-    // Restore best state to current state (matches single-SA behavior)
+    // Restore best state and grid dimensions atomically before signaling completion
     sa.stopAndRestoreBest();
-    
-    // Also restore grid dimensions from bestValidState (critical for GUI/CLI consistency)
-    if (sa.grid && sa.hasBestValidState() && sa.bestValidState.gridW > 0 && sa.bestValidState.gridH > 0) {
-        sa.grid->width = sa.bestValidState.gridW;
-        sa.grid->height = sa.bestValidState.gridH;
-        DEBUG_LOG("MT-SA", "Restored grid dimensions to " << sa.bestValidState.gridW << "x" << sa.bestValidState.gridH);
-    }
+    isParallelRunning.store(false, std::memory_order_release);
 }
 
 void CompactorMT::stopAndWait() {

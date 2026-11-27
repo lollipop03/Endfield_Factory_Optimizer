@@ -1,9 +1,10 @@
 /**
  * @file StateHelpers.cpp
- * @brief Optimizer state management and validation utilities
+ * @brief Shared optimizer session, state management, and validation utilities for CLI and GUI.
  */
 
 #include "StateHelpers.h"
+#include "CompactorLP.h"
 #include "Router.h"
 #include "../Core/Debug.h"
 #include <algorithm>
@@ -17,6 +18,21 @@ int sumRouteIntersections(const std::vector<RoutedNet>& routes) {
         total += r.intersections;
     }
     return total;
+}
+
+bool samePlacementAndGrid(const CompactorSA::LayoutState& a, const CompactorSA::LayoutState& b) {
+    if (a.gridW != b.gridW || a.gridH != b.gridH || a.nodes.size() != b.nodes.size()) {
+        return false;
+    }
+    for (size_t i = 0; i < a.nodes.size(); ++i) {
+        if (a.nodes[i].id != b.nodes[i].id ||
+            a.nodes[i].x != b.nodes[i].x ||
+            a.nodes[i].y != b.nodes[i].y ||
+            a.nodes[i].rotation != b.nodes[i].rotation) {
+            return false;
+        }
+    }
+    return true;
 }
 
 } // namespace
@@ -54,62 +70,11 @@ bool tryAutoShrinkStep(CompactorSA& sa,
                        FixedOutlineGrid& grid,
                        int minGridSize,
                        int alternationPeriod) {
-    minGridSize = std::max(minGridSize, 1);
-    alternationPeriod = std::max(alternationPeriod, 1);
-    if (!sa.currentState.isValid()) return false;
-
-    const bool canShrinkW = grid.width > minGridSize;
-    const bool canShrinkH = grid.height > minGridSize;
-    if (!canShrinkW && !canShrinkH) return false;
-
-    const int originalW = grid.width;
-    const int originalH = grid.height;
-    const int iter = std::max(0, sa.iterationCount.load());
-    const bool preferWidth = ((iter / alternationPeriod) % 2) == 0;
-
-    auto updateBestStates = [&]() {
-        if (sa.bestState.nodes.empty() || sa.currentState.energy < sa.bestState.energy) {
-            sa.bestState = sa.currentState;
-        }
-
-        bool updateValid = sa.bestValidState.nodes.empty();
-        if (!updateValid) {
-            const int curArea = sa.currentState.gridW * sa.currentState.gridH;
-            const int bestArea = sa.bestValidState.gridW * sa.bestValidState.gridH;
-            if (curArea < bestArea || (curArea == bestArea && sa.currentState.energy < sa.bestValidState.energy)) {
-                updateValid = true;
-            }
-        }
-        if (updateValid) {
-            sa.bestValidState = sa.currentState;
-        }
-    };
-
-    auto tryAxis = [&](bool shrinkWidth) {
-        if ((shrinkWidth && !canShrinkW) || (!shrinkWidth && !canShrinkH)) return false;
-        sa.setGridDimensionsThreadSafe(originalW, originalH);
-        if (shrinkWidth) {
-            sa.setGridDimensionsThreadSafe(originalW - 1, originalH);
-        } else {
-            sa.setGridDimensionsThreadSafe(originalW, originalH - 1);
-        }
-
-        sa.refreshState();
-        if (!sa.currentState.isValid()) return false;
-
-        updateBestStates();
-        return true;
-    };
-
-    if (tryAxis(preferWidth)) return true;
-    if (tryAxis(!preferWidth)) return true;
-
-    sa.setGridDimensionsThreadSafe(originalW, originalH);
-    sa.refreshState();
-    return false;
+    if (sa.grid != &grid) {
+        sa.grid = &grid;
+    }
+    return sa.tryAutoShrinkStepLocked(minGridSize, alternationPeriod);
 }
-
-
 
 BlueprintParser::OptimizerStateMetadata makeOptimizerStateMetadata(const CompactorSA& sa) {
     BlueprintParser::OptimizerStateMetadata meta;
@@ -137,11 +102,11 @@ BlueprintParser::OptimizerStateMetadata makeOptimizerStateMetadata(const Compact
 }
 
 bool applyBestValidState(CompactorSA& sa,
-                    FixedOutlineGrid& grid,
-                    std::vector<FacilityNode>& nodes,
-                    const std::vector<LogicNet>& nets,
-                    bool recalculateRouting,
-                    bool enableDynamicPorts) {
+                         FixedOutlineGrid& grid,
+                         std::vector<FacilityNode>& nodes,
+                         const std::vector<LogicNet>& nets,
+                         bool recalculateRouting,
+                         bool enableDynamicPorts) {
     if (!sa.hasBestValidState()) {
         return false;
     }
@@ -162,7 +127,7 @@ bool applyBestValidState(CompactorSA& sa,
     
     if (recalculateRouting) {
         auto routedNets = Router::routeAll(nodes, nets, grid.width, grid.height,
-                                          sa.config.zeta, enableDynamicPorts);
+                                           static_cast<float>(sa.config.zeta), enableDynamicPorts);
         sa.syncState(nodes, routedNets);
     }
     
@@ -188,13 +153,12 @@ bool restoreBestStateFromMetadata(CompactorSA& sa,
     sa.bestValidState.curOOB = savedState.bestValidState.outOfBounds;
     sa.bestValidState.curUnrouted = savedState.bestValidState.unrouted;
     sa.bestValidState.curBends = savedState.bestValidState.bends;
-
     sa.bestValidState.curPowerPenalty = savedState.bestValidState.powerPenalty;
     sa.bestValidState.curIOLinePenalty = savedState.bestValidState.ioLinePenalty;
     sa.bestValidState.gridW = savedState.bestValidGridWidth;
     sa.bestValidState.gridH = savedState.bestValidGridHeight;
     
-    // VALIDATION check
+    // VALIDATION check when metadata claimed zero unrouted nets without storing routes
     if (sa.bestValidState.curUnrouted == 0 && sa.bestValidState.routing.empty() && 
         sa.grid && sa.nets && !sa.bestValidState.nodes.empty()) {
         
@@ -202,16 +166,15 @@ bool restoreBestStateFromMetadata(CompactorSA& sa,
         const int gridH = sa.bestValidState.gridH > 0 ? sa.bestValidState.gridH : sa.grid->height;
         
         auto routes = Router::routeAll(sa.bestValidState.nodes, *sa.nets, gridW, gridH,
-                                      static_cast<float>(sa.config.zeta),
-                                      sa.config.enableDynamicPorts);
-        int actualUnrouted = (int)sa.nets->size();
+                                       static_cast<float>(sa.config.zeta),
+                                       sa.config.enableDynamicPorts);
+        int actualUnrouted = static_cast<int>(sa.nets->size());
         int actualBends = 0;
 
         for (const auto& r : routes) {
             if (r.success) {
                 actualUnrouted--;
                 actualBends += r.bends;
-
             }
         }
         
@@ -219,17 +182,451 @@ bool restoreBestStateFromMetadata(CompactorSA& sa,
             DEBUG_LOG("Restore", "WARNING: Restored state claimed unrouted=0 but actual routing fails - marking as invalid");
             sa.bestValidState.curUnrouted = actualUnrouted;
             sa.bestValidState.curBends = actualBends;
-
         } else {
             sa.bestValidState.routing = routes;
             sa.bestValidState.curBends = actualBends;
-
         }
     }
     
+    return sa.hasBestValidState();
+}
+
+// --- OptimizerSession ---
+
+OptimizerSession::OptimizerSession() {
+    initEmpty(Defaults::GRID_WIDTH, Defaults::GRID_HEIGHT);
+}
+
+OptimizerSession::~OptimizerSession() {
+    stopAndJoin();
+}
+
+void OptimizerSession::initEmpty(int width, int height) {
+    stopAndJoin();
+    nodes.clear();
+    nets.clear();
+    routedNets.clear();
+    grid = FixedOutlineGrid(width, height);
+    ioLineConfig = IOLineConfig{};
+    ioLineConfig.enabled = true;
+    sa.init(nodes, nets, grid, &ioLineConfig);
+    routingDirty = true;
+}
+
+bool OptimizerSession::loadLayout(const std::string& path,
+                                  int gridWidthOverride,
+                                  int gridHeightOverride,
+                                  int northIOOverride,
+                                  int westIOOverride) {
+    BlueprintParser::Layout layout;
+    if (!BlueprintParser::loadLayout(layout, path)) {
+        return false;
+    }
+
+    stopAndJoin();
+
+    nodes = std::move(layout.nodes);
+    nets = std::move(layout.nets);
+    ioLineConfig = std::move(layout.ioLines);
+    ioLineConfig.enabled = true;
+
+    if (northIOOverride >= 0) {
+        ioLineConfig.lengths[IOLineConfig::DIR_N] = std::clamp(
+            northIOOverride, Defaults::MIN_IO_LENGTH, Defaults::MAX_IO_LENGTH);
+    }
+    if (westIOOverride >= 0) {
+        ioLineConfig.lengths[IOLineConfig::DIR_W] = std::clamp(
+            westIOOverride, Defaults::MIN_IO_LENGTH, Defaults::MAX_IO_LENGTH);
+    }
+
+    int targetW = grid.width;
+    int targetH = grid.height;
+    if (layout.optimizerState.hasState &&
+        layout.optimizerState.currentState.gridWidth > 0 &&
+        layout.optimizerState.currentState.gridHeight > 0) {
+        targetW = layout.optimizerState.currentState.gridWidth;
+        targetH = layout.optimizerState.currentState.gridHeight;
+    }
+    if (gridWidthOverride > 0) {
+        targetW = gridWidthOverride;
+    }
+    if (gridHeightOverride > 0) {
+        targetH = gridHeightOverride;
+    }
+    grid = FixedOutlineGrid(targetW, targetH);
+
+    sa.init(nodes, nets, grid, &ioLineConfig);
+
+    // Restore bestValidState AFTER sa.init() so init() does not clear it.
+    if (restoreBestStateFromMetadata(sa, layout.optimizerState)) {
+        if (sa.bestState.nodes.empty() || sa.bestValidState.energy < sa.bestState.energy) {
+            sa.bestState = sa.bestValidState;
+        }
+    }
+
+    const bool savedGridMatches =
+        layout.optimizerState.hasState &&
+        layout.optimizerState.currentState.gridWidth == grid.width &&
+        layout.optimizerState.currentState.gridHeight == grid.height;
+
+    if (savedGridMatches && !layout.optimizerState.currentRouting.empty()) {
+        routedNets = layout.optimizerState.currentRouting;
+        sa.syncState(nodes, routedNets);
+        routingDirty = false;
+    } else {
+        routingDirty = true;
+        updateRoutes(true);
+    }
+
     return true;
 }
 
+bool OptimizerSession::saveLayout(const std::string& path) {
+    routingDirty = true;
+    updateRoutes(true);
+    commitRoutedPorts();
+    updateBestStatesFromCurrent(/*syncSamePlacement=*/true);
 
+    BlueprintParser::Layout outLayout;
+    outLayout.nodes = nodes;
+    outLayout.nets = nets;
+    outLayout.ioLines = ioLineConfig;
+    outLayout.optimizerState = makeOptimizerStateMetadata(sa);
+    return BlueprintParser::saveLayout(outLayout, path);
+}
+
+void OptimizerSession::updateRoutes(bool force) {
+    if (!force && !routingDirty) return;
+    routedNets = Router::routeAll(nodes, nets, grid.width, grid.height,
+                                  static_cast<float>(sa.config.zeta),
+                                  sa.config.enableDynamicPorts);
+    sa.syncState(nodes, routedNets);
+    routingDirty = false;
+}
+
+bool OptimizerSession::commitRoutedPorts() {
+    bool portChanged = false;
+    for (const auto& rNet : routedNets) {
+        if (rNet.success &&
+            rNet.netIdx >= 0 && rNet.netIdx < static_cast<int>(nets.size()) &&
+            rNet.srcPortIdx >= 0 && rNet.dstPortIdx >= 0) {
+            if (nets[rNet.netIdx].srcPortIdx != rNet.srcPortIdx ||
+                nets[rNet.netIdx].dstPortIdx != rNet.dstPortIdx) {
+                nets[rNet.netIdx].srcPortIdx = rNet.srcPortIdx;
+                nets[rNet.netIdx].dstPortIdx = rNet.dstPortIdx;
+                portChanged = true;
+            }
+        }
+    }
+    if (portChanged) {
+        routingDirty = true;
+        updateRoutes(true);
+    }
+    return portChanged;
+}
+
+void OptimizerSession::refreshOptimizer(bool clearBestStates) {
+    stopAndJoin();
+
+    CompactorSA::LayoutState savedBest;
+    CompactorSA::LayoutState savedBestValid;
+    if (!clearBestStates) {
+        savedBest = sa.bestState;
+        savedBestValid = sa.bestValidState;
+    }
+
+    sa.init(nodes, nets, grid, &ioLineConfig);
+
+    if (!clearBestStates) {
+        sa.bestState = std::move(savedBest);
+        sa.bestValidState = std::move(savedBestValid);
+    }
+
+    routingDirty = true;
+    updateRoutes(true);
+}
+
+void OptimizerSession::setGridDimensions(int width, int height, bool reheatIfRunning) {
+    const int clampedW = std::clamp(width, FixedOutlineGrid::MIN_DIMENSION, FixedOutlineGrid::MAX_DIMENSION);
+    const int clampedH = std::clamp(height, FixedOutlineGrid::MIN_DIMENSION, FixedOutlineGrid::MAX_DIMENSION);
+
+    sa.setGridDimensionsThreadSafe(clampedW, clampedH);
+    if (reheatIfRunning && sa.currentState.isValid() && isOptimizing()) {
+        sa.temperature = std::max(sa.temperature * 2.0f, sa.config.initialTemp);
+    }
+    if (!isOptimizing()) {
+        sa.syncState(nodes, routedNets);
+    }
+    routingDirty = true;
+}
+
+void OptimizerSession::startSingleThread(const CompactorSA::SAConfig& cfg) {
+    stopAndJoin();
+    sa.config = cfg;
+    sa.temperature = cfg.initialTemp;
+    sa.start();
+    wasRunning_ = true;
+}
+
+void OptimizerSession::startParallel(const CompactorSA::SAConfig& cfg, int threads, int maxIter) {
+    stopAndJoin();
+    sa.config = cfg;
+    sa.temperature = cfg.initialTemp;
+    threadCount = std::max(1, threads);
+    maxIterations = maxIter;
+
+    const int effectiveSteps = (maxIter > 0) ? maxIter : Defaults::DEFAULT_MT_MAX_ITERATIONS;
+    mtLaunched_.store(true, std::memory_order_release);
+    wasRunning_ = true;
+
+    mtRunnerThread_ = std::thread([this, threadsToRun = threadCount, effectiveSteps]() {
+        mt.runParallel(sa, threadsToRun, effectiveSteps);
+        mtLaunched_.store(false, std::memory_order_release);
+    });
+}
+
+bool OptimizerSession::isParallelRunning() const noexcept {
+    return mtLaunched_.load(std::memory_order_acquire) || mt.isRunning();
+}
+
+bool OptimizerSession::stepOptimization(int batchSteps, bool syncDisplayState) {
+    bool shrunk = false;
+
+    if (sa.isRunning) {
+        int steps = std::max(0, batchSteps);
+        if (maxIterations > 0) {
+            const int remaining = maxIterations - sa.iterationCount.load();
+            if (remaining <= 0) {
+                sa.stopAndRestoreBest();
+                steps = 0;
+            } else {
+                steps = std::min(steps, remaining);
+            }
+        }
+
+        if (sa.isRunning && steps > 0) {
+            sa.runBatch(steps);
+            if (maxIterations > 0 && sa.iterationCount.load() >= maxIterations && sa.isRunning) {
+                sa.stopAndRestoreBest();
+            }
+        }
+
+        if (syncDisplayState) {
+            sa.getLatestState(nodes, routedNets);
+            routingDirty = false;
+        }
+
+        if (autoShrink && sa.isRunning) {
+            shrunk = tryAutoShrinkStep(sa, grid);
+            if (shrunk && syncDisplayState) {
+                sa.getLatestState(nodes, routedNets);
+                routingDirty = false;
+            }
+        }
+    } else if (isParallelRunning()) {
+        if (syncDisplayState) {
+            sa.getLatestState(nodes, routedNets);
+            routingDirty = false;
+        }
+
+        if (autoShrink) {
+            shrunk = tryAutoShrinkStep(sa, grid);
+            if (shrunk && syncDisplayState) {
+                sa.getLatestState(nodes, routedNets);
+                routingDirty = false;
+            }
+        }
+    }
+
+    return shrunk;
+}
+
+bool OptimizerSession::pollOptimizationFinished(FinishSummary* outSummary) {
+    if (!wasRunning_ || isOptimizing()) {
+        return false;
+    }
+
+    FinishSummary summary = finishOptimization();
+    if (outSummary) {
+        *outSummary = summary;
+    }
+    return true;
+}
+
+FinishSummary OptimizerSession::finishOptimization() {
+    FinishSummary summary;
+    wasRunning_ = false;
+
+    if (mtRunnerThread_.joinable()) {
+        mtRunnerThread_.join();
+    }
+    mtLaunched_.store(false, std::memory_order_release);
+
+    if (sa.hasBestValidState()) {
+        summary.appliedBestValid = applyBestValidState(
+            sa, grid, nodes, nets, /*recalculateRouting=*/false, sa.config.enableDynamicPorts);
+    } else {
+        sa.getLatestState(nodes, routedNets);
+        if (sa.currentState.gridW > 0 && sa.currentState.gridH > 0) {
+            grid.width = sa.currentState.gridW;
+            grid.height = sa.currentState.gridH;
+        }
+    }
+
+    // Final auto-shrink pass from the restored valid state (shared by CLI and GUI)
+    if (autoShrink && sa.currentState.isValid()) {
+        while (tryAutoShrinkStep(sa, grid)) {
+        }
+        nodes = sa.currentState.nodes;
+    }
+
+    applyLPAndFinalize(summary);
+    return summary;
+}
+
+void OptimizerSession::applyLPAndFinalize(FinishSummary& summary) {
+    const bool hadValidBeforeLP = sa.currentState.isValid();
+    std::vector<FacilityNode> preLPNodes;
+    const int preLPGridW = grid.width;
+    const int preLPGridH = grid.height;
+
+    if (enableLP) {
+        const int overlap = sa.calcOverlapArea();
+        const int oob = grid.calcOutOfBoundsPenalty(nodes);
+        if (overlap == 0 && oob == 0) {
+            preLPNodes = nodes;
+            CompactorLP::compact(nodes, nets);
+            summary.lpApplied = true;
+
+            if (autoShrink) {
+                int maxX = 0, maxY = 0;
+                for (const auto& n : nodes) {
+                    maxX = std::max(maxX, n.x + n.getW());
+                    maxY = std::max(maxY, n.y + n.getH());
+                }
+                if (maxX > 0) {
+                    grid.width = std::clamp(maxX, FixedOutlineGrid::MIN_DIMENSION, FixedOutlineGrid::MAX_DIMENSION);
+                }
+                if (maxY > 0) {
+                    grid.height = std::clamp(maxY, FixedOutlineGrid::MIN_DIMENSION, FixedOutlineGrid::MAX_DIMENSION);
+                }
+            }
+        } else {
+            summary.lpSkippedInvalid = true;
+        }
+    }
+
+    // Always perform exact uncached routing and commit dynamic ports
+    routingDirty = true;
+    updateRoutes(true);
+    commitRoutedPorts();
+
+    // Prevent LP compaction from invalidating an already valid layout
+    if (summary.lpApplied && hadValidBeforeLP && !sa.currentState.isValid()) {
+        DEBUG_LOG("SESSION", "LP compaction invalidated layout; restoring pre-LP valid state");
+        nodes = std::move(preLPNodes);
+        grid.width = preLPGridW;
+        grid.height = preLPGridH;
+        summary.lpApplied = false;
+        summary.lpReverted = true;
+
+        routingDirty = true;
+        updateRoutes(true);
+        commitRoutedPorts();
+    }
+
+    if (summary.lpApplied && sa.currentState.isValid()) {
+        sa.bestValidState = sa.currentState;
+        if (sa.bestState.nodes.empty() || sa.currentState.energy < sa.bestState.energy) {
+            sa.bestState = sa.currentState;
+        }
+    } else {
+        updateBestStatesFromCurrent(/*syncSamePlacement=*/true);
+    }
+}
+
+void OptimizerSession::updateBestStatesFromCurrent(bool syncSamePlacement) {
+    if (sa.currentState.isValid()) {
+        bool updateValid = sa.bestValidState.nodes.empty();
+        if (!updateValid) {
+            const int curArea = sa.currentState.gridW * sa.currentState.gridH;
+            const int bestArea = sa.bestValidState.gridW * sa.bestValidState.gridH;
+            if (curArea < bestArea ||
+                (curArea == bestArea && sa.currentState.energy <= sa.bestValidState.energy) ||
+                (syncSamePlacement && samePlacementAndGrid(sa.currentState, sa.bestValidState))) {
+                updateValid = true;
+            }
+        }
+        if (updateValid) {
+            sa.bestValidState = sa.currentState;
+        }
+    }
+
+    if (sa.bestState.nodes.empty() || sa.currentState.energy < sa.bestState.energy) {
+        sa.bestState = sa.currentState;
+    }
+}
+
+void OptimizerSession::stopOptimization() {
+    wasRunning_ = false;
+    stopAndJoin();
+
+    if (sa.hasBestValidState()) {
+        const bool currentInvalid = !sa.currentState.isValid();
+        const bool gridMismatch = (grid.width != sa.bestValidState.gridW ||
+                                   grid.height != sa.bestValidState.gridH);
+        if (currentInvalid && gridMismatch) {
+            applyBestValid();
+            return;
+        }
+    }
+
+    sa.getLatestState(nodes, routedNets);
+    if (sa.currentState.gridW > 0 && sa.currentState.gridH > 0) {
+        grid.width = sa.currentState.gridW;
+        grid.height = sa.currentState.gridH;
+    }
+    routingDirty = true;
+    updateRoutes(true);
+    commitRoutedPorts();
+}
+
+bool OptimizerSession::applyBestValid() {
+    stopAndJoin();
+    if (!applyBestValidState(sa, grid, nodes, nets, /*recalculateRouting=*/false, sa.config.enableDynamicPorts)) {
+        return false;
+    }
+
+    routingDirty = true;
+    updateRoutes(true);
+    commitRoutedPorts();
+    updateBestStatesFromCurrent(/*syncSamePlacement=*/true);
+    return true;
+}
+
+void OptimizerSession::reset() {
+    stopAndJoin();
+    sa.reset();
+    sa.getLatestState(nodes, routedNets);
+    routingDirty = true;
+    updateRoutes(true);
+}
+
+void OptimizerSession::undo() {
+    stopAndJoin();
+    sa.restoreSnapshot();
+    sa.getLatestState(nodes, routedNets);
+    routingDirty = true;
+    updateRoutes(true);
+}
+
+void OptimizerSession::stopAndJoin() {
+    sa.stop();
+    mt.stopAndWait();
+    if (mtRunnerThread_.joinable()) {
+        mtRunnerThread_.join();
+    }
+    mtLaunched_.store(false, std::memory_order_release);
+}
 
 } // namespace OptimizerHelpers

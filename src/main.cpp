@@ -38,5 +38,5 @@ int main(int argc, char* argv[]) {
         return Headless::run(cliArgs);
     }
     
-    return GUI::run();
+    return GUI::run(cliArgs);
 }

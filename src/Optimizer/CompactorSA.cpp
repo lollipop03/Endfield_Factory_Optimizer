@@ -315,23 +315,25 @@ void CompactorSA::stop() {
 }
 
 void CompactorSA::reset() {
+    std::unique_lock<std::shared_mutex> lock(stateMutex);
     isRunning = false;
     currentState.nodes = initialState_;
-    temperature = 1000.0f;
+    temperature = config.initialTemp;
     iterationCount = 0;
     
-    refreshState();
+    refreshStateUnlocked();
     bestState.clear();
     bestValidState.clear();
     snapshotState.clear();
 }
 
 void CompactorSA::restoreSnapshot() {
+    std::unique_lock<std::shared_mutex> lock(stateMutex);
     isRunning = false;
     if (!snapshotState.empty()) {
         currentState.nodes = snapshotState;
         
-        refreshState();
+        refreshStateUnlocked();
         iterationCount = 0;
     }
 }
@@ -747,9 +749,68 @@ void CompactorSA::setGridDimensionsThreadSafe(int width, int height) {
     currentState.gridH = grid->height;
 }
 
-void CompactorSA::refreshState() {
+void CompactorSA::updateBestStatesUnlocked(const LayoutState& candidate) {
+    if (bestState.nodes.empty() || candidate.energy < bestState.energy) {
+        bestState = candidate;
+    }
+
+    if (candidate.isValid()) {
+        bool updateValid = bestValidState.nodes.empty();
+        if (!updateValid) {
+            const int curArea = candidate.gridW * candidate.gridH;
+            const int bestArea = bestValidState.gridW * bestValidState.gridH;
+            if (curArea < bestArea || (curArea == bestArea && candidate.energy < bestValidState.energy)) {
+                updateValid = true;
+            }
+        }
+        if (updateValid) {
+            bestValidState = candidate;
+        }
+    }
+}
+
+bool CompactorSA::tryAutoShrinkStepLocked(int minGridSize, int alternationPeriod) {
     std::unique_lock<std::shared_mutex> lock(stateMutex);
-    
+    if (!grid) return false;
+
+    minGridSize = std::max(minGridSize, 1);
+    alternationPeriod = std::max(alternationPeriod, 1);
+    if (!currentState.isValid()) return false;
+
+    const bool canShrinkW = grid->width > minGridSize;
+    const bool canShrinkH = grid->height > minGridSize;
+    if (!canShrinkW && !canShrinkH) return false;
+
+    const int originalW = grid->width;
+    const int originalH = grid->height;
+    const LayoutState originalState = currentState;
+    const int iter = std::max(0, iterationCount.load());
+    const bool preferWidth = ((iter / alternationPeriod) % 2) == 0;
+
+    auto tryAxis = [&](bool shrinkWidth) {
+        if ((shrinkWidth && !canShrinkW) || (!shrinkWidth && !canShrinkH)) return false;
+        grid->width = shrinkWidth ? (originalW - 1) : originalW;
+        grid->height = shrinkWidth ? originalH : (originalH - 1);
+        currentState.gridW = grid->width;
+        currentState.gridH = grid->height;
+
+        refreshStateUnlocked();
+        if (!currentState.isValid()) return false;
+
+        updateBestStatesUnlocked(currentState);
+        return true;
+    };
+
+    if (tryAxis(preferWidth)) return true;
+    if (tryAxis(!preferWidth)) return true;
+
+    grid->width = originalW;
+    grid->height = originalH;
+    currentState = originalState;
+    return false;
+}
+
+void CompactorSA::refreshStateUnlocked() {
     currentState.curWireLen = calcWireLength();
     currentState.curOverlap = calcOverlapArea();
     currentState.curOOB = grid ? grid->calcOutOfBoundsPenalty(currentState.nodes) : 0;
@@ -758,7 +819,7 @@ void CompactorSA::refreshState() {
     currentState.gridW = grid ? grid->width : -1;
     currentState.gridH = grid ? grid->height : -1;
     
-    if (grid && config.epsilon > 0) {
+    if (grid && nets && config.epsilon > 0) {
         currentState.routing = evaluateRoutes(currentState.nodes);
         computeRouteMetrics(currentState.routing,
                             static_cast<int>(nets->size()),
@@ -766,7 +827,7 @@ void CompactorSA::refreshState() {
                             currentState.curBends);
     } else {
         currentState.routing.clear();
-        currentState.curUnrouted = (int)nets->size();
+        currentState.curUnrouted = nets ? (int)nets->size() : 0;
         currentState.curBends = 0;
     }
     
@@ -777,6 +838,11 @@ void CompactorSA::refreshState() {
                           (int64_t)config.zeta * currentState.curBends + 
                           (int64_t)config.theta * currentState.curPowerPenalty +
                           (int64_t)config.iota * currentState.curIOLinePenalty;
+}
+
+void CompactorSA::refreshState() {
+    std::unique_lock<std::shared_mutex> lock(stateMutex);
+    refreshStateUnlocked();
 }
 
 void CompactorSA::runBatch(int stepsPerFrame) {
@@ -825,15 +891,24 @@ void CompactorSA::runHeadless(int totalSteps) {
 }
 
 void CompactorSA::stopAndRestoreBest() {
+    std::unique_lock<std::shared_mutex> lock(stateMutex);
     if (!bestValidState.nodes.empty() && bestValidState.isValid()) {
         DEBUG_LOG("SA", "RESTORING BEST VALID STATE | Energy: " << bestValidState.energy 
                   << " | Nodes: " << bestValidState.nodes.size()
                   << " | Routing: " << bestValidState.routing.size()
                   << " | Grid: " << bestValidState.gridW << "x" << bestValidState.gridH);
         currentState = bestValidState;
+        if (grid && bestValidState.gridW > 0 && bestValidState.gridH > 0) {
+            grid->width = bestValidState.gridW;
+            grid->height = bestValidState.gridH;
+        }
     } else if (!bestState.nodes.empty()) {
         DEBUG_LOG("SA", "No valid state found. Restoring BEST STATE | Energy: " << bestState.energy);
         currentState = bestState;
+        if (grid && bestState.gridW > 0 && bestState.gridH > 0) {
+            grid->width = bestState.gridW;
+            grid->height = bestState.gridH;
+        }
     } else {
         DEBUG_LOG("SA", "WARNING: No best state found during optimization - keeping current state");
     }
@@ -852,22 +927,7 @@ void CompactorSA::perturbRandom() {
     {
         std::unique_lock<std::shared_mutex> lock(stateMutex);
         currentState = ts;
-    }
-
-    if (currentState.energy < bestState.energy) {
-        bestState = currentState;
-    }
-    
-    if (currentState.isValid()) {
-        bool updateValid = bestValidState.nodes.empty();
-        if (!updateValid) {
-            int curArea = currentState.gridW * currentState.gridH;
-            int bestArea = bestValidState.gridW * bestValidState.gridH;
-            if (curArea < bestArea || (curArea == bestArea && currentState.energy < bestValidState.energy)) {
-                updateValid = true;
-            }
-        }
-        if (updateValid) bestValidState = currentState;
+        updateBestStatesUnlocked(currentState);
     }
 }
 
@@ -1109,22 +1169,7 @@ void CompactorSA::syncPush(const ThreadState& local, float localT) {
     // Only update if local state is better than current global state
     if (local.energy < currentState.energy) {
         currentState.copyFrom(local);
-
-        if (local.energy < bestState.energy) {
-            bestState = local;
-        }
-        
-        if (local.isValid()) {
-            bool updateValid = bestValidState.nodes.empty();
-            if (!updateValid) {
-                int curArea = local.gridW * local.gridH;
-                int bestArea = bestValidState.gridW * bestValidState.gridH;
-                if (curArea < bestArea || (curArea == bestArea && local.energy < bestValidState.energy)) {
-                    updateValid = true;
-                }
-            }
-            if (updateValid) bestValidState = local;
-        }
+        updateBestStatesUnlocked(local);
     }
 }
 

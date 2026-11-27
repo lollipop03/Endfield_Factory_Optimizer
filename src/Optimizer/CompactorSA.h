@@ -186,7 +186,7 @@ public:
     };
 
     SAConfig config;
-    float temperature = 1000.0f;
+    float temperature = config.initialTemp;
 
     bool isRunning = false;
     std::atomic<int> iterationCount{0};
@@ -223,6 +223,8 @@ public:
     void syncState(const std::vector<FacilityNode>& externalNodes, const std::vector<RoutedNet>& routedNets = {});
     /** @brief Updates grid dimensions under optimizer state lock (safe with MT-SA readers). */
     void setGridDimensionsThreadSafe(int width, int height);
+    /** @brief Atomically attempts a single safe auto-shrink step under optimizer state lock. */
+    bool tryAutoShrinkStepLocked(int minGridSize = 5, int alternationPeriod = 200);
 
     /** @brief Executes a fixed number of cooling steps. */
     void runBatch(int stepsPerFrame);
@@ -288,6 +290,8 @@ public:
     mutable std::vector<NodeSnapshot> nodeSnapshots;
 
 private:
+    void refreshStateUnlocked();
+    void updateBestStatesUnlocked(const LayoutState& candidate);
     void perturbRandom();
     void undoPerturb(int nodeIdx, int oldX, int oldY, int oldRot);
 
