@@ -56,6 +56,12 @@ public:
         OptimizerStateMetadata optimizerState;
     };
 
+    /** @brief Serializes the layout to a JSON string. */
+    [[nodiscard]] static bool serializeLayoutToString(const Layout& layout, std::string& outJson, int indent = 4);
+
+    /** @brief Deserializes a layout from a JSON string. */
+    [[nodiscard]] static bool deserializeLayoutFromString(Layout& layout, const std::string& jsonText);
+
     /** @brief Serializes the layout to a JSON file. */
     static bool saveLayout(const Layout& layout, const std::string& path);
 

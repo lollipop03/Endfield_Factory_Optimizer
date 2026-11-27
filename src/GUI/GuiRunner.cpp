@@ -99,26 +99,10 @@ int run(const CLI::Arguments& args) {
 
         // --- Handle GUI actions ---
         if (gui.requestAddFacility) {
-            session.stopAndJoin();
             Vector2 worldPos = GetScreenToWorld2D(gui.dropPos, appWindow.camera);
             int gx = static_cast<int>(std::round(worldPos.x / AppWindow::CELL_SIZE));
             int gy = static_cast<int>(std::round(worldPos.y / AppWindow::CELL_SIZE));
-            
-            FacilityNode newNode;
-            int maxId = -1;
-            for (const auto& n : session.nodes) if (n.id > maxId) maxId = n.id;
-            newNode.id = maxId + 1;
-            newNode.typeId = gui.dragFacilityId;
-            newNode.x = gx;
-            newNode.y = gy;
-            const auto* ft = GameData::instance().getFacilityType(newNode.typeId);
-            if (ft) {
-                newNode.baseW = ft->gridW;
-                newNode.baseH = ft->gridH;
-            }
-            session.nodes.push_back(newNode);
-
-            session.refreshOptimizer(/*clearBestStates=*/true);
+            session.addFacility(gui.dragFacilityId, gx, gy);
             gui.isStale = true;
         }
         if (gui.requestStart) {
@@ -213,14 +197,9 @@ int run(const CLI::Arguments& args) {
         auto res = appWindow.handleInteraction(session.nodes, gui.panelRect);
 
         if (res.nodeDeleted) {
-            int delId = res.targetNodeId;
-            session.nets.erase(std::remove_if(session.nets.begin(), session.nets.end(),
-                [delId](const LogicNet& net) { return net.srcId == delId || net.dstId == delId; }
-            ), session.nets.end());
-            session.nodes.erase(session.nodes.begin() + res.targetNodeIdx);
-            
-            session.refreshOptimizer(/*clearBestStates=*/true);
-            gui.isStale = true;
+            if (session.removeFacility(res.targetNodeId)) {
+                gui.isStale = true;
+            }
         } else if (res.nodeMoved) {
             // Node movement is NOT a structural change - bestState remains valid
             session.sa.syncState(session.nodes);

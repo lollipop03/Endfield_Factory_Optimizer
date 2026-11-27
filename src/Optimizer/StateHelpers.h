@@ -194,8 +194,48 @@ public:
                     int northIOOverride = -1,
                     int westIOOverride = -1);
 
+    /** @brief Loads a layout from an in-memory JSON string with the same restore semantics as loadLayout(). */
+    bool loadLayoutFromJson(const std::string& jsonText,
+                            int gridWidthOverride = -1,
+                            int gridHeightOverride = -1,
+                            int northIOOverride = -1,
+                            int westIOOverride = -1);
+
     /** @brief Re-routes, commits dynamic ports, syncs metadata, and writes layout JSON. */
     bool saveLayout(const std::string& path);
+
+    /** @brief Re-routes, commits dynamic ports, syncs metadata, and serializes layout JSON to string. */
+    bool saveLayoutToJson(std::string& outJson, int indent = 4);
+
+    /** @brief Adds a new facility at grid coordinates (gx, gy), refreshes optimizer, and returns its ID. */
+    int addFacility(const std::string& typeId, int gx, int gy);
+
+    /** @brief Moves an existing facility by ID without invalidating best states. */
+    bool moveFacility(int nodeId, int gx, int gy);
+
+    /** @brief Rotates an existing facility by 90 degrees clockwise without invalidating best states. */
+    bool rotateFacility(int nodeId);
+
+    /** @brief Removes an existing facility and all attached nets, refreshing optimizer. */
+    bool removeFacility(int nodeId);
+
+    /** @brief Connects an output port on srcNodeId to an input port on dstNodeId. */
+    bool addConnection(int srcNodeId, int srcPortIdx, int dstNodeId, int dstPortIdx);
+
+    /** @brief Removes all connections attached to a specific node port. */
+    bool removeConnectionsOnPort(int nodeId, int portIdx, bool isOutput);
+
+    /** @brief Updates Valley IV North/West IO line lengths and refreshes optimizer when idle. */
+    void setIOLineConfig(int northLen, int westLen);
+
+    /** @brief Returns whether multi-threaded MT-SA is supported in the current build target. */
+    [[nodiscard]] static constexpr bool supportsParallel() noexcept {
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+        return false;
+#else
+        return true;
+#endif
+    }
 
     /** @brief Recomputes uncached A* routing and syncs CompactorSA metrics. */
     void updateRoutes(bool force = false);
@@ -253,6 +293,12 @@ public:
     void stopAndJoin();
 
 private:
+    void applyLoadedLayout(BlueprintParser::Layout&& layout,
+                           int gridWidthOverride,
+                           int gridHeightOverride,
+                           int northIOOverride,
+                           int westIOOverride);
+    BlueprintParser::Layout buildExportLayout();
     void applyLPAndFinalize(FinishSummary& summary);
     void updateBestStatesFromCurrent(bool syncSamePlacement);
 

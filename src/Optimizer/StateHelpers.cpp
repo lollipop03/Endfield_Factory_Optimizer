@@ -7,6 +7,7 @@
 #include "CompactorLP.h"
 #include "Router.h"
 #include "../Core/Debug.h"
+#include "../Core/GameData.h"
 #include <algorithm>
 
 namespace {
@@ -213,16 +214,11 @@ void OptimizerSession::initEmpty(int width, int height) {
     routingDirty = true;
 }
 
-bool OptimizerSession::loadLayout(const std::string& path,
-                                  int gridWidthOverride,
-                                  int gridHeightOverride,
-                                  int northIOOverride,
-                                  int westIOOverride) {
-    BlueprintParser::Layout layout;
-    if (!BlueprintParser::loadLayout(layout, path)) {
-        return false;
-    }
-
+void OptimizerSession::applyLoadedLayout(BlueprintParser::Layout&& layout,
+                                         int gridWidthOverride,
+                                         int gridHeightOverride,
+                                         int northIOOverride,
+                                         int westIOOverride) {
     stopAndJoin();
 
     nodes = std::move(layout.nodes);
@@ -277,11 +273,37 @@ bool OptimizerSession::loadLayout(const std::string& path,
         routingDirty = true;
         updateRoutes(true);
     }
+}
 
+bool OptimizerSession::loadLayout(const std::string& path,
+                                  int gridWidthOverride,
+                                  int gridHeightOverride,
+                                  int northIOOverride,
+                                  int westIOOverride) {
+    BlueprintParser::Layout layout;
+    if (!BlueprintParser::loadLayout(layout, path)) {
+        return false;
+    }
+
+    applyLoadedLayout(std::move(layout), gridWidthOverride, gridHeightOverride, northIOOverride, westIOOverride);
     return true;
 }
 
-bool OptimizerSession::saveLayout(const std::string& path) {
+bool OptimizerSession::loadLayoutFromJson(const std::string& jsonText,
+                                          int gridWidthOverride,
+                                          int gridHeightOverride,
+                                          int northIOOverride,
+                                          int westIOOverride) {
+    BlueprintParser::Layout layout;
+    if (!BlueprintParser::deserializeLayoutFromString(layout, jsonText)) {
+        return false;
+    }
+
+    applyLoadedLayout(std::move(layout), gridWidthOverride, gridHeightOverride, northIOOverride, westIOOverride);
+    return true;
+}
+
+BlueprintParser::Layout OptimizerSession::buildExportLayout() {
     routingDirty = true;
     updateRoutes(true);
     commitRoutedPorts();
@@ -292,7 +314,182 @@ bool OptimizerSession::saveLayout(const std::string& path) {
     outLayout.nets = nets;
     outLayout.ioLines = ioLineConfig;
     outLayout.optimizerState = makeOptimizerStateMetadata(sa);
-    return BlueprintParser::saveLayout(outLayout, path);
+    return outLayout;
+}
+
+bool OptimizerSession::saveLayout(const std::string& path) {
+    return BlueprintParser::saveLayout(buildExportLayout(), path);
+}
+
+bool OptimizerSession::saveLayoutToJson(std::string& outJson, int indent) {
+    return BlueprintParser::serializeLayoutToString(buildExportLayout(), outJson, indent);
+}
+
+int OptimizerSession::addFacility(const std::string& typeId, int gx, int gy) {
+    stopAndJoin();
+
+    FacilityNode newNode;
+    int maxId = -1;
+    for (const auto& n : nodes) {
+        if (n.id > maxId) maxId = n.id;
+    }
+    newNode.id = maxId + 1;
+    newNode.typeId = typeId;
+    newNode.x = gx;
+    newNode.y = gy;
+    if (const auto* ft = GameData::instance().getFacilityType(typeId)) {
+        newNode.baseW = ft->gridW;
+        newNode.baseH = ft->gridH;
+    }
+    nodes.push_back(newNode);
+    refreshOptimizer(/*clearBestStates=*/true);
+    return newNode.id;
+}
+
+bool OptimizerSession::moveFacility(int nodeId, int gx, int gy) {
+    if (isOptimizing()) return false;
+    for (auto& n : nodes) {
+        if (n.id == nodeId) {
+            if (n.x == gx && n.y == gy) return false;
+            n.x = gx;
+            n.y = gy;
+            n.invalidatePortCache();
+            sa.syncState(nodes);
+            routingDirty = true;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool OptimizerSession::rotateFacility(int nodeId) {
+    for (auto& n : nodes) {
+        if (n.id == nodeId) {
+            stopAndJoin();
+            n.rotation = (n.rotation + 90) % 360;
+            n.invalidatePortCache();
+            refreshOptimizer(/*clearBestStates=*/false);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool OptimizerSession::removeFacility(int nodeId) {
+    auto it = std::find_if(nodes.begin(), nodes.end(),
+                           [nodeId](const FacilityNode& n) { return n.id == nodeId; });
+    if (it == nodes.end()) return false;
+
+    stopAndJoin();
+    nets.erase(std::remove_if(nets.begin(), nets.end(),
+        [nodeId](const LogicNet& net) { return net.srcId == nodeId || net.dstId == nodeId; }
+    ), nets.end());
+    nodes.erase(it);
+
+    for (auto& n : nodes) {
+        n.connectedNodeIds.erase(
+            std::remove(n.connectedNodeIds.begin(), n.connectedNodeIds.end(), nodeId),
+            n.connectedNodeIds.end());
+    }
+
+    refreshOptimizer(/*clearBestStates=*/true);
+    return true;
+}
+
+bool OptimizerSession::addConnection(int srcNodeId, int srcPortIdx, int dstNodeId, int dstPortIdx) {
+    if (srcNodeId == dstNodeId || srcPortIdx < 0 || dstPortIdx < 0) return false;
+
+    FacilityNode* srcNode = nullptr;
+    FacilityNode* dstNode = nullptr;
+    for (auto& n : nodes) {
+        if (n.id == srcNodeId) srcNode = &n;
+        if (n.id == dstNodeId) dstNode = &n;
+    }
+    if (!srcNode || !dstNode) return false;
+
+    const auto srcOutputs = srcNode->getWorldOutputs();
+    const auto dstInputs = dstNode->getWorldInputs();
+    if (srcPortIdx >= static_cast<int>(srcOutputs.size()) ||
+        dstPortIdx >= static_cast<int>(dstInputs.size())) {
+        return false;
+    }
+
+    for (const auto& net : nets) {
+        if ((net.srcId == srcNodeId && net.srcPortIdx == srcPortIdx) ||
+            (net.dstId == dstNodeId && net.dstPortIdx == dstPortIdx)) {
+            return false;
+        }
+    }
+
+    stopAndJoin();
+    LogicNet newNet;
+    newNet.srcId = srcNodeId;
+    newNet.dstId = dstNodeId;
+    newNet.srcPortIdx = srcPortIdx;
+    newNet.dstPortIdx = dstPortIdx;
+    newNet.itemId = "manual_link";
+
+    const auto* srcRecipe = GameData::instance().getRecipe(srcNode->recipeId);
+    const auto* dstRecipe = GameData::instance().getRecipe(dstNode->recipeId);
+    if (srcRecipe && dstRecipe) {
+        for (const auto& out : srcRecipe->outputs) {
+            bool found = false;
+            for (const auto& in : dstRecipe->inputs) {
+                if (in.itemId == out.itemId) {
+                    newNet.itemId = out.itemId;
+                    found = true;
+                    break;
+                }
+            }
+            if (found) break;
+        }
+    }
+
+    nets.push_back(std::move(newNet));
+    srcNode->connectedNodeIds.push_back(dstNodeId);
+    dstNode->connectedNodeIds.push_back(srcNodeId);
+    refreshOptimizer(/*clearBestStates=*/true);
+    return true;
+}
+
+bool OptimizerSession::removeConnectionsOnPort(int nodeId, int portIdx, bool isOutput) {
+    std::vector<LogicNet> toDelete;
+    auto it = std::remove_if(nets.begin(), nets.end(), [&](const LogicNet& net) {
+        const bool match = isOutput
+            ? (net.srcId == nodeId && net.srcPortIdx == portIdx)
+            : (net.dstId == nodeId && net.dstPortIdx == portIdx);
+        if (match) toDelete.push_back(net);
+        return match;
+    });
+    if (it == nets.end()) return false;
+
+    stopAndJoin();
+    nets.erase(it, nets.end());
+    for (const auto& dnet : toDelete) {
+        for (auto& node : nodes) {
+            if (node.id == dnet.srcId) {
+                auto rit = std::find(node.connectedNodeIds.begin(), node.connectedNodeIds.end(), dnet.dstId);
+                if (rit != node.connectedNodeIds.end()) node.connectedNodeIds.erase(rit);
+            }
+            if (node.id == dnet.dstId) {
+                auto rit = std::find(node.connectedNodeIds.begin(), node.connectedNodeIds.end(), dnet.srcId);
+                if (rit != node.connectedNodeIds.end()) node.connectedNodeIds.erase(rit);
+            }
+        }
+    }
+
+    refreshOptimizer(/*clearBestStates=*/true);
+    return true;
+}
+
+void OptimizerSession::setIOLineConfig(int northLen, int westLen) {
+    ioLineConfig.enabled = true;
+    ioLineConfig.lengths[IOLineConfig::DIR_N] = std::clamp(northLen, Defaults::MIN_IO_LENGTH, Defaults::MAX_IO_LENGTH);
+    ioLineConfig.lengths[IOLineConfig::DIR_W] = std::clamp(westLen, Defaults::MIN_IO_LENGTH, Defaults::MAX_IO_LENGTH);
+    if (!isOptimizing()) {
+        sa.refreshState();
+        routingDirty = true;
+    }
 }
 
 void OptimizerSession::updateRoutes(bool force) {
@@ -367,6 +564,12 @@ void OptimizerSession::startSingleThread(const CompactorSA::SAConfig& cfg) {
 }
 
 void OptimizerSession::startParallel(const CompactorSA::SAConfig& cfg, int threads, int maxIter) {
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+    (void)threads;
+    maxIterations = maxIter;
+    startSingleThread(cfg);
+    return;
+#else
     stopAndJoin();
     mt.clearAbort();
     sa.config = cfg;
@@ -382,6 +585,7 @@ void OptimizerSession::startParallel(const CompactorSA::SAConfig& cfg, int threa
         mt.runParallel(sa, threadsToRun, effectiveSteps);
         mtLaunched_.store(false, std::memory_order_release);
     });
+#endif
 }
 
 bool OptimizerSession::isParallelRunning() const noexcept {
