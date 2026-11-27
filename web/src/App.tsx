@@ -49,10 +49,12 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    let disposed = false;
     const backend = createOptimizerBackend();
     backendRef.current = backend;
 
     const unsubLive = backend.onLiveFrame((frame) => {
+      if (disposed) return;
       // Forward immediately to canvas ref subscriber (zero React re-render)
       for (const listener of liveListenersRef.current) {
         listener(frame);
@@ -67,22 +69,26 @@ export default function App() {
     });
 
     const unsubState = backend.onStateChange((next) => {
+      if (disposed) return;
       applyFullState(next, false);
     });
 
     backend
       .init()
       .then(({ catalog: loadedCatalog, state }) => {
+        if (disposed) return;
         setCatalog(loadedCatalog);
         setStepsPerBatch(loadedCatalog.defaults.stepsPerFrame);
         setThreadCount(loadedCatalog.defaults.defaultThreads);
         applyFullState(state, true);
       })
       .catch((err) => {
+        if (disposed) return;
         setError(err instanceof Error ? err.message : String(err));
       });
 
     return () => {
+      disposed = true;
       unsubLive();
       unsubState();
       backend.dispose();

@@ -68,7 +68,7 @@ export function FactoryCanvas({
   const sessionRef = useRef<SessionState>(session);
   const cameraRef = useRef<Camera2D>({ targetX: 0, targetY: 0, zoom: 1 });
   const cameraInitializedRef = useRef(false);
-  const sizeRef = useRef<{ width: number; height: number }>({ width: 800, height: 600 });
+  const sizeRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
   const rafRef = useRef<number | null>(null);
 
   const overlayRef = useRef<RenderOverlayState>({
@@ -204,6 +204,7 @@ export function FactoryCanvas({
       observer.disconnect();
       if (rafRef.current !== null) {
         window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
       }
     };
   }, [scheduleRender]);
