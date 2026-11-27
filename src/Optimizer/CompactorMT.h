@@ -44,7 +44,14 @@ public:
      * @brief Requests all worker threads to stop gracefully.
      */
     void stop() noexcept { 
-        requestAbort.store(true, std::memory_order_relaxed); 
+        requestAbort.store(true, std::memory_order_release); 
+    }
+
+    /**
+     * @brief Clears any pending abort flag before launching a new parallel run.
+     */
+    void clearAbort() noexcept {
+        requestAbort.store(false, std::memory_order_release);
     }
     
     /**

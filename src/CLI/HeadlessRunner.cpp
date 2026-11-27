@@ -91,12 +91,13 @@ int run(const CLI::Arguments& args) {
         const int iter = session.sa.iterationCount.load();
         if (iter - lastReport >= reportInterval) {
             lastReport = iter;
+            const auto snap = session.sa.getStatsSnapshot();
             const int pct = std::min(100, static_cast<int>(static_cast<double>(iter) / expectedIterations * 100.0));
             std::cout << "Progress: " << pct << "% "
                       << "| Iter: " << iter
-                      << " | Temp: " << session.sa.temperature
-                      << " | Energy: " << session.sa.currentState.energy
-                      << " | Grid: " << session.grid.width << "x" << session.grid.height
+                      << " | Temp: " << snap.temperature
+                      << " | Energy: " << snap.energy
+                      << " | Grid: " << snap.gridW << "x" << snap.gridH
                       << "\n";
         }
     };

@@ -188,7 +188,7 @@ public:
     SAConfig config;
     float temperature = config.initialTemp;
 
-    bool isRunning = false;
+    std::atomic<bool> isRunning{false};
     std::atomic<int> iterationCount{0};
 
     LayoutState currentState;
@@ -202,12 +202,37 @@ public:
     /** @brief Initializes the optimizer with layout and constraints. */
     void init(const std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets, FixedOutlineGrid& grid, const IOLineConfig* ioCfg = nullptr);
     
+    /** @brief Thread-safe POD snapshot of optimizer metrics for UI/CLI progress display. */
+    struct StatsSnapshot {
+        float temperature = 0.0f;
+        int64_t energy = std::numeric_limits<int64_t>::max();
+        int64_t bestEnergy = std::numeric_limits<int64_t>::max();
+        bool hasBest = false;
+        bool hasBestValid = false;
+        int bestValidGridW = -1;
+        int bestValidGridH = -1;
+        int gridW = -1;
+        int gridH = -1;
+        bool isValid = false;
+        int wireLen = 0;
+        int overlap = 0;
+        int oob = 0;
+        int unrouted = 0;
+        int bends = 0;
+        int powerPenalty = 0;
+        int ioLinePenalty = 0;
+    };
+
     /** @brief Thread-safe read of current node positions for display/GUI. */
     void getLatestNodes(std::vector<FacilityNode>& outNodes) const;
     /** @brief Thread-safe read of current routing for display/GUI. */
     void getLatestRouting(std::vector<RoutedNet>& outRouting) const;
     /** @brief Thread-safe atomic read of both nodes and routing for consistent GUI display. */
     void getLatestState(std::vector<FacilityNode>& outNodes, std::vector<RoutedNet>& outRouting) const;
+    /** @brief Thread-safe snapshot of scalar stats and grid dimensions. */
+    [[nodiscard]] StatsSnapshot getStatsSnapshot() const;
+    /** @brief Thread-safe initialization of state/snapshot/best before MT-SA workers start. */
+    void prepareParallelRun();
     
     void start();
     void stop();
@@ -222,7 +247,7 @@ public:
     /** @brief Synchronizes the internal state with external nodes and routing results. */
     void syncState(const std::vector<FacilityNode>& externalNodes, const std::vector<RoutedNet>& routedNets = {});
     /** @brief Updates grid dimensions under optimizer state lock (safe with MT-SA readers). */
-    void setGridDimensionsThreadSafe(int width, int height);
+    void setGridDimensionsThreadSafe(int width, int height, bool reheatIfValid = false);
     /** @brief Atomically attempts a single safe auto-shrink step under optimizer state lock. */
     bool tryAutoShrinkStepLocked(int minGridSize = 5, int alternationPeriod = 200);
 
@@ -234,8 +259,8 @@ public:
     // --- MT-SA Bridge Methods (Thread-Safe) ---
     /** @brief Synchronizes local worker state with global best if global is better. */
     void syncPull(ThreadState& local, float& outT);
-    /** @brief Pushes a local improvement to the global state if it is better. Synchronizes temperature. */
-    void syncPush(const ThreadState& local, float localT);
+    /** @brief Pushes a local state to global state and advances global cooling by completedSteps. */
+    void syncPush(const ThreadState& local, int completedSteps);
 
     // --- Core Operations ---
     /**

@@ -165,14 +165,16 @@ void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const Fixe
         }
     }
 
+    const auto snap = sa.getStatsSnapshot();
+
     // Show "Apply Best Result" button if valid result is available
-    if (sa.hasBestValidState()) {
-        bool gridDiffers = (sa.bestValidState.gridW != grid.width || sa.bestValidState.gridH != grid.height);
+    if (snap.hasBestValid) {
+        bool gridDiffers = (snap.bestValidGridW != snap.gridW || snap.bestValidGridH != snap.gridH);
         
         std::string buttonText = "Apply Best Valid Result";
         if (gridDiffers) {
             char buf[32];
-            snprintf(buf, sizeof(buf), " %dx%d", sa.bestValidState.gridW, sa.bestValidState.gridH);
+            snprintf(buf, sizeof(buf), " %dx%d", snap.bestValidGridW, snap.bestValidGridH);
             buttonText += buf;
         }
         
@@ -183,9 +185,9 @@ void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const Fixe
 
     // --- Stats ---
     ImGui::SeparatorText("Stats");
-    ImGui::Text("Temperature: %.4f", sa.temperature);
+    ImGui::Text("Temperature: %.4f", snap.temperature);
     ImGui::Text("Iteration:   %d", sa.iterationCount.load());
-    ImGui::Text("Energy:      %lld", (long long)sa.currentState.energy);
+    ImGui::Text("Energy:      %lld", (long long)snap.energy);
 
     ImGui::Text("Status:      ");
     ImGui::SameLine();
@@ -195,26 +197,26 @@ void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const Fixe
         ImGui::TextColored(ImVec4(0.0f, 0.8f, 1.0f, 1.0f), "OPTIMIZING (MT: %d)", threadCount);
     } else if (isStale) {
         ImGui::TextColored(ImVec4(0.7f, 0.7f, 0.7f, 1.0f), "NO"); // gray
-    } else if (!sa.currentState.isValid()) {
+    } else if (!snap.isValid) {
         ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "FAIL"); // red
     } else {
         ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.3f, 1.0f), "SUCCESS"); // green
     }
-    if (!sa.bestState.nodes.empty()) {
-        ImGui::Text("Best Energy: %lld", (long long)sa.bestState.energy);
+    if (snap.hasBest) {
+        ImGui::Text("Best Energy: %lld", (long long)snap.bestEnergy);
     } else {
         ImGui::Text("Best Energy: N/A");
     }
 
     // Breakdown (reads synchronized state metrics, matching CLI statistics)
     if (!nodes.empty()) {
-        ImGui::Text("  Wire Length: %d", sa.currentState.curWireLen);
-        ImGui::Text("  Overlap Area: %d", sa.currentState.curOverlap);
-        ImGui::Text("  OOB Penalty: %d", sa.currentState.curOOB);
-        ImGui::Text("  Routing Failures: %d", sa.currentState.curUnrouted);
-        ImGui::Text("  Bends Count: %d", sa.currentState.curBends);
-        ImGui::Text("  Unpowered Penalty: %d", sa.currentState.curPowerPenalty);
-        ImGui::Text("  IO Line Penalty: %d", sa.currentState.curIOLinePenalty);
+        ImGui::Text("  Wire Length: %d", snap.wireLen);
+        ImGui::Text("  Overlap Area: %d", snap.overlap);
+        ImGui::Text("  OOB Penalty: %d", snap.oob);
+        ImGui::Text("  Routing Failures: %d", snap.unrouted);
+        ImGui::Text("  Bends Count: %d", snap.bends);
+        ImGui::Text("  Unpowered Penalty: %d", snap.powerPenalty);
+        ImGui::Text("  IO Line Penalty: %d", snap.ioLinePenalty);
     }
 
     ImGui::Separator();

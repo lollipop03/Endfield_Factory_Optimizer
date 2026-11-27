@@ -350,11 +350,9 @@ void OptimizerSession::setGridDimensions(int width, int height, bool reheatIfRun
     const int clampedW = std::clamp(width, FixedOutlineGrid::MIN_DIMENSION, FixedOutlineGrid::MAX_DIMENSION);
     const int clampedH = std::clamp(height, FixedOutlineGrid::MIN_DIMENSION, FixedOutlineGrid::MAX_DIMENSION);
 
-    sa.setGridDimensionsThreadSafe(clampedW, clampedH);
-    if (reheatIfRunning && sa.currentState.isValid() && isOptimizing()) {
-        sa.temperature = std::max(sa.temperature * 2.0f, sa.config.initialTemp);
-    }
-    if (!isOptimizing()) {
+    const bool running = isOptimizing();
+    sa.setGridDimensionsThreadSafe(clampedW, clampedH, reheatIfRunning && running);
+    if (!running) {
         sa.syncState(nodes, routedNets);
     }
     routingDirty = true;
@@ -370,6 +368,7 @@ void OptimizerSession::startSingleThread(const CompactorSA::SAConfig& cfg) {
 
 void OptimizerSession::startParallel(const CompactorSA::SAConfig& cfg, int threads, int maxIter) {
     stopAndJoin();
+    mt.clearAbort();
     sa.config = cfg;
     sa.temperature = cfg.initialTemp;
     threadCount = std::max(1, threads);
