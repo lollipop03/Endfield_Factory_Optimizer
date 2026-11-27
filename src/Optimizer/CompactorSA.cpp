@@ -20,6 +20,36 @@ constexpr int kNoPortDistance = std::numeric_limits<int>::max();
 constexpr int kInvalidBusPortAttachmentPenalty = 15;
 constexpr int kInvalidBusSectionAttachmentPenalty = 10;
 constexpr int kInvalidLoaderBusAttachmentPenalty = 8;
+constexpr int kInvalidValleyIOOrientationPenalty = 8;
+
+bool isLoaderPortFacingDir(const FacilityNode& node, int wantDx, int wantDy) {
+    const auto outs = node.getWorldOutputs();
+    const auto ins = node.getWorldInputs();
+    if (outs.empty() && ins.empty()) return true;
+    for (const auto& p : outs) {
+        if (p.dx != wantDx || p.dy != wantDy) return false;
+    }
+    for (const auto& p : ins) {
+        if (p.dx != wantDx || p.dy != wantDy) return false;
+    }
+    return true;
+}
+
+int preferredValleyRotation(const FacilityNode& node, bool isNorth) {
+    // Try all 4 rotations to find one with long side flush and port facing into grid.
+    const int wantDx = isNorth ? 0 : 1;
+    const int wantDy = isNorth ? 1 : 0;
+    for (int rot : {0, 90, 180, 270}) {
+        FacilityNode probe = node;
+        probe.rotation = rot;
+        probe.invalidatePortCache();
+        const bool longAligned = isNorth ? (probe.getW() >= probe.getH()) : (probe.getH() >= probe.getW());
+        if (longAligned && isLoaderPortFacingDir(probe, wantDx, wantDy)) {
+            return rot;
+        }
+    }
+    return node.rotation;
+}
 
 enum class Side {
     Top,
@@ -676,24 +706,38 @@ int CompactorSA::calcIOLinePenalty(const std::vector<FacilityNode>& nodes) const
         if (isLoaderOrUnloaderType(n.typeId)) {
             int minNodePenalty = std::numeric_limits<int>::max();
 
-            // Check North Line attachment (horizontal at y=0)
+            // Check North Line attachment (horizontal at y=0, longer side flush, port facing South)
             if (hasValleyLines && ioLineConfig->northLength() > 0) {
                 int p = 0;
                 p += std::abs(n.y); // Must be flush with y=0
 
-                int maxX = ioLineConfig->northLength() - n.getW();
+                const int longSide = std::max(n.baseW, n.baseH);
+                if (n.getW() < n.getH()) {
+                    p += kInvalidValleyIOOrientationPenalty; // Must attach with longer side along N-IO
+                } else if (!isLoaderPortFacingDir(n, 0, 1)) {
+                    p += kInvalidValleyIOOrientationPenalty; // Port must face South (into grid)
+                }
+
+                const int maxX = ioLineConfig->northLength() - std::max(n.getW(), longSide);
                 if (n.x < 0) p += -n.x;
                 else if (n.x > maxX) p += (n.x - maxX);
-                
+
                 minNodePenalty = std::min(minNodePenalty, p);
             }
 
-            // Check West Line attachment (vertical at x=0)
+            // Check West Line attachment (vertical at x=0, longer side flush, port facing East)
             if (hasValleyLines && ioLineConfig->westLength() > 0) {
                 int p = 0;
                 p += std::abs(n.x); // Must be flush with x=0
 
-                int maxY = ioLineConfig->westLength() - n.getH();
+                const int longSide = std::max(n.baseW, n.baseH);
+                if (n.getH() < n.getW()) {
+                    p += kInvalidValleyIOOrientationPenalty; // Must attach with longer side along W-IO
+                } else if (!isLoaderPortFacingDir(n, 1, 0)) {
+                    p += kInvalidValleyIOOrientationPenalty; // Port must face East (into grid)
+                }
+
+                const int maxY = ioLineConfig->westLength() - std::max(n.getH(), longSide);
                 if (n.y < 0) p += -n.y;
                 else if (n.y > maxY) p += (n.y - maxY);
 
@@ -1031,30 +1075,41 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
             std::uniform_int_distribution<int> yDist(-2, localGrid.height + 4);
 
             if (ioLineConfig && isLoaderOrUnloaderType(state.nodes[idxA].typeId)) {
-                std::vector<std::pair<int, int>> ioCandidates;
+                struct IOCandidate {
+                    int x;
+                    int y;
+                    int rotation;
+                };
+                std::vector<IOCandidate> ioCandidates;
                 std::unordered_set<int64_t> seen;
                 seen.reserve(128);
 
-                auto addCandidate = [&](int x, int y) {
-                    const int64_t key = (static_cast<int64_t>(x) << 32) ^ static_cast<uint32_t>(y);
+                auto addCandidate = [&](int x, int y, int rot) {
+                    const int64_t key = ((static_cast<int64_t>(x) & 0xFFFF) << 32) ^
+                                        ((static_cast<int64_t>(y) & 0xFFFF) << 16) ^
+                                        (static_cast<int64_t>(rot) & 0xFFFF);
                     if (seen.insert(key).second) {
-                        ioCandidates.emplace_back(x, y);
+                        ioCandidates.push_back({x, y, rot});
                     }
                 };
 
+                const int longSide = std::max(state.nodes[idxA].baseW, state.nodes[idxA].baseH);
+
                 if (ioLineConfig->northLength() > 0) {
+                    const int northRot = preferredValleyRotation(state.nodes[idxA], /*isNorth=*/true);
                     const int len = std::min(ioLineConfig->northLength(), localGrid.width);
-                    const int maxX = len - state.nodes[idxA].getW();
+                    const int maxX = len - longSide;
                     for (int x = 0; x <= maxX; ++x) {
-                        addCandidate(x, 0);
+                        addCandidate(x, 0, northRot);
                     }
                 }
 
                 if (ioLineConfig->westLength() > 0) {
+                    const int westRot = preferredValleyRotation(state.nodes[idxA], /*isNorth=*/false);
                     const int len = std::min(ioLineConfig->westLength(), localGrid.height);
-                    const int maxY = len - state.nodes[idxA].getH();
+                    const int maxY = len - longSide;
                     for (int y = 0; y <= maxY; ++y) {
-                        addCandidate(0, y);
+                        addCandidate(0, y, westRot);
                     }
                 }
 
@@ -1064,15 +1119,16 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
                 if (hasWolongBus) {
                     const auto wolongCandidates = collectWolongLoaderMoveCandidates(state.nodes[idxA], state.nodes);
                     for (const auto& p : wolongCandidates) {
-                        addCandidate(p.first, p.second);
+                        addCandidate(p.first, p.second, state.nodes[idxA].rotation);
                     }
                 }
 
                 if (!ioCandidates.empty()) {
                     std::uniform_int_distribution<int> ioDist(0, static_cast<int>(ioCandidates.size()) - 1);
                     const auto selected = ioCandidates[ioDist(localRng)];
-                    state.nodes[idxA].x = selected.first;
-                    state.nodes[idxA].y = selected.second;
+                    state.nodes[idxA].x = selected.x;
+                    state.nodes[idxA].y = selected.y;
+                    state.nodes[idxA].rotation = selected.rotation;
                 } else {
                     state.nodes[idxA].x = xDist(localRng);
                     state.nodes[idxA].y = yDist(localRng);
