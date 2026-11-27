@@ -1,5 +1,6 @@
 # --- Build Artifacts ---
 build/
+build-*/
 bin/
 obj/
 _deps/
@@ -10,6 +11,11 @@ _deps/
 *.exe
 *.out
 *.debug
+
+# --- Web / WASM ---
+web/node_modules/
+web/dist/
+web/src/wasm/generated/
 
 # --- Generated Files ---
 *layout*.json

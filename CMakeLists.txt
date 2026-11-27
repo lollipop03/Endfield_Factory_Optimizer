@@ -64,6 +64,58 @@ if(UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
     target_link_libraries(endfield_core PUBLIC m pthread dl)
 endif()
 
+# --- WebAssembly Target (Emscripten) ---
+if(EMSCRIPTEN)
+    option(ENABLE_WASM_THREADS "Enable Emscripten pthreads for multi-threaded SA" OFF)
+    set(WASM_OUTPUT_DIR "${CMAKE_SOURCE_DIR}/web/src/wasm/generated" CACHE PATH
+        "Output directory for compiled Emscripten JS/WASM artifacts")
+
+    # Enable native WebAssembly exceptions so nlohmann::json parse errors are caught cleanly
+    target_compile_options(endfield_core PUBLIC -fwasm-exceptions)
+
+    add_executable(endfield_wasm
+        ${CMAKE_SOURCE_DIR}/src/WASM/WasmBindings.cpp
+    )
+    target_link_libraries(endfield_wasm PRIVATE endfield_core)
+    target_compile_options(endfield_wasm PRIVATE -fwasm-exceptions)
+
+    set_target_properties(endfield_wasm PROPERTIES
+        SUFFIX ".js"
+        RUNTIME_OUTPUT_DIRECTORY "${WASM_OUTPUT_DIR}"
+    )
+
+    set_property(TARGET endfield_wasm APPEND PROPERTY LINK_DEPENDS
+        "${CMAKE_SOURCE_DIR}/data/facilities.json"
+        "${CMAKE_SOURCE_DIR}/data/items.json"
+        "${CMAKE_SOURCE_DIR}/data/recipes.json"
+    )
+
+    set(WASM_LINK_OPTIONS
+        -lembind
+        -fwasm-exceptions
+        -sMODULARIZE=1
+        -sEXPORT_ES6=1
+        -sEXPORT_NAME=createEndfieldModule
+        -sALLOW_MEMORY_GROWTH=1
+        -sINITIAL_MEMORY=33554432
+        -sENVIRONMENT=web,worker,node
+        -sFILESYSTEM=1
+        "--embed-file=${CMAKE_SOURCE_DIR}/data@/data"
+    )
+
+    if(ENABLE_WASM_THREADS)
+        target_compile_options(endfield_core PUBLIC -pthread)
+        target_compile_options(endfield_wasm PRIVATE -pthread)
+        list(APPEND WASM_LINK_OPTIONS
+            -pthread
+            -sPTHREAD_POOL_SIZE=navigator.hardwareConcurrency
+        )
+        message(STATUS "Emscripten WASM pthreads enabled (requires COOP/COEP headers)")
+    endif()
+
+    target_link_options(endfield_wasm PRIVATE ${WASM_LINK_OPTIONS})
+endif()
+
 # --- Native Executable (CLI + Optional Raylib/ImGui GUI) ---
 if(NOT EMSCRIPTEN)
     set(APP_SOURCES
