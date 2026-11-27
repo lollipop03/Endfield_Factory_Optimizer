@@ -10,7 +10,11 @@
 #include "Core/Debug.h"
 #include "CLI/Arguments.h"
 #include "CLI/HeadlessRunner.h"
+#ifdef BUILD_NATIVE_GUI
 #include "GUI/GuiRunner.h"
+#else
+#include <iostream>
+#endif
 
 /**
  * @brief Main entry point
@@ -38,5 +42,11 @@ int main(int argc, char* argv[]) {
         return Headless::run(cliArgs);
     }
     
+#ifdef BUILD_NATIVE_GUI
     return GUI::run(cliArgs);
+#else
+    std::cerr << "Error: Native GUI support was disabled at build time (BUILD_NATIVE_GUI=OFF).\n"
+              << "Run with --headless for CLI mode, or rebuild with -DBUILD_NATIVE_GUI=ON.\n";
+    return 1;
+#endif
 }
