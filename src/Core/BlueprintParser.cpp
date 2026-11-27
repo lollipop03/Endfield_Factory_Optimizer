@@ -2,6 +2,7 @@
 #include "BlueprintParser.h"
 #include "../Optimizer/Router.h"
 #include <fstream>
+#include <iterator>
 #include <nlohmann/json.hpp>
 #include <iostream>
 
@@ -20,7 +21,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(BlueprintParser::OptimizerStateM
                                                 bestValidNodes, bestValidRouting, bestValidGridWidth, bestValidGridHeight,
                                                 bestValidStateIsStale, iteration, temperature, isRunning)
 
-bool BlueprintParser::saveLayout(const Layout& layout, const std::string& path) {
+bool BlueprintParser::serializeLayoutToString(const Layout& layout, std::string& outJson, int indent) {
     try {
         json j;
         j["nodes"] = layout.nodes;
@@ -30,10 +31,39 @@ bool BlueprintParser::saveLayout(const Layout& layout, const std::string& path) 
             j["optimizerState"] = layout.optimizerState;
         }
 
+        outJson = (indent >= 0) ? j.dump(indent) : j.dump();
+        return true;
+    } catch (const std::exception& e) {
+        std::cerr << "Failed to serialize layout: " << e.what() << std::endl;
+        return false;
+    }
+}
+
+bool BlueprintParser::deserializeLayoutFromString(Layout& layout, const std::string& jsonText) {
+    try {
+        json j = json::parse(jsonText);
+        layout.nodes = j.value("nodes", std::vector<FacilityNode>{});
+        layout.nets = j.value("nets", std::vector<LogicNet>{});
+        layout.ioLines = j.value("ioLines", IOLineConfig{});
+        layout.ioLines.enabled = true;
+        layout.optimizerState = j.value("optimizerState", BlueprintParser::OptimizerStateMetadata{});
+        return true;
+    } catch (const std::exception& e) {
+        std::cerr << "Failed to load layout: " << e.what() << std::endl;
+        return false;
+    }
+}
+
+bool BlueprintParser::saveLayout(const Layout& layout, const std::string& path) {
+    try {
+        std::string serialized;
+        if (!serializeLayoutToString(layout, serialized, 4)) {
+            return false;
+        }
         std::ofstream file(path);
         if (!file.is_open()) return false;
-        file << j.dump(4);
-        return true;
+        file << serialized;
+        return file.good();
     } catch (const std::exception& e) {
         std::cerr << "Failed to save layout: " << e.what() << std::endl;
         return false;
@@ -45,14 +75,9 @@ bool BlueprintParser::loadLayout(Layout& layout, const std::string& path) {
         std::ifstream file(path);
         if (!file.is_open()) return false;
 
-        json j = json::parse(file);
-        layout.nodes = j.value("nodes", std::vector<FacilityNode>{});
-        layout.nets = j.value("nets", std::vector<LogicNet>{});
-        layout.ioLines = j.value("ioLines", IOLineConfig{});
-        layout.ioLines.enabled = true;
-        layout.optimizerState = j.value("optimizerState", BlueprintParser::OptimizerStateMetadata{});
-
-        return true;
+        std::string content((std::istreambuf_iterator<char>(file)),
+                            std::istreambuf_iterator<char>());
+        return deserializeLayoutFromString(layout, content);
     } catch (const std::exception& e) {
         std::cerr << "Failed to load layout: " << e.what() << std::endl;
         return false;

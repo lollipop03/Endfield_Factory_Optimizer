@@ -1,0 +1,127 @@
+{
+  "description": "Timed WASM + CLI optimization benchmark cases. Each case checks (1) layout validity and (2) final bounding box <= benchmark within timeLimitMs.",
+  "cases": [
+    {
+      "name": "chain_3_facilities",
+      "description": "Linear 3-facility chain (Refining -> Shredding -> Moduling) powered by an Electric Pylon",
+      "initialGrid": { "width": 24, "height": 24 },
+      "timeLimitMs": 12000,
+      "options": {
+        "initialTemp": 50.0,
+        "coolingRate": 0.9990,
+        "autoShrink": true,
+        "enableLP": true,
+        "enableDynamicPorts": true,
+        "maxIterations": 12000
+      },
+      "benchmark": {
+        "maxArea": 150
+      },
+      "layout": {
+        "nodes": [
+          { "id": 0, "typeId": "ITEM_PORT_FURNANCE_1", "baseW": 3, "baseH": 3, "x": 1, "y": 1, "rotation": 0, "recipeId": "", "connectedNodeIds": [1] },
+          { "id": 1, "typeId": "ITEM_PORT_GRINDER_1", "baseW": 3, "baseH": 3, "x": 10, "y": 1, "rotation": 0, "recipeId": "", "connectedNodeIds": [0, 2] },
+          { "id": 2, "typeId": "ITEM_PORT_SHAPER_1", "baseW": 3, "baseH": 3, "x": 18, "y": 1, "rotation": 0, "recipeId": "", "connectedNodeIds": [1] },
+          { "id": 3, "typeId": "ITEM_PORT_POWER_DIFFUSER_1", "baseW": 2, "baseH": 2, "x": 10, "y": 10, "rotation": 0, "recipeId": "", "connectedNodeIds": [] }
+        ],
+        "nets": [
+          { "srcId": 0, "dstId": 1, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 },
+          { "srcId": 1, "dstId": 2, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 }
+        ],
+        "ioLines": { "enabled": true, "lengths": [0, 0, 0, 0, 0, 0, 0, 0, 0] }
+      }
+    },
+    {
+      "name": "splitter_branch",
+      "description": "Refining Unit feeding a 1x1 Splitter into two Shredding Units with Electric Pylon coverage",
+      "initialGrid": { "width": 24, "height": 24 },
+      "timeLimitMs": 12000,
+      "options": {
+        "initialTemp": 50.0,
+        "coolingRate": 0.9990,
+        "autoShrink": true,
+        "enableLP": true,
+        "enableDynamicPorts": true,
+        "maxIterations": 12000
+      },
+      "benchmark": {
+        "maxArea": 180
+      },
+      "layout": {
+        "nodes": [
+          { "id": 0, "typeId": "ITEM_PORT_FURNANCE_1", "baseW": 3, "baseH": 3, "x": 2, "y": 1, "rotation": 0, "recipeId": "", "connectedNodeIds": [1] },
+          { "id": 1, "typeId": "ITEM_LOG_SPLITTER", "baseW": 1, "baseH": 1, "x": 8, "y": 5, "rotation": 0, "recipeId": "", "connectedNodeIds": [0, 2, 3] },
+          { "id": 2, "typeId": "ITEM_PORT_GRINDER_1", "baseW": 3, "baseH": 3, "x": 3, "y": 10, "rotation": 0, "recipeId": "", "connectedNodeIds": [1] },
+          { "id": 3, "typeId": "ITEM_PORT_GRINDER_1", "baseW": 3, "baseH": 3, "x": 13, "y": 10, "rotation": 0, "recipeId": "", "connectedNodeIds": [1] },
+          { "id": 4, "typeId": "ITEM_PORT_POWER_DIFFUSER_1", "baseW": 2, "baseH": 2, "x": 12, "y": 2, "rotation": 0, "recipeId": "", "connectedNodeIds": [] }
+        ],
+        "nets": [
+          { "srcId": 0, "dstId": 1, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 },
+          { "srcId": 1, "dstId": 2, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 },
+          { "srcId": 1, "dstId": 3, "itemId": "manual_link", "srcPortIdx": 1, "dstPortIdx": 0 }
+        ],
+        "ioLines": { "enabled": true, "lengths": [0, 0, 0, 0, 0, 0, 0, 0, 0] }
+      }
+    },
+    {
+      "name": "valley_io_loaders",
+      "description": "Depot Unloader -> Refining Unit -> Depot Loader constrained to Valley IV North/West IO lines",
+      "initialGrid": { "width": 24, "height": 24 },
+      "timeLimitMs": 12000,
+      "options": {
+        "initialTemp": 50.0,
+        "coolingRate": 0.9990,
+        "autoShrink": true,
+        "enableLP": true,
+        "enableDynamicPorts": true,
+        "maxIterations": 12000
+      },
+      "benchmark": {
+        "maxArea": 120
+      },
+      "layout": {
+        "nodes": [
+          { "id": 0, "typeId": "ITEM_PORT_UNLOADER_1", "baseW": 3, "baseH": 1, "x": 0, "y": 0, "rotation": 0, "recipeId": "", "connectedNodeIds": [1] },
+          { "id": 1, "typeId": "ITEM_PORT_FURNANCE_1", "baseW": 3, "baseH": 3, "x": 4, "y": 4, "rotation": 0, "recipeId": "", "connectedNodeIds": [0, 2] },
+          { "id": 2, "typeId": "ITEM_PORT_LOADER_1", "baseW": 3, "baseH": 1, "x": 9, "y": 0, "rotation": 180, "recipeId": "", "connectedNodeIds": [1] },
+          { "id": 3, "typeId": "ITEM_PORT_POWER_DIFFUSER_1", "baseW": 2, "baseH": 2, "x": 8, "y": 8, "rotation": 0, "recipeId": "", "connectedNodeIds": [] }
+        ],
+        "nets": [
+          { "srcId": 0, "dstId": 1, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 },
+          { "srcId": 1, "dstId": 2, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 }
+        ],
+        "ioLines": { "enabled": true, "lengths": [0, 20, 0, 20, 0, 0, 0, 0, 0] }
+      }
+    },
+    {
+      "name": "mixed_sizes_cluster",
+      "description": "Gearing Unit (6x4) -> Fitting Unit (3x3) -> Shredding Unit (3x3) with Electric Pylon",
+      "initialGrid": { "width": 28, "height": 28 },
+      "timeLimitMs": 15000,
+      "options": {
+        "initialTemp": 50.0,
+        "coolingRate": 0.9990,
+        "autoShrink": true,
+        "enableLP": true,
+        "enableDynamicPorts": true,
+        "maxIterations": 12000
+      },
+      "benchmark": {
+        "maxArea": 220
+      },
+      "layout": {
+        "nodes": [
+          { "id": 0, "typeId": "ITEM_PORT_WINDER_1", "baseW": 6, "baseH": 4, "x": 1, "y": 1, "rotation": 0, "recipeId": "", "connectedNodeIds": [1] },
+          { "id": 1, "typeId": "ITEM_PORT_CMPT_MC_1", "baseW": 3, "baseH": 3, "x": 10, "y": 2, "rotation": 0, "recipeId": "", "connectedNodeIds": [0, 2] },
+          { "id": 2, "typeId": "ITEM_PORT_GRINDER_1", "baseW": 3, "baseH": 3, "x": 16, "y": 2, "rotation": 0, "recipeId": "", "connectedNodeIds": [1] },
+          { "id": 3, "typeId": "ITEM_PORT_POWER_DIFFUSER_1", "baseW": 2, "baseH": 2, "x": 8, "y": 10, "rotation": 0, "recipeId": "", "connectedNodeIds": [] }
+        ],
+        "nets": [
+          { "srcId": 0, "dstId": 1, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 },
+          { "srcId": 1, "dstId": 2, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 }
+        ],
+        "ioLines": { "enabled": true, "lengths": [0, 0, 0, 0, 0, 0, 0, 0, 0] }
+      }
+    }
+  ]
+}

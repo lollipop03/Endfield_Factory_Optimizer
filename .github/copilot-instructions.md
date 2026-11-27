@@ -15,6 +15,17 @@ cmake --build build -j
 # Enable debug logging (outputs to stderr)
 cmake -B build -DCMAKE_BUILD_TYPE=Debug -DENABLE_DEBUG_OUTPUT=ON
 cmake --build build -j
+
+# Headless-only build (no Raylib/ImGui/OpenGL dependencies)
+cmake -B build-headless -DCMAKE_BUILD_TYPE=Release -DBUILD_NATIVE_GUI=OFF
+cmake --build build-headless -j
+
+# Emscripten WebAssembly build (outputs to web/src/wasm/generated/)
+emcmake cmake -B build-wasm -DCMAKE_BUILD_TYPE=Release
+cmake --build build-wasm -j
+
+# Web GUI (TypeScript + Vite + React) & timed benchmarks
+cd web && npm install && npm run test:wasm && npm run benchmark && npm run typecheck && npm run build
 ```
 
 ### Run
@@ -65,7 +76,11 @@ src/
 ├── CLI/            # Command-line interface
 │   ├── Arguments.*           # CLI argument parsing
 │   └── HeadlessRunner.*      # Headless mode entry point
+├── WASM/           # Emscripten embind bridge (WasmBindings.cpp)
 └── main.cpp        # Application entry point and main loop
+
+web/                # TypeScript + React + HTML5 Canvas Web GUI (Vite + Web Worker)
+benchmarks/         # Timed optimization benchmark cases (cases.json)
 ```
 
 ### Optimization Pipeline

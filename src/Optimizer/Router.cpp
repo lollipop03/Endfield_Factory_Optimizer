@@ -223,7 +223,9 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                     for (size_t pathIdx = 1; pathIdx + 1 < path.size(); ++pathIdx) {
                         const auto& point = path[pathIdx];
                         const auto& prev = path[pathIdx - 1];
+                        const auto& next = path[pathIdx + 1];
                         const int dir = (point.x != prev.x) ? 1 : 2;
+                        const int outDir = (next.x != point.x) ? 1 : 2;
                         if (point.x < 0 || point.x >= maxW || point.y < 0 || point.y >= maxH) {
                             pathSafe = false;
                             break;
@@ -234,6 +236,10 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                             break;
                         }
                         if (cell.hasTurn()) {
+                            pathSafe = false;
+                            break;
+                        }
+                        if (dir != outDir && (cell.hasHorzBelt() || cell.hasVertBelt())) {
                             pathSafe = false;
                             break;
                         }
@@ -346,31 +352,58 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
             int dx[4] = {1, -1, 0, 0};
             int dy[4] = {0, 0, 1, -1};
 
+            const auto& endCell = gridMap[cellIdx(endX, endY)];
+            const bool endCellAllowsTurn = !endCell.hasHorzBelt() && !endCell.hasVertBelt();
+
             bool found = false;
             int bestEndState = -1;
+            float bestGoalCost = std::numeric_limits<float>::infinity();
 
             while (!open.empty()) {
                 AState current = open.top();
                 open.pop();
-                const int curState = stateIdx(current.x, current.y, current.dir);
 
-                if (current.x == endX && current.y == endY) {
-                    if (current.dir == requiredApproachDir) {
-                        found = true;
-                        bestEndState = curState;
-                        break;
-                    }
+                // Admissible lower bound: no remaining state can beat bestGoalCost.
+                if (current.f >= bestGoalCost) {
+                    break;
                 }
 
+                const int curState = stateIdx(current.x, current.y, current.dir);
                 if (current.g > costSoFar[curState]) continue;
 
                 // Keep no-immediate-backtrack semantics to prevent 180-degree U-turns.
-                int px = -1, py = -1;
+                int px = bestSrc.x, py = bestSrc.y;
                 int prevState = parentState[curState];
                 if (prevState != -1) {
                     const int prevCell = prevState / 3;
                     px = prevCell % maxW;
                     py = prevCell / maxW;
+                }
+
+                if (current.x == endX && current.y == endY) {
+                    const int inDx = current.x - px;
+                    const int inDy = current.y - py;
+                    const bool is180UTurn = (inDx == bestDst.dx && inDy == bestDst.dy);
+                    if (!is180UTurn) {
+                        if (current.dir == requiredApproachDir) {
+                            if (current.g < bestGoalCost) {
+                                bestGoalCost = current.g;
+                                bestEndState = curState;
+                                found = true;
+                            }
+                        } else if (endCellAllowsTurn) {
+                            // Allow a clean 90-degree turn belt on empty (endX, endY) into bestDst.
+                            const float turnGoalCost = current.g + bendWeight;
+                            if (turnGoalCost < bestGoalCost) {
+                                bestGoalCost = turnGoalCost;
+                                bestEndState = curState;
+                                found = true;
+                            }
+                        }
+                    }
+                    if (current.dir == requiredApproachDir) {
+                        continue;
+                    }
                 }
 
                 for (int dirIdx = 0; dirIdx < 4; dirIdx++) {
