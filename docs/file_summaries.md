@@ -50,6 +50,19 @@ This document summarizes the current repository files and key directories.
 - **`GuiRunner.h/cpp`**: GUI startup and frame loop coordination.
 - **`EventHandlers.h/cpp`**: Interactive edit/connect/delete event handling.
 
+### WebAssembly (`src/WASM/`)
+- **`WasmBindings.cpp`**: Emscripten `embind` wrapper exposing `GameData` and `OptimizerSession` (full snapshots + compact live frames) to JavaScript/TypeScript.
+
+### Web GUI (`web/`)
+- **`web/src/worker/optimizer.worker.ts`**: Dedicated Web Worker running Emscripten WASM off the main thread with throttled live-frame updates.
+- **`web/src/api/optimizerClient.ts`**: Extensible `OptimizerBackend` client wrapping the Worker RPC protocol.
+- **`web/src/canvas/`**: Pure 2D HTML5 Canvas renderer, color map, and hit-test geometry.
+- **`web/src/components/`**: Interactive `FactoryCanvas` and tabbed `Sidebar` (`FacilitiesTab`, `IOLinesTab`, `ControlsTab`).
+- **`web/scripts/verify-wasm.mjs` & `web/scripts/run-benchmarks.mjs`**: Automated WASM smoke tests and timed optimization benchmark runner.
+
+### Benchmarks (`benchmarks/`)
+- **`benchmarks/cases.json`**: Timed optimization benchmark cases verifying layout validity and final bounding box size.
+
 ### Optimizer (`src/Optimizer/`)
 - **`CompactorSA.h/cpp`**: Single-threaded simulated annealing engine.
 - **`CompactorMT.h/cpp`**: Multi-threaded simulated annealing engine.
@@ -80,6 +93,7 @@ This document summarizes the current repository files and key directories.
 
 - **`.github/copilot-instructions.md`**: Repository-specific Copilot coding instructions.
 - **`.github/workflows/cmake-multi-platform.yml`**: Multi-platform CMake CI/CD workflow that builds Linux/Windows/macOS artifacts and publishes tag releases.
+- **`.github/workflows/web-wasm.yml`**: CI workflow building headless native CLI, Emscripten WASM module, timed optimization benchmarks, and production Web GUI bundle.
 - **`.github/ISSUE_TEMPLATE/bug_report.md`**: Bug report template.
 - **`.github/ISSUE_TEMPLATE/feature_request.md`**: Feature request template.
 

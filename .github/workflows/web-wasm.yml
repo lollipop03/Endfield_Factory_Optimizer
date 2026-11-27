@@ -1,0 +1,66 @@
+name: Web GUI & WASM CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wasm-web-and-benchmarks:
+    name: Build WASM, Web GUI & Run Optimization Benchmarks
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build native headless CLI (no graphics deps)
+        run: |
+          cmake -B build-headless -DCMAKE_BUILD_TYPE=Release -DBUILD_NATIVE_GUI=OFF
+          cmake --build build-headless -j 2
+
+      - name: Setup Emscripten SDK
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: latest
+
+      - name: Build WebAssembly optimizer module
+        run: |
+          emcmake cmake -B build-wasm -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-wasm -j 2
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Run WASM smoke test
+        working-directory: web
+        run: npm run test:wasm
+
+      - name: Run timed optimization benchmarks (validity + box size + CLI round-trip)
+        working-directory: web
+        run: npm run benchmark -- --native-cli ../build-headless/Endfield_Factory_Optimizer
+
+      - name: Typecheck and build production Web GUI
+        working-directory: web
+        run: |
+          npm run typecheck
+          npm run build
+
+      - name: Upload Web GUI dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-gui-dist
+          path: web/dist
+          if-no-files-found: error
