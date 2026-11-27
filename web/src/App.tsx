@@ -18,11 +18,14 @@ export default function App() {
   const sidebarRef = useRef<HTMLElement | null>(null);
   const liveListenersRef = useRef(new Set<(frame: LiveFrame) => void>());
   const lastStatsPushRef = useRef(0);
+  const ioRef = useRef<{ northLen: number; westLen: number }>({ northLen: 0, westLen: 0 });
+  const gridRef = useRef<{ width: number; height: number }>({ width: 30, height: 30 });
 
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [session, setSession] = useState<SessionState | null>(null);
   const [liveStats, setLiveStats] = useState<OptimizerStats | null>(null);
   const [liveGrid, setLiveGrid] = useState<{ width: number; height: number } | null>(null);
+  const [fitTrigger, setFitTrigger] = useState(0);
   const [isStale, setIsStale] = useState(true);
   const [stepsPerBatch, setStepsPerBatch] = useState(50);
   const [threadCount, setThreadCount] = useState(4);
@@ -32,6 +35,11 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
 
   const applyFullState = useCallback((next: SessionState, markStale?: boolean) => {
+    ioRef.current = {
+      northLen: next.ioLines.lengths[1] ?? 0,
+      westLen: next.ioLines.lengths[3] ?? 0,
+    };
+    gridRef.current = { width: next.grid.width, height: next.grid.height };
     setSession(next);
     setLiveStats(next.stats);
     setLiveGrid(next.grid);
@@ -164,19 +172,39 @@ export default function App() {
   );
 
   const handleIOLinesChange = useCallback(
-    (northLen: number, westLen: number) => {
+    (patch: { northLen?: number; westLen?: number }) => {
+      const nextNorth = patch.northLen ?? ioRef.current.northLen;
+      const nextWest = patch.westLen ?? ioRef.current.westLen;
+      ioRef.current = { northLen: nextNorth, westLen: nextWest };
+
+      // Optimistic local state update prevents async clobbering across rapid N/W edits
+      setSession((prev) => {
+        if (!prev) return prev;
+        const lengths = [...prev.ioLines.lengths];
+        lengths[1] = nextNorth;
+        lengths[3] = nextWest;
+        return { ...prev, ioLines: { ...prev.ioLines, lengths } };
+      });
+      setIsStale(true);
+
       backendRef.current
-        ?.setIOLineConfig(northLen, westLen)
+        ?.setIOLineConfig(nextNorth, nextWest)
         .then((state) => applyFullState(state, true));
     },
     [applyFullState],
   );
 
   const handleGridChange = useCallback(
-    (width: number, height: number) => {
-      setLiveGrid({ width, height });
+    (patch: { width?: number; height?: number }) => {
+      const nextW = patch.width ?? gridRef.current.width;
+      const nextH = patch.height ?? gridRef.current.height;
+      gridRef.current = { width: nextW, height: nextH };
+      setLiveGrid({ width: nextW, height: nextH });
+      setSession((prev) => (prev ? { ...prev, grid: { width: nextW, height: nextH } } : prev));
+      setIsStale(true);
+
       backendRef.current
-        ?.setGridDimensions(width, height, true)
+        ?.setGridDimensions(nextW, nextH, true)
         .then((state) => applyFullState(state, true));
     },
     [applyFullState],
@@ -184,9 +212,13 @@ export default function App() {
 
   const handleOptionsChange = useCallback(
     (patch: Partial<OptimizerOptions>) => {
+      // Optimistic update keeps range sliders and checkboxes instantaneous
+      setSession((prev) => (prev ? { ...prev, options: { ...prev.options, ...patch } } : prev));
+      const markStale =
+        patch.initialTemp !== undefined || patch.coolingRate !== undefined ? true : undefined;
+      if (markStale) setIsStale(true);
+
       backendRef.current?.setOptions(patch).then((state) => {
-        const markStale =
-          patch.initialTemp !== undefined || patch.coolingRate !== undefined ? true : undefined;
         applyFullState(state, markStale);
       });
     },
@@ -204,6 +236,7 @@ export default function App() {
         if (ok) {
           setSelectedNodeId(null);
           applyFullState(state, true);
+          setFitTrigger((n) => n + 1);
           setStatusNote(`Loaded ${filename} (${state.nodes.length} nodes, ${state.nets.length} nets)`);
         } else {
           setStatusNote(`Failed to parse ${filename}`);
@@ -327,6 +360,7 @@ export default function App() {
       <FactoryCanvas
         catalog={catalog}
         session={session}
+        fitTrigger={fitTrigger}
         subscribeLiveFrame={subscribeLiveFrame}
         draggingFacilityType={draggingFacilityType}
         selectedNodeId={selectedNodeId}

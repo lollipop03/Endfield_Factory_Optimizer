@@ -18,7 +18,7 @@ export interface ControlsTabProps {
   onImportJson: (jsonText: string, filename: string) => void;
   onExportJson: () => void;
   onClearLayout: () => void;
-  onGridChange: (width: number, height: number) => void;
+  onGridChange: (patch: { width?: number; height?: number }) => void;
   onOptionsChange: (patch: Partial<OptimizerOptions>) => void;
   onStepsPerBatchChange: (steps: number) => void;
   onThreadCountChange: (threads: number) => void;
@@ -138,7 +138,7 @@ export function ControlsTab({
           max={defaults.guiMaxGridSize}
           step={1}
           value={Math.min(defaults.guiMaxGridSize, Math.max(defaults.guiMinGridSize, liveGrid.width))}
-          onChange={(e) => onGridChange(Number(e.target.value), liveGrid.height)}
+          onChange={(e) => onGridChange({ width: Number(e.target.value) })}
         />
       </label>
       <label className="slider-row">
@@ -152,7 +152,7 @@ export function ControlsTab({
           max={defaults.guiMaxGridSize}
           step={1}
           value={Math.min(defaults.guiMaxGridSize, Math.max(defaults.guiMinGridSize, liveGrid.height))}
-          onChange={(e) => onGridChange(liveGrid.width, Number(e.target.value))}
+          onChange={(e) => onGridChange({ height: Number(e.target.value) })}
         />
       </label>
 
@@ -165,11 +165,11 @@ export function ControlsTab({
         </span>
         <input
           type="range"
-          min={defaults.minInitialTemp}
-          max={defaults.maxInitialTemp}
+          min={Math.round(defaults.minInitialTemp)}
+          max={Math.round(defaults.maxInitialTemp)}
           step={1}
           disabled={optimizing}
-          value={options.initialTemp}
+          value={Math.round(options.initialTemp)}
           onChange={(e) => onOptionsChange({ initialTemp: Number(e.target.value) })}
         />
       </label>
@@ -181,11 +181,11 @@ export function ControlsTab({
         </span>
         <input
           type="range"
-          min={defaults.minCoolingRate}
-          max={defaults.maxCoolingRate}
+          min={Number(defaults.minCoolingRate.toFixed(5))}
+          max={Number(defaults.maxCoolingRate.toFixed(5))}
           step={0.00001}
           disabled={optimizing}
-          value={options.coolingRate}
+          value={Number(options.coolingRate.toFixed(5))}
           onChange={(e) => onOptionsChange({ coolingRate: Number(e.target.value) })}
         />
       </label>

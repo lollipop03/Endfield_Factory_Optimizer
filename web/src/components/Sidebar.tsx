@@ -23,11 +23,11 @@ export interface SidebarProps {
   onStartFacilityDrag: (typeId: string) => void;
   onEndFacilityDrag: () => void;
   onQuickAddFacility: (typeId: string) => void;
-  onIOLinesChange: (northLen: number, westLen: number) => void;
+  onIOLinesChange: (patch: { northLen?: number; westLen?: number }) => void;
   onImportJson: (jsonText: string, filename: string) => void;
   onExportJson: () => void;
   onClearLayout: () => void;
-  onGridChange: (width: number, height: number) => void;
+  onGridChange: (patch: { width?: number; height?: number }) => void;
   onOptionsChange: (patch: Partial<OptimizerOptions>) => void;
   onStepsPerBatchChange: (steps: number) => void;
   onThreadCountChange: (threads: number) => void;

@@ -20,6 +20,8 @@ import { renderFactoryCanvas, type RenderOverlayState } from '../canvas/renderer
 export interface FactoryCanvasProps {
   catalog: Catalog;
   session: SessionState;
+  /** Increment to trigger an automatic fit-to-grid camera reset (e.g., on JSON import). */
+  fitTrigger: number;
   /** Subscribe to high-frequency live SA pose frames without React re-renders. */
   subscribeLiveFrame: (listener: (frame: LiveFrame) => void) => () => void;
   draggingFacilityType: string | null;
@@ -39,6 +41,7 @@ export interface FactoryCanvasProps {
 export function FactoryCanvas({
   catalog,
   session,
+  fitTrigger,
   subscribeLiveFrame,
   draggingFacilityType,
   selectedNodeId,
@@ -151,6 +154,12 @@ export function FactoryCanvas({
     overlayRef.current.selectedNodeId = selectedNodeId;
     scheduleRender();
   }, [selectedNodeId, scheduleRender]);
+
+  useEffect(() => {
+    if (fitTrigger > 0) {
+      fitCamera();
+    }
+  }, [fitTrigger, fitCamera]);
 
   // Direct canvas live-frame subscription (bypasses React reconciliation during SA)
   useEffect(() => {

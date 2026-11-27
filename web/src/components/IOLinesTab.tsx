@@ -4,7 +4,7 @@ export interface IOLinesTabProps {
   ioLines: IOLineConfig;
   defaults: OptimizerDefaults;
   disabled: boolean;
-  onChange: (northLen: number, westLen: number) => void;
+  onChange: (patch: { northLen?: number; westLen?: number }) => void;
 }
 
 const DIR_N = 1;
@@ -50,7 +50,7 @@ export function IOLinesTab({ ioLines, defaults, disabled, onChange }: IOLinesTab
           step={1}
           disabled={disabled}
           value={northLen}
-          onChange={(e) => onChange(Number(e.target.value), westLen)}
+          onChange={(e) => onChange({ northLen: Number(e.target.value) })}
         />
       </label>
 
@@ -66,7 +66,7 @@ export function IOLinesTab({ ioLines, defaults, disabled, onChange }: IOLinesTab
           step={1}
           disabled={disabled}
           value={westLen}
-          onChange={(e) => onChange(northLen, Number(e.target.value))}
+          onChange={(e) => onChange({ westLen: Number(e.target.value) })}
         />
       </label>
 
