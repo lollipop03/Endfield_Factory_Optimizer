@@ -1,16 +1,21 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createOptimizerBackend } from './api/optimizerClient';
-import {
-  applyLiveFrameToState,
-  type Catalog,
-  type OptimizerBackend,
-  type SessionState,
+import { FactoryCanvas } from './components/FactoryCanvas';
+import type {
+  Catalog,
+  LiveFrame,
+  OptimizerBackend,
+  SessionState,
 } from './types/optimizer';
 
 export default function App() {
   const backendRef = useRef<OptimizerBackend | null>(null);
+  const liveListenersRef = useRef(new Set<(frame: LiveFrame) => void>());
+
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [session, setSession] = useState<SessionState | null>(null);
+  const [selectedNodeId, setSelectedNodeId] = useState<number | null>(null);
+  const [draggingFacilityType, setDraggingFacilityType] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -18,7 +23,9 @@ export default function App() {
     backendRef.current = backend;
 
     const unsubLive = backend.onLiveFrame((frame) => {
-      setSession((prev) => (prev ? applyLiveFrameToState(prev, frame) : prev));
+      for (const listener of liveListenersRef.current) {
+        listener(frame);
+      }
     });
     const unsubState = backend.onStateChange((next) => {
       setSession(next);
@@ -42,6 +49,48 @@ export default function App() {
     };
   }, []);
 
+  const subscribeLiveFrame = useCallback((listener: (frame: LiveFrame) => void) => {
+    liveListenersRef.current.add(listener);
+    return () => {
+      liveListenersRef.current.delete(listener);
+    };
+  }, []);
+
+  const handleAddFacility = useCallback((typeId: string, gx: number, gy: number) => {
+    backendRef.current?.addFacility(typeId, gx, gy).then(({ id, state }) => {
+      setSession(state);
+      setSelectedNodeId(id);
+    });
+  }, []);
+
+  const handleMoveFacility = useCallback((nodeId: number, gx: number, gy: number) => {
+    backendRef.current?.moveFacility(nodeId, gx, gy).then(setSession);
+  }, []);
+
+  const handleRotateFacility = useCallback((nodeId: number) => {
+    backendRef.current?.rotateFacility(nodeId).then(setSession);
+  }, []);
+
+  const handleRemoveFacility = useCallback((nodeId: number) => {
+    backendRef.current?.removeFacility(nodeId).then(setSession);
+  }, []);
+
+  const handleAddConnection = useCallback(
+    (srcNodeId: number, srcPortIdx: number, dstNodeId: number, dstPortIdx: number) => {
+      backendRef.current
+        ?.addConnection(srcNodeId, srcPortIdx, dstNodeId, dstPortIdx)
+        .then(setSession);
+    },
+    [],
+  );
+
+  const handleRemoveConnectionsOnPort = useCallback(
+    (nodeId: number, portIdx: number, isOutput: boolean) => {
+      backendRef.current?.removeConnectionsOnPort(nodeId, portIdx, isOutput).then(setSession);
+    },
+    [],
+  );
+
   if (error) {
     return (
       <div className="app-loading">
@@ -61,13 +110,21 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <div className="app-loading">
-        <h1>Endfield Factory Optimizer</h1>
-        <p>
-          WASM Ready &middot; {catalog.counts.facilities} facilities &middot;{' '}
-          {session.grid.width}&times;{session.grid.height} grid
-        </p>
-      </div>
+      <FactoryCanvas
+        catalog={catalog}
+        session={session}
+        subscribeLiveFrame={subscribeLiveFrame}
+        draggingFacilityType={draggingFacilityType}
+        selectedNodeId={selectedNodeId}
+        onSelectNode={setSelectedNodeId}
+        onAddFacility={handleAddFacility}
+        onMoveFacility={handleMoveFacility}
+        onRotateFacility={handleRotateFacility}
+        onRemoveFacility={handleRemoveFacility}
+        onAddConnection={handleAddConnection}
+        onRemoveConnectionsOnPort={handleRemoveConnectionsOnPort}
+        onClearPaletteDrag={() => setDraggingFacilityType(null)}
+      />
     </div>
   );
 }
