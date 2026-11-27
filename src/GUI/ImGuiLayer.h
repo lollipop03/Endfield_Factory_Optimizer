@@ -7,20 +7,21 @@
 #include "../Optimizer/CompactorSA.h"
 #include "../Optimizer/Router.h"
 #include "../Optimizer/CompactorMT.h"
+#include "../Optimizer/StateHelpers.h"
 #include <vector>
 
 /** @brief ImGui control panel for adjusting optimizer parameters and triggering actions. */
 class ImGuiLayer {
 public:
-    // SA parameters (exposed for sliders)
+    // SA parameters (initialized from shared OptimizerHelpers::Defaults)
     CompactorSA::SAConfig saConfig;
-    int stepsPerFrame = 50;
-    int threadCount = 4;
+    int stepsPerFrame = OptimizerHelpers::Defaults::STEPS_PER_FRAME;
+    int threadCount = OptimizerHelpers::Defaults::DEFAULT_GUI_THREADS;
     bool requestParallel = false;
 
     // Grid parameters
-    int gridWidth = 30;
-    int gridHeight = 30;
+    int gridWidth = OptimizerHelpers::Defaults::GRID_WIDTH;
+    int gridHeight = OptimizerHelpers::Defaults::GRID_HEIGHT;
 
     // Actions requested by user
     bool requestStart = false;
@@ -34,8 +35,8 @@ public:
     // Track if current result is stale
     bool isStale = true;
     bool boundsChanged = false;
-    bool autoShrink = true;
-    bool enableLP = false;
+    bool autoShrink = OptimizerHelpers::Defaults::AUTO_SHRINK;
+    bool enableLP = OptimizerHelpers::Defaults::ENABLE_LP;
 
     char filename[128] = "layout.json";
 
@@ -47,12 +48,13 @@ public:
     std::string dragFacilityId;
     Vector2 dropPos = {0, 0};
 
-    // --- IO Line Config (Vally IV) ---
+    // --- IO Line Config (Valley IV) ---
     IOLineConfig ioLineConfig;
     bool ioLineConfigChanged = false;
 
     /** @brief Renders the floating ImGui interface with control widgets. */
     void render(const CompactorSA& sa, const CompactorMT& mt, const FixedOutlineGrid& grid,
                 const std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets,
-                const std::vector<RoutedNet>& routedNets);
+                const std::vector<RoutedNet>& routedNets,
+                bool parallelRunning = false);
 };

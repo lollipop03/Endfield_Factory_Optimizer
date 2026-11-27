@@ -37,14 +37,21 @@ public:
      * @return true if workers are active
      */
     [[nodiscard]] bool isRunning() const noexcept { 
-        return isParallelRunning.load(std::memory_order_relaxed); 
+        return isParallelRunning.load(std::memory_order_acquire); 
     }
     
     /**
      * @brief Requests all worker threads to stop gracefully.
      */
     void stop() noexcept { 
-        requestAbort.store(true, std::memory_order_relaxed); 
+        requestAbort.store(true, std::memory_order_release); 
+    }
+
+    /**
+     * @brief Clears any pending abort flag before launching a new parallel run.
+     */
+    void clearAbort() noexcept {
+        requestAbort.store(false, std::memory_order_release);
     }
     
     /**

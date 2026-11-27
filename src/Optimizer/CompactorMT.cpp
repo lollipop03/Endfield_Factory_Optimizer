@@ -18,48 +18,29 @@ void CompactorMT::runParallel(CompactorSA& sa, int nthreads, int totalSteps) {
         return; // Invalid state, cannot run
     }
     
-    if (isParallelRunning.load(std::memory_order_relaxed)) {
+    if (isParallelRunning.exchange(true, std::memory_order_acq_rel)) {
         return; // Already running
+    }
+
+    if (requestAbort.load(std::memory_order_acquire)) {
+        isParallelRunning.store(false, std::memory_order_release);
+        return;
     }
 
     // hardware_concurrency() can return 0; ensure we have a valid upper bound
     const int maxThreads = std::max(1u, std::thread::hardware_concurrency());
     threadCount = std::clamp(nthreads, 1, maxThreads);
-    isParallelRunning.store(true, std::memory_order_relaxed);
-    requestAbort.store(false, std::memory_order_relaxed);
-    
-    // Initialize state for parallel run
-    sa.temperature = sa.config.initialTemp;
-    sa.iterationCount.store(0, std::memory_order_relaxed);
-    
-    // Preserve existing best state (even if marked stale), or save current state if valid
-    // (Don't unconditionally clear - we may already have a loaded solution from previous run)
-    // NOTE: Don't call sa.refreshState() here if currentState was just restored from bestState
-    // because refreshState() recalculates routing which is non-deterministic and will destroy
-    // the loaded solution. The caller (HeadlessRunner) should ensure currentState is in sync.
-    sa.refreshState();
-    if (sa.bestState.nodes.empty() || sa.currentState.energy < sa.bestState.energy) {
-        sa.bestState = sa.currentState;
-    }
-    
-    if (sa.currentState.isValid()) {
-        bool updateValid = sa.bestValidState.nodes.empty();
-        if (!updateValid) {
-            int curArea = sa.currentState.gridW * sa.currentState.gridH;
-            int bestArea = sa.bestValidState.gridW * sa.bestValidState.gridH;
-            if (curArea < bestArea || (curArea == bestArea && sa.currentState.energy < sa.bestValidState.energy)) {
-                updateValid = true;
-            }
-        }
-        if (updateValid) sa.bestValidState = sa.currentState;
-    }
+
+    // Initialize state, snapshot, and best states atomically under stateMutex
+    sa.prepareParallelRun();
 
     // Pre-allocate worker states (avoids allocation during optimization)
     workerStates.clear();
     workerStates.reserve(threadCount);
     for (int i = 0; i < threadCount; ++i) {
         auto state = std::make_unique<CompactorSA::ThreadState>();
-        state->copyFrom(sa.currentState);
+        float initT = 0.0f;
+        sa.syncPull(*state, initT);
         workerStates.push_back(std::move(state));
     }
 
@@ -70,7 +51,7 @@ void CompactorMT::runParallel(CompactorSA& sa, int nthreads, int totalSteps) {
         workerThreads.reserve(threadCount);
         
         std::random_device rd;
-        const int stepsPerThread = totalSteps / threadCount;
+        const int stepsPerThread = std::max(1, (totalSteps + threadCount - 1) / threadCount);
         
         for (int i = 0; i < threadCount; ++i) {
             const int seed = static_cast<int>(rd()) + i; // Unique seed per thread
@@ -95,8 +76,6 @@ void CompactorMT::runParallel(CompactorSA& sa, int nthreads, int totalSteps) {
         }
         workerThreads.clear();
     }
-
-    isParallelRunning.store(false, std::memory_order_relaxed);
     
     // Workers might have found better states after their last syncPush, 
     // but they used syncPush right before exiting their loops, so global bestState and bestValidState are accurate.
@@ -110,20 +89,15 @@ void CompactorMT::runParallel(CompactorSA& sa, int nthreads, int totalSteps) {
     }
 #endif
     
-    // Restore best state to current state (matches single-SA behavior)
+    // Restore best state and grid dimensions atomically before signaling completion
     sa.stopAndRestoreBest();
-    
-    // Also restore grid dimensions from bestValidState (critical for GUI/CLI consistency)
-    if (sa.grid && sa.hasBestValidState() && sa.bestValidState.gridW > 0 && sa.bestValidState.gridH > 0) {
-        sa.grid->width = sa.bestValidState.gridW;
-        sa.grid->height = sa.bestValidState.gridH;
-        DEBUG_LOG("MT-SA", "Restored grid dimensions to " << sa.bestValidState.gridW << "x" << sa.bestValidState.gridH);
-    }
+    requestAbort.store(false, std::memory_order_release);
+    isParallelRunning.store(false, std::memory_order_release);
 }
 
 void CompactorMT::stopAndWait() {
     // Request stop
-    requestAbort.store(true, std::memory_order_relaxed);
+    requestAbort.store(true, std::memory_order_release);
     
     // Wait for threads to finish
     std::lock_guard<std::mutex> lock(threadManagementMutex);
@@ -133,9 +107,6 @@ void CompactorMT::stopAndWait() {
         }
     }
     workerThreads.clear();
-    
-    // Ensure flag is cleared
-    isParallelRunning.store(false, std::memory_order_relaxed);
 }
 
 void CompactorMT::getLatestNodes(const CompactorSA& sa, std::vector<FacilityNode>& outNodes) const {
@@ -153,12 +124,12 @@ void CompactorMT::parallelWorker(CompactorSA& sa, int seed, int stepsPerThread, 
     // Initial state pull from main SA
     sa.syncPull(local, localT);
 
-    // Distributed cooling: each thread applies cooling^(1/nthreads) per step
-    const float kthread = std::pow(sa.config.coolingRate, 1.0f / threadCount);
+    // Distributed cooling: N threads advance N total steps per per-thread step, so cool by r^N per step
+    const float kthread = std::pow(sa.config.coolingRate, static_cast<float>(threadCount));
 
     int stepsCompleted = 0;
     
-    while (!requestAbort.load(std::memory_order_relaxed) && stepsCompleted < stepsPerThread) {
+    while (!requestAbort.load(std::memory_order_acquire) && stepsCompleted < stepsPerThread) {
         // Periodic synchronization with main SA state
         if (stepsCompleted % SYNC_INTERVAL == 0) {
             sa.syncPull(local, localT);
@@ -168,28 +139,29 @@ void CompactorMT::parallelWorker(CompactorSA& sa, int seed, int stepsPerThread, 
         }
 
         // Inner optimization loop (batch of moves before next sync)
-        for (int r = 0; r < SYNC_INTERVAL && stepsCompleted < stepsPerThread; ++r) {
+        int uncooledSteps = 0;
+        for (int r = 0; r < SYNC_INTERVAL && stepsCompleted < stepsPerThread && !requestAbort.load(std::memory_order_relaxed); ++r) {
             const int64_t preEnergy = local.energy;
+            const bool wasValid = local.isValid();
             
             // Perform local perturbation
             sa.perturbLocal(local, localT, localRng, &localRouteCache);
             
-            // Apply distributed cooling
+            // Apply local cooling approximation within the batch
             localT *= kthread;
             
             ++stepsCompleted;
+            ++uncooledSteps;
             sa.iterationCount.fetch_add(1, std::memory_order_relaxed);
 
-            // If we found improvement, push it to global state
-            if (local.energy < preEnergy) {
-                sa.syncPush(local, localT);
+            // Push improvements or newly-found valid states to global state
+            if (local.energy < preEnergy || (!wasValid && local.isValid())) {
+                sa.syncPush(local, uncooledSteps);
+                uncooledSteps = 0;
             }
         }
         
-        // Sync final state after batch
-        // Note: local state is already being read by getLatestNodes, which holds workerStatesMutex
-        // We don't need to lock here because workerStates[i] IS local, passed by reference
-        // The mutex in getLatestNodes protects the read from concurrent modifications
-        sa.syncPush(local, localT);
+        // Sync final state and any remaining cooling steps after batch
+        sa.syncPush(local, uncooledSteps);
     }
 }
