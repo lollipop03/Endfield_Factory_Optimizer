@@ -1,3 +1,7 @@
+/**
+ * @file CompactorMT.h
+ * @brief Multi-threaded cooperative Simulated Annealing wrapper for CompactorSA.
+ */
 #pragma once
 #include "optimizer/CompactorSA.h"
 #include <vector>

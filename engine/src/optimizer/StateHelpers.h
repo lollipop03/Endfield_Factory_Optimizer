@@ -146,7 +146,7 @@ bool restoreBestStateFromMetadata(CompactorSA& sa,
  * @brief Unified optimization session shared by CLI and GUI for identical behavior.
  *
  * Centralizes layout load/save, optimizer lifecycle (ST-SA & MT-SA), auto-shrink,
- * post-optimization LP compaction, routing recalculation, and dynamic port write-back.
+ * in-progress and post-optimization LP compaction, routing recalculation, and dynamic port write-back.
  */
 class OptimizerSession {
 public:

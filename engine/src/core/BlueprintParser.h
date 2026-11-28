@@ -1,3 +1,7 @@
+/**
+ * @file BlueprintParser.h
+ * @brief JSON serialization and deserialization for factory layouts and optimizer metadata.
+ */
 #pragma once
 #include "core/FacilityNode.h"
 #include "core/LogicNet.h"

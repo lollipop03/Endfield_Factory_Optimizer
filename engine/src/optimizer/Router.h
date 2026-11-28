@@ -1,3 +1,7 @@
+/**
+ * @file Router.h
+ * @brief Orthogonal A* conveyor belt router and endpoint-keyed LRU route cache.
+ */
 #pragma once
 #include "core/FacilityNode.h"
 #include "core/LogicNet.h"

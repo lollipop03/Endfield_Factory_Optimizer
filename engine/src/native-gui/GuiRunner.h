@@ -1,3 +1,7 @@
+/**
+ * @file GuiRunner.h
+ * @brief Entry point declaration for native Raylib/ImGui interactive mode.
+ */
 #pragma once
 
 #include "cli/Arguments.h"

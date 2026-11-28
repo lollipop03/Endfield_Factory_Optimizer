@@ -1,3 +1,7 @@
+/**
+ * @file GameData.h
+ * @brief Static game catalog definitions (facilities, recipes, items) and singleton loader.
+ */
 #pragma once
 #include <string>
 #include <vector>

@@ -1,3 +1,7 @@
+/**
+ * @file Arguments.h
+ * @brief Command-line argument parsing, validation, and help declarations.
+ */
 #pragma once
 
 #include "optimizer/StateHelpers.h"

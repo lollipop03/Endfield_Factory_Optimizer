@@ -1,3 +1,7 @@
+/**
+ * @file CompactorSA.h
+ * @brief Simulated Annealing core optimization engine and layout state definitions.
+ */
 #pragma once
 #include "core/FacilityNode.h"
 #include "core/LogicNet.h"
