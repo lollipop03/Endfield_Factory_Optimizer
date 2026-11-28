@@ -6,7 +6,6 @@
 #include "native-gui/GuiRunner.h"
 #include "native-gui/AppWindow.h"
 #include "native-gui/ImGuiLayer.h"
-#include "native-gui/EventHandlers.h"
 #include "core/GameData.h"
 #include "core/Debug.h"
 #include "optimizer/StateHelpers.h"
@@ -19,7 +18,6 @@
 #include <cstdio>
 
 using namespace OptimizerHelpers;
-using namespace GUIHandlers;
 
 namespace GUI {
 
@@ -207,22 +205,38 @@ int run(const CLI::Arguments& args) {
         }
 
         // Process drag-and-drop connections
-        if (processConnectionRequest(session.nodes, session.nets, appWindow.reqConnect)) {
-            session.refreshOptimizer(/*clearBestStates=*/true);
-            gui.isStale = true;
+        if (appWindow.reqConnect.active()) {
+            const auto req = appWindow.reqConnect;
+            appWindow.reqConnect.clear();
+            if (req.srcNodeIdx >= 0 && req.srcNodeIdx < static_cast<int>(session.nodes.size()) &&
+                req.dstNodeIdx >= 0 && req.dstNodeIdx < static_cast<int>(session.nodes.size())) {
+                if (session.addConnection(session.nodes[req.srcNodeIdx].id, req.srcPortIdx,
+                                          session.nodes[req.dstNodeIdx].id, req.dstPortIdx)) {
+                    gui.isStale = true;
+                }
+            }
         }
 
         // Process deletion of connections via right-click
-        if (processDeleteRequest(session.nodes, session.nets, appWindow.reqDelete)) {
-            session.refreshOptimizer(/*clearBestStates=*/true);
-            gui.isStale = true;
+        if (appWindow.reqDelete.active()) {
+            const auto req = appWindow.reqDelete;
+            appWindow.reqDelete.clear();
+            if (req.nodeIdx >= 0 && req.nodeIdx < static_cast<int>(session.nodes.size())) {
+                if (session.removeConnectionsOnPort(session.nodes[req.nodeIdx].id, req.portIdx, req.isOutput)) {
+                    gui.isStale = true;
+                }
+            }
         }
 
         // Process rotation of facility via right-click
-        if (processRotateRequest(session.nodes, appWindow.reqRotate)) {
-            // Rotation is NOT a structural change - bestState remains valid
-            session.refreshOptimizer(/*clearBestStates=*/false);
-            gui.isStale = true;
+        if (appWindow.reqRotate.active()) {
+            const auto req = appWindow.reqRotate;
+            appWindow.reqRotate.clear();
+            if (req.nodeIdx >= 0 && req.nodeIdx < static_cast<int>(session.nodes.size())) {
+                if (session.rotateFacility(session.nodes[req.nodeIdx].id)) {
+                    gui.isStale = true;
+                }
+            }
         }
 
         // --- Render ---

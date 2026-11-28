@@ -148,7 +148,6 @@ if(NOT EMSCRIPTEN)
 
         list(APPEND APP_SOURCES
             ${ENGINE_SRC_DIR}/native-gui/AppWindow.cpp
-            ${ENGINE_SRC_DIR}/native-gui/EventHandlers.cpp
             ${ENGINE_SRC_DIR}/native-gui/GuiRunner.cpp
             ${ENGINE_SRC_DIR}/native-gui/ImGuiLayer.cpp
         )
