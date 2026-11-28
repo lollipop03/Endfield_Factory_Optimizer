@@ -11,11 +11,18 @@
 #include "optimizer/ConstraintGeometry.h"
 #include "optimizer/Router.h"
 
-#include <cassert>
 #include <cstdlib>
 #include <iostream>
 #include <string>
 #include <vector>
+
+#define CHECK(cond)                                                                                   \
+    do {                                                                                              \
+        if (!(cond)) {                                                                                \
+            std::cerr << "CHECK failed at " << __FILE__ << ":" << __LINE__ << ": " #cond << "\n";    \
+            std::exit(1);                                                                             \
+        }                                                                                             \
+    } while (0)
 
 namespace {
 
@@ -53,15 +60,15 @@ void verifyLayoutValid(const std::vector<FacilityNode>& nodes,
                        int gridH,
                        const IOLineConfig* ioCfg,
                        bool enableDynamicPorts = true) {
-    assert(calcOverlapArea(nodes) == 0);
+    CHECK(calcOverlapArea(nodes) == 0);
     for (const auto& n : nodes) {
-        assert(n.x >= 0 && n.y >= 0);
-        assert(n.x + n.getW() <= gridW && n.y + n.getH() <= gridH);
+        CHECK(n.x >= 0 && n.y >= 0);
+        CHECK(n.x + n.getW() <= gridW && n.y + n.getH() <= gridH);
     }
-    assert(calcPowerPenalty(nodes) == 0);
-    assert(calcIOLinePenalty(nodes, ioCfg) == 0);
+    CHECK(calcPowerPenalty(nodes) == 0);
+    CHECK(calcIOLinePenalty(nodes, ioCfg) == 0);
     auto routes = Router::routeAll(nodes, nets, gridW, gridH, 10.0f, enableDynamicPorts, nullptr);
-    assert(areAllRoutesValid(routes, nets.size()));
+    CHECK(areAllRoutesValid(routes, nets.size()));
 }
 
 void testBasicCompaction() {
@@ -74,7 +81,7 @@ void testBasicCompaction() {
         {0, 1, "manual_link", 0, 0},
     };
     auto initRoutes = Router::routeAll(nodes, nets, 20, 20, 10.0f, true, nullptr);
-    assert(areAllRoutesValid(initRoutes, nets.size()));
+    CHECK(areAllRoutesValid(initRoutes, nets.size()));
 
     CompactorLP::Options opts;
     opts.initialRoutes = &initRoutes;
@@ -85,9 +92,9 @@ void testBasicCompaction() {
     opts.mode = CompactorLP::Mode::FullFinal;
 
     const auto res = CompactorLP::compact(nodes, nets, opts);
-    assert(res.valid);
-    assert(res.improved);
-    assert(res.gridW * res.gridH < 20 * 20);
+    CHECK(res.valid);
+    CHECK(res.improved);
+    CHECK(res.gridW * res.gridH < 20 * 20);
     verifyLayoutValid(nodes, nets, res.gridW, res.gridH, nullptr);
     std::cout << "[PASS] testBasicCompaction (" << res.gridW << "x" << res.gridH << ")\n";
 }
@@ -105,7 +112,7 @@ void testWestBoundaryAndCornerPortGuard() {
         {0, 1, "manual_link", 0, 0},
     };
     auto initRoutes = Router::routeAll(nodes, nets, 16, 16, 10.0f, false, nullptr);
-    assert(areAllRoutesValid(initRoutes, nets.size()));
+    CHECK(areAllRoutesValid(initRoutes, nets.size()));
 
     CompactorLP::Options opts;
     opts.initialRoutes = &initRoutes;
@@ -117,9 +124,9 @@ void testWestBoundaryAndCornerPortGuard() {
     opts.mode = CompactorLP::Mode::FullFinal;
 
     const auto res = CompactorLP::compact(nodes, nets, opts);
-    assert(res.valid);
-    assert(res.improved);
-    assert(nodes[0].x >= 1 && nodes[1].x >= 1);
+    CHECK(res.valid);
+    CHECK(res.improved);
+    CHECK(nodes[0].x >= 1 && nodes[1].x >= 1);
     verifyLayoutValid(nodes, nets, res.gridW, res.gridH, nullptr, false);
     std::cout << "[PASS] testWestBoundaryAndCornerPortGuard (" << res.gridW << "x" << res.gridH << ")\n";
 }
@@ -137,7 +144,7 @@ void testPylonPowerPullAlong() {
     };
     std::vector<LogicNet> nets;
 
-    assert(calcPowerPenalty(nodes) == 0);
+    CHECK(calcPowerPenalty(nodes) == 0);
 
     CompactorLP::Options opts;
     opts.gridW = 20;
@@ -147,11 +154,11 @@ void testPylonPowerPullAlong() {
     opts.mode = CompactorLP::Mode::FullFinal;
 
     const auto res = CompactorLP::compact(nodes, nets, opts);
-    assert(res.valid);
-    assert(res.improved);
-    assert(calcPowerPenalty(nodes) == 0);
-    assert(nodes[3].x == 9);
-    assert(nodes[4].x >= 3); // Pylon held >= 3 so 2x2 range [x-5, x+7) covers x=9
+    CHECK(res.valid);
+    CHECK(res.improved);
+    CHECK(calcPowerPenalty(nodes) == 0);
+    CHECK(nodes[3].x == 9);
+    CHECK(nodes[4].x >= 3); // Pylon held >= 3 so 2x2 range [x-5, x+7) covers x=9
     verifyLayoutValid(nodes, nets, res.gridW, res.gridH, nullptr);
     std::cout << "[PASS] testPylonPowerPullAlong (pylon.x=" << nodes[4].x
               << ", box=" << res.gridW << "x" << res.gridH << ")\n";
@@ -175,10 +182,10 @@ void testValleyIOConstraints() {
         {0, 1, "manual_link", 0, 0},
         {1, 2, "manual_link", 0, 0},
     };
-    assert(isValidWestValleyAttachment(nodes[0], io));
-    assert(isValidNorthValleyAttachment(nodes[2], io));
+    CHECK(isValidWestValleyAttachment(nodes[0], io));
+    CHECK(isValidNorthValleyAttachment(nodes[2], io));
     auto initRoutes = Router::routeAll(nodes, nets, 20, 20, 10.0f, true, nullptr);
-    assert(areAllRoutesValid(initRoutes, nets.size()));
+    CHECK(areAllRoutesValid(initRoutes, nets.size()));
 
     CompactorLP::Options opts;
     opts.initialRoutes = &initRoutes;
@@ -190,11 +197,11 @@ void testValleyIOConstraints() {
     opts.mode = CompactorLP::Mode::FullFinal;
 
     const auto res = CompactorLP::compact(nodes, nets, opts);
-    assert(res.valid);
-    assert(res.improved);
-    assert(res.gridW * res.gridH < 20 * 20);
-    assert(isValidWestValleyAttachment(nodes[0], io));
-    assert(isValidNorthValleyAttachment(nodes[2], io));
+    CHECK(res.valid);
+    CHECK(res.improved);
+    CHECK(res.gridW * res.gridH < 20 * 20);
+    CHECK(isValidWestValleyAttachment(nodes[0], io));
+    CHECK(isValidNorthValleyAttachment(nodes[2], io));
     verifyLayoutValid(nodes, nets, res.gridW, res.gridH, &io);
     std::cout << "[PASS] testValleyIOConstraints (" << res.gridW << "x" << res.gridH << ")\n";
 }
@@ -216,10 +223,10 @@ void testWolongDepotBusCoupling() {
         {2, 3, "manual_link", 0, 0},
     };
 
-    assert(calcIOLinePenalty(nodes, &io) == 0);
-    assert(calcPowerPenalty(nodes) == 0);
+    CHECK(calcIOLinePenalty(nodes, &io) == 0);
+    CHECK(calcPowerPenalty(nodes) == 0);
     auto initRoutes = Router::routeAll(nodes, nets, 24, 20, 10.0f, true, nullptr);
-    assert(areAllRoutesValid(initRoutes, nets.size()));
+    CHECK(areAllRoutesValid(initRoutes, nets.size()));
 
     CompactorLP::Options opts;
     opts.initialRoutes = &initRoutes;
@@ -231,10 +238,10 @@ void testWolongDepotBusCoupling() {
     opts.mode = CompactorLP::Mode::FullFinal;
 
     const auto res = CompactorLP::compact(nodes, nets, opts);
-    assert(res.valid);
-    assert(res.improved);
-    assert(res.gridW * res.gridH < 24 * 20);
-    assert(calcIOLinePenalty(nodes, &io) == 0);
+    CHECK(res.valid);
+    CHECK(res.improved);
+    CHECK(res.gridW * res.gridH < 24 * 20);
+    CHECK(calcIOLinePenalty(nodes, &io) == 0);
     verifyLayoutValid(nodes, nets, res.gridW, res.gridH, &io);
     std::cout << "[PASS] testWolongDepotBusCoupling (" << res.gridW << "x" << res.gridH << ")\n";
 }
@@ -252,7 +259,7 @@ void testPerimeterEastBeltPreservation() {
     };
 
     auto initRoutes = Router::routeAll(nodes, nets, 10, 12, 10.0f, false, nullptr);
-    assert(areAllRoutesValid(initRoutes, nets.size()));
+    CHECK(areAllRoutesValid(initRoutes, nets.size()));
 
     CompactorLP::Options opts;
     opts.initialRoutes = &initRoutes;
@@ -264,9 +271,9 @@ void testPerimeterEastBeltPreservation() {
     opts.mode = CompactorLP::Mode::FullFinal;
 
     const auto res = CompactorLP::compact(nodes, nets, opts);
-    assert(res.valid);
-    assert(res.improved);
-    assert(res.gridW >= 4); // Must not clip East perimeter belt at x=3
+    CHECK(res.valid);
+    CHECK(res.improved);
+    CHECK(res.gridW >= 4); // Must not clip East perimeter belt at x=3
     verifyLayoutValid(nodes, nets, res.gridW, res.gridH, nullptr, false);
     std::cout << "[PASS] testPerimeterEastBeltPreservation (" << res.gridW << "x" << res.gridH << ")\n";
 }
@@ -287,9 +294,9 @@ void testFastInProgressZeroMoveFastPath() {
     opts.mode = CompactorLP::Mode::FastInProgress;
 
     const auto res = CompactorLP::compact(nodes, nets, opts);
-    assert(res.valid);
-    assert(!res.improved);
-    assert(res.routerCalls == 0);
+    CHECK(res.valid);
+    CHECK(!res.improved);
+    CHECK(res.routerCalls == 0);
     std::cout << "[PASS] testFastInProgressZeroMoveFastPath (routerCalls=0)\n";
 }
 
@@ -303,7 +310,7 @@ void testFastInProgressCompactsSlack() {
         {0, 1, "manual_link", 0, 0},
     };
     auto initRoutes = Router::routeAll(nodes, nets, 16, 16, 10.0f, true, nullptr);
-    assert(areAllRoutesValid(initRoutes, nets.size()));
+    CHECK(areAllRoutesValid(initRoutes, nets.size()));
 
     CompactorLP::Options opts;
     opts.initialRoutes = &initRoutes;
@@ -314,10 +321,10 @@ void testFastInProgressCompactsSlack() {
     opts.mode = CompactorLP::Mode::FastInProgress;
 
     const auto res = CompactorLP::compact(nodes, nets, opts);
-    assert(res.valid);
-    assert(res.improved);
-    assert(res.gridW * res.gridH < 16 * 16);
-    assert(res.routerCalls <= 3);
+    CHECK(res.valid);
+    CHECK(res.improved);
+    CHECK(res.gridW * res.gridH < 16 * 16);
+    CHECK(res.routerCalls <= 3);
     verifyLayoutValid(nodes, nets, res.gridW, res.gridH, nullptr);
     std::cout << "[PASS] testFastInProgressCompactsSlack (" << res.gridW << "x" << res.gridH
               << ", routerCalls=" << res.routerCalls << ")\n";
