@@ -152,8 +152,8 @@ void printHelp() {
     std::cout << "  --height H                Grid height (default: " << GRID_HEIGHT << ")\n";
     std::cout << "  --auto-shrink             Enable automatic grid shrinking (default)\n";
     std::cout << "  --no-auto-shrink          Disable automatic grid shrinking\n";
-    std::cout << "  --enable-lp               Enable LP compaction after SA\n";
-    std::cout << "  --disable-lp              Disable LP compaction after SA (default)\n";
+    std::cout << "  --enable-lp               Enable LP compaction during and after SA (default)\n";
+    std::cout << "  --disable-lp              Disable LP compaction\n";
     std::cout << "  --enable-dynamic-ports    Enable dynamic port routing (default)\n";
     std::cout << "  --disable-dynamic-ports   Disable dynamic port routing\n";
     std::cout << "  --threads N               Use MT-SA with N threads (default: 0 = ST-SA in headless; GUI default: "

@@ -60,7 +60,7 @@ namespace Defaults {
 
     // Feature flag defaults (matches GUI)
     inline constexpr bool AUTO_SHRINK = true;
-    inline constexpr bool ENABLE_LP = false;
+    inline constexpr bool ENABLE_LP = true;
     inline constexpr bool ENABLE_DYNAMIC_PORTS = true;
 
     // IO line length bounds
