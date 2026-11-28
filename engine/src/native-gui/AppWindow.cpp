@@ -30,10 +30,12 @@ static Vector2 getPortCenter(const FacilityNode& n, const Port& p) {
     return {cx, cy};
 }
 
-static int hitPort(const FacilityNode& n, float gx, float gy, bool isOutput) {
+static int hitPort(const FacilityNode& n, float gx, float gy, bool isOutput,
+                   const TransportKind* requiredKind = nullptr) {
     auto ports = isOutput ? n.getWorldOutputs() : n.getWorldInputs();
     const float hitRadius = getPortHitRadiusCells(n);
     for (size_t i = 0; i < ports.size(); ++i) {
+        if (requiredKind && ports[i].kind != *requiredKind) continue;
         Vector2 c = getPortCenter(n, ports[i]);
         if ((gx - c.x) * (gx - c.x) + (gy - c.y) * (gy - c.y) < hitRadius * hitRadius) {
             return (int)i;
@@ -171,7 +173,7 @@ void AppWindow::handleLeftClickReleased(const std::vector<FacilityNode>& nodes, 
         int dstPortIdx = -1;
         for (int i = (int)nodes.size() - 1; i >= 0; i--) {
             const auto& n = nodes[i];
-            int portHit = hitPort(n, gx, gy, !interact.connectingSrcIsOutput);
+            int portHit = hitPort(n, gx, gy, !interact.connectingSrcIsOutput, &interact.connectingSrcKind);
             if (portHit != -1) {
                 dstNodeIdx = i;
                 dstPortIdx = portHit;
@@ -234,6 +236,11 @@ void AppWindow::handleLeftClickPressed(const std::vector<FacilityNode>& nodes, f
             interact.connectingSrcNodeIdx = clickedNodeIdx;
             interact.connectingSrcPortIdx = clickedPortIdx;
             interact.connectingSrcIsOutput = isOut;
+            const auto ports = isOut ? nodes[clickedNodeIdx].getWorldOutputs()
+                                     : nodes[clickedNodeIdx].getWorldInputs();
+            interact.connectingSrcKind = (clickedPortIdx < (int)ports.size())
+                ? ports[clickedPortIdx].kind
+                : TransportKind::Conveyor;
         } else {
             interact.draggedNodeIdx = clickedNodeIdx;
         }
@@ -322,33 +329,39 @@ void AppWindow::drawFacilities(const std::vector<FacilityNode>& nodes) {
         int textW = MeasureText(label, fontSize);
         DrawText(label, (int)(pos.x + w/2.0f - textW/2.0f), (int)(pos.y + h/2.0f - fontSize/2.0f), fontSize, WHITE);
 
-        // Draw Pylon supply range (12x12 blue boundary)
-        if (n.typeId == PYLON_ID) {
-            float range = PYLON_RANGE;
-            float cx = n.centerX();
-            float cy = n.centerY();
-            
-            Vector2 rangeTL = gridToScreen(cx - range, cy - range);
-            Vector2 rangeBR = gridToScreen(cx + range, cy + range);
-            
+        // Draw Pylon supply range (12x12 blue boundary) for Electric & Xiranite Pylons
+        const int reach = (ft && ft->powerSupplyReach > 0)
+            ? ft->powerSupplyReach
+            : (isPowerPylonType(n.typeId) ? static_cast<int>(PYLON_RANGE) - 1 : 0);
+        if (reach > 0) {
+            Vector2 rangeTL = gridToScreen((float)(n.x - reach), (float)(n.y - reach));
+            Vector2 rangeBR = gridToScreen((float)(n.x + n.getW() + reach), (float)(n.y + n.getH() + reach));
+
             Color blueRange = {80, 160, 255, 40}; // subtle blue fill
             DrawRectangleV(rangeTL, {rangeBR.x - rangeTL.x, rangeBR.y - rangeTL.y}, blueRange);
             DrawRectangleLinesEx({rangeTL.x, rangeTL.y, rangeBR.x - rangeTL.x, rangeBR.y - rangeTL.y}, 2.0f, {100, 200, 255, 150});
         }
+
+        const float portSizeCells = getPortGuiSizeCells(n);
+        const float portSizePx = CELL_SIZE * portSizeCells;
 
         auto inPorts = n.getWorldInputs();
         const int hoveredInputIdx = hitPort(n, gx, gy, false);
         for (size_t i = 0; i < inPorts.size(); ++i) {
             const auto& p = inPorts[i];
             bool hovered = ((int)i == hoveredInputIdx);
-            Color col = {80, 220, 80, (unsigned char)(hovered ? 200 : 100)};
-
-            const float portSizeCells = getPortGuiSizeCells(n);
-            const float portSizePx = CELL_SIZE * portSizeCells;
             Vector2 c = getPortCenter(n, p);
-            Vector2 tl = gridToScreen(c.x - portSizeCells * 0.5f, c.y - portSizeCells * 0.5f);
-            DrawRectangleV(tl, {portSizePx, portSizePx}, col);
-            DrawRectangleLinesEx({tl.x, tl.y, portSizePx, portSizePx}, 1.5f, {50, 255, 50, 220});
+            if (p.kind == TransportKind::Pipe) {
+                Vector2 centerPx = gridToScreen(c.x, c.y);
+                float radius = portSizePx * 0.42f;
+                DrawCircleV(centerPx, radius, {34, 211, 238, (unsigned char)(hovered ? 215 : 120)});
+                DrawCircleLinesV(centerPx, radius, {103, 232, 249, 240});
+            } else {
+                Color col = {80, 220, 80, (unsigned char)(hovered ? 200 : 100)};
+                Vector2 tl = gridToScreen(c.x - portSizeCells * 0.5f, c.y - portSizeCells * 0.5f);
+                DrawRectangleV(tl, {portSizePx, portSizePx}, col);
+                DrawRectangleLinesEx({tl.x, tl.y, portSizePx, portSizePx}, 1.5f, {50, 255, 50, 220});
+            }
         }
 
         auto outPorts = n.getWorldOutputs();
@@ -356,14 +369,18 @@ void AppWindow::drawFacilities(const std::vector<FacilityNode>& nodes) {
         for (size_t i = 0; i < outPorts.size(); ++i) {
             const auto& p = outPorts[i];
             bool hovered = ((int)i == hoveredOutputIdx);
-            Color col = {220, 80, 80, (unsigned char)(hovered ? 200 : 100)};
-
-            const float portSizeCells = getPortGuiSizeCells(n);
-            const float portSizePx = CELL_SIZE * portSizeCells;
             Vector2 c = getPortCenter(n, p);
-            Vector2 tl = gridToScreen(c.x - portSizeCells * 0.5f, c.y - portSizeCells * 0.5f);
-            DrawRectangleV(tl, {portSizePx, portSizePx}, col);
-            DrawRectangleLinesEx({tl.x, tl.y, portSizePx, portSizePx}, 1.5f, {255, 50, 50, 220});
+            if (p.kind == TransportKind::Pipe) {
+                Vector2 centerPx = gridToScreen(c.x, c.y);
+                float radius = portSizePx * 0.42f;
+                DrawCircleV(centerPx, radius, {59, 130, 246, (unsigned char)(hovered ? 215 : 120)});
+                DrawCircleLinesV(centerPx, radius, {96, 165, 250, 240});
+            } else {
+                Color col = {220, 80, 80, (unsigned char)(hovered ? 200 : 100)};
+                Vector2 tl = gridToScreen(c.x - portSizeCells * 0.5f, c.y - portSizeCells * 0.5f);
+                DrawRectangleV(tl, {portSizePx, portSizePx}, col);
+                DrawRectangleLinesEx({tl.x, tl.y, portSizePx, portSizePx}, 1.5f, {255, 50, 50, 220});
+            }
         }
     }
 }
@@ -412,7 +429,10 @@ void AppWindow::drawConnections(const std::vector<FacilityNode>& nodes, const st
         }
 
         if (success) {
-            DrawLineEx(start, end, 1.0f, {255, 255, 100, 60});
+            Color hintCol = (net.transport == TransportKind::Pipe)
+                ? Color{56, 200, 255, 85}
+                : Color{255, 255, 100, 60};
+            DrawLineEx(start, end, 1.0f, hintCol);
         } else {
             Vector2 mid = {start.x, end.y};
             DrawLineEx(start, mid, 3.0f, {255, 50, 50, 200});
@@ -443,23 +463,38 @@ void AppWindow::drawConnections(const std::vector<FacilityNode>& nodes, const st
             }
         }
         Vector2 end = GetScreenToWorld2D(GetMousePosition(), camera);
-        DrawLineEx(start, end, 2.0f, {100, 200, 255, 180});
+        Color previewCol = (interact.connectingSrcKind == TransportKind::Pipe)
+            ? Color{40, 210, 255, 220}
+            : Color{170, 255, 110, 200};
+        DrawLineEx(start, end, 2.0f, previewCol);
     }
 }
 
 void AppWindow::drawRoutes(const std::vector<RoutedNet>& routedNets) {
-    for (const auto& rNet : routedNets) {
-        if (!rNet.success || rNet.path.size() < 2) continue;
-        
-        for (size_t i = 0; i < rNet.path.size() - 1; i++) {
-            Vector2 p1 = gridToScreen(rNet.path[i].x + 0.5f, rNet.path[i].y + 0.5f);
-            Vector2 p2 = gridToScreen(rNet.path[i+1].x + 0.5f, rNet.path[i+1].y + 0.5f);
-            DrawLineEx(p1, p2, 4.0f, {0, 255, 120, 200}); // Belt line
-            DrawCircleV(p1, 2.5f, {0, 200, 100, 255});    // Joint
+    auto drawLayer = [&](bool isPipeLayer) {
+        // Wider ground conveyor belts render underneath narrower overhead water pipes.
+        const float lineWidth = isPipeLayer ? 3.2f : 6.0f;
+        const float jointRadius = isPipeLayer ? 2.0f : 3.0f;
+        const Color lineColor = isPipeLayer ? Color{40, 205, 255, 240} : Color{0, 225, 115, 200};
+        const Color jointColor = isPipeLayer ? Color{125, 235, 255, 255} : Color{0, 195, 95, 240};
+
+        for (const auto& rNet : routedNets) {
+            if (!rNet.success || rNet.path.size() < 2) continue;
+            if ((rNet.transport == TransportKind::Pipe) != isPipeLayer) continue;
+
+            for (size_t i = 0; i < rNet.path.size() - 1; i++) {
+                Vector2 p1 = gridToScreen(rNet.path[i].x + 0.5f, rNet.path[i].y + 0.5f);
+                Vector2 p2 = gridToScreen(rNet.path[i+1].x + 0.5f, rNet.path[i+1].y + 0.5f);
+                DrawLineEx(p1, p2, lineWidth, lineColor);
+                DrawCircleV(p1, jointRadius, jointColor);
+            }
+            Vector2 pend = gridToScreen(rNet.path.back().x + 0.5f, rNet.path.back().y + 0.5f);
+            DrawCircleV(pend, jointRadius, jointColor);
         }
-        Vector2 pend = gridToScreen(rNet.path.back().x + 0.5f, rNet.path.back().y + 0.5f);
-        DrawCircleV(pend, 2.5f, {0, 200, 100, 255});
-    }
+    };
+
+    drawLayer(false); // Conveyor belts underneath
+    drawLayer(true);  // Water pipes on top
 }
 
 void AppWindow::drawDragPreview(const std::string& typeId) {
@@ -493,15 +528,40 @@ Color AppWindow::getFacilityColor(const std::string& typeId) const {
         {"ITEM_PORT_TOOLS_ASM_MC_1",   {200, 200, 100, 255}},   // yellow-green
         {"ITEM_PORT_DISMANTLER_1",     {255, 80, 80, 255}},     // red
         {"ITEM_PORT_LIQUID_CLEANER_1", {80, 200, 255, 255}},    // cyan
+        {"ITEM_PORT_LIQUID_PURIFIER_1",{56, 189, 248, 255}},    // sky cyan
         {"ITEM_PORT_MIX_POOL_1",       {150, 100, 200, 255}},   // lavender
+        {"ITEM_PORT_MIX_POOL_2",       {175, 115, 235, 255}},   // violet
         {"ITEM_PORT_THICKENER_1",      {200, 150, 100, 255}},   // tan
         {"ITEM_PORT_XIRANITE_OVEN_1",  {255, 50, 150, 255}},    // magenta
+        {"ITEM_PORT_PHASE_TRANS_1",    {45, 212, 191, 255}},    // teal
+        {"ITEM_PORT_PHASE_TRANS_2",    {20, 184, 166, 255}},    // dark teal
+        {"ITEM_PORT_GAS_REACTOR_1",    {129, 140, 248, 255}},   // indigo
+        {"ITEM_PORT_VAPORIZER_1",      {167, 139, 250, 255}},   // violet
+        {"ITEM_PORT_MAGIC_BALANCER_1", {244, 114, 182, 255}},   // rose
+        {"ITEM_PORT_PUMP_1",           {14, 165, 233, 255}},    // fluid pump
+        {"ITEM_PORT_PUMP_2",           {2, 132, 199, 255}},     // acid pump
+        {"ITEM_PORT_GAS_PUMP_1",       {99, 102, 241, 255}},    // gas extractor
+        {"ITEM_PORT_LIQUID_STORAGER_1",{56, 178, 172, 255}},    // fluid tank
+        {"ITEM_PORT_GAS_STORAGER_1",   {110, 120, 220, 255}},   // gas tank
+        {"ITEM_PORT_UDPIPE_LOADER_1",  {34, 197, 235, 255}},    // conduit inlet
+        {"ITEM_PORT_UDPIPE_LOADER_2",  {14, 165, 210, 255}},    // conduit inlet manifold
+        {"ITEM_PORT_UDPIPE_UNLOADER_1",{59, 130, 246, 255}},    // conduit outlet
+        {"ITEM_PORT_UDPIPE_UNLOADER_2",{37, 99, 235, 255}},     // conduit outlet manifold
+        {"ITEM_PORT_DUMPER_1",         {6, 182, 212, 255}},     // fluid supply unit
+        {"ITEM_PORT_SQUIRTER_1",       {103, 232, 249, 255}},   // sprinkler
         {"ITEM_PORT_POWER_DIFFUSER_1", {50, 150, 255, 255}},    // sky blue
+        {"ITEM_PORT_POWER_DIFFUSER_2", {96, 185, 255, 255}},    // xiranite pylon
+        {"ITEM_PORT_POWER_STA_1",      {250, 204, 21, 255}},    // thermal bank
         {"ITEM_PORT_LOG_HONGS_BUS_SOURCE", {255, 120, 180, 255}}, // depot bus port
         {"ITEM_PORT_LOG_HONGS_BUS", {220, 90, 150, 255}},         // depot bus section
         {LOG_BRIDGE_ID,                {80, 120, 255, 255}},    // belt bridge
         {LOG_CONVERGER_ID,             {255, 170, 60, 255}},    // converger
         {LOG_SPLITTER_ID,              {255, 220, 80, 255}},    // splitter
+        {LOG_CONDITIONER_ID,           {245, 158, 11, 255}},    // item control port
+        {LOG_PIPE_BRIDGE_ID,           {56, 189, 248, 255}},    // pipe bridge
+        {LOG_PIPE_CONVERGER_ID,        {34, 211, 238, 255}},    // pipe converger
+        {LOG_PIPE_SPLITTER_ID,         {96, 165, 250, 255}},    // pipe splitter
+        {LOG_PIPE_CONDITIONER_ID,      {14, 165, 233, 255}},    // pipe control port
     };
 
     auto it = colorMap.find(typeId);
