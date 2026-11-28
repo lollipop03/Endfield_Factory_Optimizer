@@ -20,13 +20,14 @@ using OptimizerGeometry::AttachmentSide;
 using OptimizerGeometry::LayoutBounds;
 using OptimizerGeometry::analyzeWolongAttachments;
 using OptimizerGeometry::calcIOLinePenalty;
+using OptimizerGeometry::calcLayoutBounds;
+using OptimizerGeometry::calcOverlapArea;
 using OptimizerGeometry::calcPowerPenalty;
-using OptimizerGeometry::computeLayoutBounds;
+using OptimizerGeometry::getPylonReach;
 using OptimizerGeometry::isLoaderAttachedToTarget;
 using OptimizerGeometry::isNodePoweredByPylon;
 using OptimizerGeometry::isValidNorthValleyAttachment;
 using OptimizerGeometry::isValidWestValleyAttachment;
-using OptimizerGeometry::pylonReach;
 
 constexpr uint8_t kBeltHorz = 1u << 0;
 constexpr uint8_t kBeltVert = 1u << 1;
@@ -73,12 +74,12 @@ public:
     bool solve(std::vector<int>& outPos) const {
         if (infeasible_) return false;
 
-        const int V = n_ + 1;
+        const int vertexCount = n_ + 1;
         constexpr int kNegInf = std::numeric_limits<int>::min() / 4;
 
-        std::vector<int> pos(V, kNegInf);
-        std::vector<uint8_t> inQueue(V, 0);
-        std::vector<int> relaxCount(V, 0);
+        std::vector<int> pos(vertexCount, kNegInf);
+        std::vector<uint8_t> inQueue(vertexCount, 0);
+        std::vector<int> relaxCount(vertexCount, 0);
         std::queue<int> q;
 
         pos[0] = 0;
@@ -95,7 +96,7 @@ public:
                 if (cand > pos[v]) {
                     pos[v] = cand;
                     if (v == 0 && pos[0] > 0) return false;
-                    if (++relaxCount[v] > V) return false;
+                    if (++relaxCount[v] > vertexCount) return false;
                     if (!inQueue[v]) {
                         q.push(v);
                         inQueue[v] = 1;
@@ -138,22 +139,12 @@ struct ActivePortExit {
     int dyOff = 0; ///< Exit cell Y relative to node.y
 };
 
-bool allRoutesSucceeded(const std::vector<RoutedNet>& routes, size_t netCount) {
+bool areAllRoutesValid(const std::vector<RoutedNet>& routes, size_t netCount) {
     if (routes.size() != netCount) return false;
     for (const auto& r : routes) {
         if (!r.success) return false;
     }
     return true;
-}
-
-int calcOverlapArea(const std::vector<FacilityNode>& nodes) {
-    int total = 0;
-    for (size_t i = 0; i < nodes.size(); ++i) {
-        for (size_t j = i + 1; j < nodes.size(); ++j) {
-            total += nodes[i].overlapArea(nodes[j]);
-        }
-    }
-    return total;
 }
 
 std::vector<uint8_t> buildBeltGrid(const std::vector<RoutedNet>& routes, int gridW, int gridH) {
@@ -204,7 +195,7 @@ std::vector<ActivePortExit> extractActivePortExits(const std::vector<FacilityNod
         }
     };
 
-    const bool hasValidRoutes = (routes != nullptr && allRoutesSucceeded(*routes, nets.size()));
+    const bool hasValidRoutes = (routes != nullptr && areAllRoutesValid(*routes, nets.size()));
     for (size_t e = 0; e < nets.size(); ++e) {
         const auto& net = nets[e];
         auto itSrc = idToIdx.find(net.srcId);
@@ -220,13 +211,13 @@ std::vector<ActivePortExit> extractActivePortExits(const std::vector<FacilityNod
 
             const auto srcOuts = nodes[srcIdx].getWorldOutputs();
             const auto dstIns = nodes[dstIdx].getWorldInputs();
-            const int sPort = (r.srcPortIdx >= 0) ? r.srcPortIdx : net.srcPortIdx;
-            const int dPort = (r.dstPortIdx >= 0) ? r.dstPortIdx : net.dstPortIdx;
-            if (sPort >= 0 && sPort < static_cast<int>(srcOuts.size())) {
-                addExit(srcIdx, srcOuts[sPort]);
+            const int srcPortIdx = (r.srcPortIdx >= 0) ? r.srcPortIdx : net.srcPortIdx;
+            const int dstPortIdx = (r.dstPortIdx >= 0) ? r.dstPortIdx : net.dstPortIdx;
+            if (srcPortIdx >= 0 && srcPortIdx < static_cast<int>(srcOuts.size())) {
+                addExit(srcIdx, srcOuts[srcPortIdx]);
             }
-            if (dPort >= 0 && dPort < static_cast<int>(dstIns.size())) {
-                addExit(dstIdx, dstIns[dPort]);
+            if (dstPortIdx >= 0 && dstPortIdx < static_cast<int>(dstIns.size())) {
+                addExit(dstIdx, dstIns[dstPortIdx]);
             }
         } else {
             if (allowsDirectIOAttachment(nodes[srcIdx].typeId, nodes[dstIdx].typeId)) continue;
@@ -474,7 +465,7 @@ bool compact1D(std::vector<FacilityNode>& nodes,
         if (nodes[i].typeId == PYLON_ID) pylonIndices.push_back(i);
     }
     if (!pylonIndices.empty()) {
-        const int reach = pylonReach();
+        const int reach = getPylonReach();
         for (int i = 0; i < n; ++i) {
             if (nodes[i].typeId == PYLON_ID) continue;
             const auto* ft = GameData::instance().getFacilityType(nodes[i].typeId);
@@ -613,12 +604,12 @@ int64_t calcValidEnergy(const std::vector<FacilityNode>& nodes,
 
         if (e < routes.size() && routes[e].success) {
             bends += routes[e].bends;
-            const auto sOuts = src.getWorldOutputs();
-            const auto dIns = dst.getWorldInputs();
-            if (routes[e].srcPortIdx >= 0 && routes[e].srcPortIdx < static_cast<int>(sOuts.size()) &&
-                routes[e].dstPortIdx >= 0 && routes[e].dstPortIdx < static_cast<int>(dIns.size())) {
-                const auto& po = sOuts[routes[e].srcPortIdx];
-                const auto& pi = dIns[routes[e].dstPortIdx];
+            const auto srcOuts = src.getWorldOutputs();
+            const auto dstIns = dst.getWorldInputs();
+            if (routes[e].srcPortIdx >= 0 && routes[e].srcPortIdx < static_cast<int>(srcOuts.size()) &&
+                routes[e].dstPortIdx >= 0 && routes[e].dstPortIdx < static_cast<int>(dstIns.size())) {
+                const auto& po = srcOuts[routes[e].srcPortIdx];
+                const auto& pi = dstIns[routes[e].dstPortIdx];
                 dist = std::abs(po.x - pi.x) + std::abs(po.y - pi.y);
             }
         }
@@ -646,7 +637,7 @@ bool isStrictlyBetter(int candW, int candH, int64_t candEnergy, const BestSnapsh
     return candArea < bestArea || (candArea == bestArea && candEnergy < best.energy);
 }
 
-bool nodesDiffer(const std::vector<FacilityNode>& a, const std::vector<FacilityNode>& b) {
+bool haveNodesMoved(const std::vector<FacilityNode>& a, const std::vector<FacilityNode>& b) {
     if (a.size() != b.size()) return true;
     for (size_t i = 0; i < a.size(); ++i) {
         if (a[i].x != b[i].x || a[i].y != b[i].y) return true;
@@ -667,7 +658,7 @@ bool evaluateAndAccept(const std::vector<FacilityNode>& candNodes,
     if (best.valid && calcPowerPenalty(candNodes) > 0) return false;
     if (best.valid && calcIOLinePenalty(candNodes, opts.ioLineConfig) > 0) return false;
 
-    const LayoutBounds bounds = computeLayoutBounds(candNodes);
+    const LayoutBounds bounds = calcLayoutBounds(candNodes);
     if (bounds.minX < 0 || bounds.minY < 0) return false;
 
     const int minW = std::max(FixedOutlineGrid::MIN_DIMENSION, std::min(opts.minGridSize, best.gridW));
@@ -695,7 +686,7 @@ bool evaluateAndAccept(const std::vector<FacilityNode>& candNodes,
         if (bounds.maxX > w || bounds.maxY > h) return false;
         ++routerCalls;
         outRoutes = Router::routeAll(candNodes, nets, w, h, opts.bendWeight, opts.enableDynamicPorts, nullptr);
-        return allRoutesSucceeded(outRoutes, nets.size());
+        return areAllRoutesValid(outRoutes, nets.size());
     };
 
     int chosenW = tightW;
@@ -794,7 +785,7 @@ bool runLPStage(const std::vector<LogicNet>& nets,
             movedAny = true;
         }
 
-        if (movedAny && nodesDiffer(cand, best.nodes)) {
+        if (movedAny && haveNodesMoved(cand, best.nodes)) {
             static const std::vector<ActivePortExit> kNoExits;
             const auto& evalExits = reservePortKeepouts ? baseExits : kNoExits;
             if (evaluateAndAccept(cand, nets, opts, evalExits, best, routerCalls)) {
@@ -817,7 +808,7 @@ bool runLPStage(const std::vector<LogicNet>& nets,
                                              opts.ioLineConfig, best.gridW, best.gridH, axisX,
                                              true, reservePortKeepouts);
                 ++lpPassesRun;
-                if (moved && nodesDiffer(cand, best.nodes)) {
+                if (moved && haveNodesMoved(cand, best.nodes)) {
                     if (evaluateAndAccept(cand, nets, opts, baseExits, best, routerCalls)) {
                         stageImproved = true;
                     }
@@ -841,7 +832,7 @@ int foldEmptyLines(const std::vector<LogicNet>& nets,
     for (bool isXAxis : {true, false}) {
         if (budget <= 0) break;
 
-        const LayoutBounds bounds = computeLayoutBounds(best.nodes);
+        const LayoutBounds bounds = calcLayoutBounds(best.nodes);
         const int lineEnd = (isXAxis ? bounds.maxX : bounds.maxY) - 1;
         if (lineEnd < 0) continue;
 
@@ -988,7 +979,7 @@ CompactorLP::Result CompactorLP::compact(std::vector<FacilityNode>& nodes,
         return res;
     }
 
-    const LayoutBounds initBounds = computeLayoutBounds(nodes);
+    const LayoutBounds initBounds = calcLayoutBounds(nodes);
     const int initW = (options.gridW > 0) ? options.gridW : std::max(1, initBounds.maxX);
     const int initH = (options.gridH > 0) ? options.gridH : std::max(1, initBounds.maxY);
 
@@ -1004,14 +995,14 @@ CompactorLP::Result CompactorLP::compact(std::vector<FacilityNode>& nodes,
                             calcPowerPenalty(nodes) == 0 &&
                             calcIOLinePenalty(nodes, options.ioLineConfig) == 0);
 
-    if (options.initialRoutes != nullptr && allRoutesSucceeded(*options.initialRoutes, nets.size())) {
+    if (options.initialRoutes != nullptr && areAllRoutesValid(*options.initialRoutes, nets.size())) {
         best.routes = *options.initialRoutes;
         best.valid = geomValid;
     } else if (geomValid && options.mode == Mode::FullFinal) {
         ++res.routerCalls;
         best.routes = Router::routeAll(nodes, nets, initW, initH,
                                        options.bendWeight, options.enableDynamicPorts, nullptr);
-        best.valid = allRoutesSucceeded(best.routes, nets.size());
+        best.valid = areAllRoutesValid(best.routes, nets.size());
     }
 
     if (best.valid) {
@@ -1075,7 +1066,7 @@ CompactorLP::Result CompactorLP::compact(std::vector<FacilityNode>& nodes,
     res.gridH = best.gridH;
     res.energy = best.energy;
     res.routes = std::move(best.routes);
-    res.moved = nodesDiffer(nodes, best.nodes);
+    res.moved = haveNodesMoved(nodes, best.nodes);
     res.improved = best.valid && (!startValid ||
                                   best.area() < startArea ||
                                   (best.area() == startArea && best.energy < startEnergy));

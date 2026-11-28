@@ -250,7 +250,13 @@ public:
     void setGridDimensionsThreadSafe(int width, int height, bool reheatIfValid = false);
     /** @brief Atomically attempts a single safe auto-shrink step under optimizer state lock. */
     bool tryAutoShrinkStepLocked(int minGridSize = 5, int alternationPeriod = 200);
-    /** @brief Attempts a fast, lock-free-evaluated in-progress LP compaction step on valid states. */
+    /**
+     * @brief Attempts a fast, lock-free-evaluated in-progress LP compaction step on valid states.
+     * @param allowShrinkGrid If true, tightens grid bounds to the compacted valid placement.
+     * @param minGridSize Minimum allowed width/height when shrinking.
+     * @param cooldownIterations Minimum SA iterations between LP probes.
+     * @return true if a strictly better valid layout was committed.
+     */
     bool tryLPCompactionStep(bool allowShrinkGrid, int minGridSize = 5, int cooldownIterations = 200);
 
     /** @brief Executes a fixed number of cooling steps. */

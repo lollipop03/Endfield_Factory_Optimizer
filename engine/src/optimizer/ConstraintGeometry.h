@@ -1,3 +1,7 @@
+/**
+ * @file ConstraintGeometry.h
+ * @brief Shared spatial, power, Valley IV IO, and Wolong Depot Bus constraint geometry helpers.
+ */
 #pragma once
 
 #include "core/FacilityNode.h"
@@ -31,7 +35,8 @@ struct LayoutBounds {
     int maxY = 0;
 };
 
-[[nodiscard]] inline LayoutBounds computeLayoutBounds(const std::vector<FacilityNode>& nodes) {
+/** @brief Computes the axis-aligned bounding box enclosing all facility nodes. */
+[[nodiscard]] inline LayoutBounds calcLayoutBounds(const std::vector<FacilityNode>& nodes) {
     LayoutBounds bounds;
     if (nodes.empty()) return bounds;
 
@@ -47,6 +52,17 @@ struct LayoutBounds {
         bounds.maxY = std::max(bounds.maxY, n.y + n.getH());
     }
     return bounds;
+}
+
+/** @brief Calculates total pairwise AABB overlap area across all facility nodes. */
+[[nodiscard]] inline int calcOverlapArea(const std::vector<FacilityNode>& nodes) {
+    int total = 0;
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        for (size_t j = i + 1; j < nodes.size(); ++j) {
+            total += nodes[i].overlapArea(nodes[j]);
+        }
+    }
+    return total;
 }
 
 /**
@@ -77,12 +93,14 @@ struct WolongAttachmentAnalysis {
     std::vector<BusPortSectionLink> portSectionLinks;
 };
 
-[[nodiscard]] inline int pylonReach() noexcept {
+/** @brief Returns the Chebyshev expansion reach (in cells) around an Electric Pylon footprint. */
+[[nodiscard]] inline int getPylonReach() noexcept {
     return static_cast<int>(PYLON_RANGE) - 1;
 }
 
+/** @brief Returns true if the facility footprint overlaps the pylon's electrical coverage field. */
 [[nodiscard]] inline bool isNodePoweredByPylon(const FacilityNode& node, const FacilityNode& pylon) {
-    const int reach = pylonReach();
+    const int reach = getPylonReach();
     FacilityNode rangeNode;
     rangeNode.x = pylon.x - reach;
     rangeNode.y = pylon.y - reach;

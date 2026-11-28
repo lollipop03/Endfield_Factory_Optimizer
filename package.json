@@ -10,6 +10,7 @@
     "web:dev": "npm --prefix web run dev",
     "web:typecheck": "npm --prefix web run typecheck",
     "web:build": "npm --prefix web run build",
+    "test:lp": "ctest --test-dir build/headless --output-on-failure",
     "test:wasm": "node tests/wasm/verify-wasm.mjs",
     "benchmark": "node benchmarks/run-benchmarks.mjs",
     "benchmark:full": "node benchmarks/run-benchmarks.mjs --native-cli build/headless/Endfield_Factory_Optimizer"

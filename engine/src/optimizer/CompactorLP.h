@@ -1,3 +1,7 @@
+/**
+ * @file CompactorLP.h
+ * @brief Multi-constraint mixed difference-constraint LP layout compaction engine.
+ */
 #pragma once
 
 #include "core/FacilityNode.h"
@@ -50,11 +54,21 @@ public:
         std::vector<RoutedNet> routes;
     };
 
-    /** @brief Context-aware LP compaction with monotone feasibility guarantee. */
-    static Result compact(std::vector<FacilityNode>& nodes,
-                          const std::vector<LogicNet>& nets,
-                          const Options& options);
+    /**
+     * @brief Runs context-aware LP compaction with monotone feasibility guarantees.
+     * @param nodes Facility nodes to compact in-place when a valid improvement is found.
+     * @param nets Logical net connections between facilities.
+     * @param options Compaction mode, active grid bounds, IO config, and routing settings.
+     * @return Result summary including final grid bounds, validated routes, and improvement flags.
+     */
+    [[nodiscard]] static Result compact(std::vector<FacilityNode>& nodes,
+                                        const std::vector<LogicNet>& nets,
+                                        const Options& options);
 
-    /** @brief Backward-compatible overload using default FullFinal options. */
+    /**
+     * @brief Backward-compatible convenience overload using default FullFinal options.
+     * @param nodes Facility nodes to compact in-place.
+     * @param nets Logical net connections between facilities.
+     */
     static void compact(std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets);
 };
