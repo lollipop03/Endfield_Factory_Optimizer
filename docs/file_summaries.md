@@ -33,9 +33,10 @@ This document summarizes the current repository files and key directories.
 - **`Debug.h/cpp`**: Compile-time-guarded debug logging utilities.
 
 ### Optimizer (`engine/src/optimizer/`)
-- **`CompactorSA.h/cpp`**: Single-threaded simulated annealing engine.
+- **`CompactorSA.h/cpp`**: Single-threaded simulated annealing engine (including in-progress LP compaction step).
 - **`CompactorMT.h/cpp`**: Multi-threaded simulated annealing engine.
-- **`CompactorLP.h/cpp`**: LP-based post-compaction stage.
+- **`CompactorLP.h/cpp`**: Mixed difference-constraint LP compactor (fast in-progress and multi-stage final compaction with bounded empty-line folding).
+- **`ConstraintGeometry.h`**: Shared Pylon electrical coverage, Valley IV IO, and Wolong Depot Bus attachment geometry helpers.
 - **`Router.h/cpp`**: Grid routing/pathfinding for logic nets.
 - **`StateHelpers.h/cpp`**: State calculation and conversion helpers.
 - **`FixedOutlineGrid.h`**: Grid boundary/placement constraints.
@@ -72,6 +73,7 @@ This document summarizes the current repository files and key directories.
 
 ## Verification & Benchmarks (`tests/`, `benchmarks/`)
 
+- **`tests/optimizer/CompactorLPTests.cpp`**: Deterministic C++ unit tests for `CompactorLP` (CTest target `endfield_compactor_lp_tests`).
 - **`tests/wasm/verify-wasm.mjs`**: Automated WASM smoke test checking embedded game data, edits, ST-SA run, routing, and JSON round-trip.
 - **`benchmarks/cases.json`**: Timed optimization benchmark cases verifying layout validity and final bounding box size.
 - **`benchmarks/run-benchmarks.mjs`**: Timed WASM benchmark runner with optional native CLI round-trip verification.
