@@ -1,0 +1,17 @@
+{
+  "name": "endfield-factory-optimizer",
+  "private": true,
+  "scripts": {
+    "build:cli": "cmake --preset headless && cmake --build --preset headless -j",
+    "build:native-gui": "cmake --preset native-gui && cmake --build --preset native-gui -j",
+    "build:wasm": "emcmake cmake -B build/wasm -DCMAKE_BUILD_TYPE=Release && cmake --build build/wasm -j",
+    "build:wasm:threads": "emcmake cmake -B build/wasm-threads -DCMAKE_BUILD_TYPE=Release -DENABLE_WASM_THREADS=ON && cmake --build build/wasm-threads -j",
+    "web:install": "npm --prefix web install",
+    "web:dev": "npm --prefix web run dev",
+    "web:typecheck": "npm --prefix web run typecheck",
+    "web:build": "npm --prefix web run build",
+    "test:wasm": "node tests/wasm/verify-wasm.mjs",
+    "benchmark": "node benchmarks/run-benchmarks.mjs",
+    "benchmark:full": "node benchmarks/run-benchmarks.mjs --native-cli build/headless/Endfield_Factory_Optimizer"
+  }
+}

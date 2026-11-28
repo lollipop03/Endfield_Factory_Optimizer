@@ -4,83 +4,79 @@
 
 ### Build
 ```bash
-# Release build (optimized)
-cmake -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
+# Headless-only CLI build (no Raylib/ImGui/OpenGL dependencies)
+cmake --preset headless && cmake --build --preset headless -j
+# or: npm run build:cli
 
-# Debug build
-cmake -B build -DCMAKE_BUILD_TYPE=Debug
-cmake --build build -j
+# Native Desktop GUI + CLI build (Release)
+cmake --preset native-gui && cmake --build --preset native-gui -j
 
-# Enable debug logging (outputs to stderr)
-cmake -B build -DCMAKE_BUILD_TYPE=Debug -DENABLE_DEBUG_OUTPUT=ON
-cmake --build build -j
+# Debug build with verbose logging (outputs to stderr)
+cmake --preset debug && cmake --build --preset debug -j
 
-# Headless-only build (no Raylib/ImGui/OpenGL dependencies)
-cmake -B build-headless -DCMAKE_BUILD_TYPE=Release -DBUILD_NATIVE_GUI=OFF
-cmake --build build-headless -j
+# Emscripten WebAssembly build (outputs to web/generated/wasm/)
+npm run build:wasm
 
-# Emscripten WebAssembly build (outputs to web/src/wasm/generated/)
-emcmake cmake -B build-wasm -DCMAKE_BUILD_TYPE=Release
-cmake --build build-wasm -j
-
-# Web GUI (TypeScript + Vite + React) & timed benchmarks
-cd web && npm install && npm run test:wasm && npm run benchmark && npm run typecheck && npm run build
+# Web GUI (TypeScript + Vite + React), smoke tests & timed benchmarks
+npm run web:install && npm run test:wasm && npm run benchmark:full && npm run web:typecheck && npm run web:build
 ```
 
 ### Run
 ```bash
-# GUI mode (default)
-./build/Endfield_Factory_Optimizer
+# Native GUI mode
+./build/native-gui/Endfield_Factory_Optimizer
 
 # Headless optimization
-./build/Endfield_Factory_Optimizer --headless --input layout.json --output result.json
+./build/headless/Endfield_Factory_Optimizer --headless --input layout.json --output result.json
 
 # With debug output enabled (requires ENABLE_DEBUG_OUTPUT compile flag)
-./build/Endfield_Factory_Optimizer --debug-output
+./build/debug/Endfield_Factory_Optimizer --debug-output
 
 # Run MT-SA with 4 threads
-./build/Endfield_Factory_Optimizer --headless --threads 4 --iterations 50000
+./build/headless/Endfield_Factory_Optimizer --headless --threads 4 --iterations 50000
 ```
 
 ### Testing
-No formal test framework currently exists. Manual testing is done via:
 ```bash
-# Logistics validation script (ST-SA, MT-SA, crossing, IO attachment, persistence)
-./test_logistics_module.sh
+# WASM smoke test
+npm run test:wasm
+
+# Timed optimization benchmarks + native CLI round-trip check
+npm run benchmark:full
+
+# Frontend typecheck & production build
+npm run web:typecheck && npm run web:build
 ```
 
 ## High-Level Architecture
 
 ### Project Structure
 ```
-src/
-├── Core/           # Data structures and parsing
-│   ├── FacilityNode.h        # Factory building representation
-│   ├── LogicNet.h            # Connection/net representation
-│   ├── GameData.*            # Singleton for game-specific data
-│   ├── BlueprintParser.*     # JSON layout loading/saving
-│   └── Debug.*               # Debug logging infrastructure
-├── Optimizer/      # Optimization algorithms
-│   ├── CompactorSA.*         # Single-threaded Simulated Annealing
-│   ├── CompactorMT.*         # Multi-threaded Simulated Annealing
-│   ├── CompactorLP.*         # Linear Programming compaction
-│   ├── Router.*              # A* routing for connections
-│   ├── StateHelpers.*        # State calculation utilities
-│   └── FixedOutlineGrid.h    # Grid boundary constraints
-├── GUI/            # Graphical interface (Raylib + ImGui)
-│   ├── AppWindow.*           # Window, camera, rendering
-│   ├── ImGuiLayer.*          # UI controls and panels
-│   ├── GuiRunner.*           # GUI mode entry point
-│   └── EventHandlers.h       # Input event handling
-├── CLI/            # Command-line interface
-│   ├── Arguments.*           # CLI argument parsing
-│   └── HeadlessRunner.*      # Headless mode entry point
-├── WASM/           # Emscripten embind bridge (WasmBindings.cpp)
-└── main.cpp        # Application entry point and main loop
+engine/
+├── CMakeLists.txt           # endfield_core, endfield_wasm, native CLI (+ optional native GUI)
+└── src/
+    ├── core/                # Data structures, GameData, BlueprintParser, Debug
+    ├── optimizer/           # CompactorSA, CompactorMT, CompactorLP, Router, StateHelpers, FixedOutlineGrid
+    ├── cli/                 # main.cpp, Arguments, HeadlessRunner
+    ├── wasm/                # Emscripten embind bridge (WasmBindings.cpp)
+    └── native-gui/          # Optional legacy Raylib + Dear ImGui UI
 
-web/                # TypeScript + React + HTML5 Canvas Web GUI (Vite + Web Worker)
-benchmarks/         # Timed optimization benchmark cases (cases.json)
+web/                         # TypeScript + React + HTML5 Canvas Web GUI (Vite + Web Worker)
+├── generated/wasm/          # (gitignored) Compiled Emscripten JS/WASM artifacts
+└── src/
+    ├── app/                 # App shell
+    ├── domain/              # Pure TS models, port geometry, and live-frame state transforms
+    ├── engine/              # Typed Worker RPC protocol, backend interface, Web Worker & WASM types
+    ├── features/
+    │   ├── canvas/          # FactoryCanvas, HTML5 2D renderer, viewport geometry, colors
+    │   └── sidebar/         # Sidebar, FacilitiesTab, IOLinesTab, ControlsTab
+    └── styles/              # Application CSS
+
+data/                        # Shared immutable game data (facilities, items, recipes JSON)
+tests/wasm/                  # Automated WASM smoke tests (verify-wasm.mjs)
+benchmarks/                  # Timed optimization benchmark cases & runner (cases.json, run-benchmarks.mjs)
+scripts/                     # Utility scripts (generate_docs.sh)
+docs/                        # Doxyfile and project documentation
 ```
 
 ### Optimization Pipeline

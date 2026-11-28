@@ -1,0 +1,46 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "headless",
+      "displayName": "Native Headless CLI (Release)",
+      "binaryDir": "${sourceDir}/build/headless",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_NATIVE_GUI": "OFF"
+      }
+    },
+    {
+      "name": "native-gui",
+      "displayName": "Native Desktop GUI + CLI (Release)",
+      "binaryDir": "${sourceDir}/build/native-gui",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_NATIVE_GUI": "ON"
+      }
+    },
+    {
+      "name": "debug",
+      "displayName": "Native Debug with DEBUG_OUTPUT",
+      "binaryDir": "${sourceDir}/build/debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "ENABLE_DEBUG_OUTPUT": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "headless",
+      "configurePreset": "headless"
+    },
+    {
+      "name": "native-gui",
+      "configurePreset": "native-gui"
+    },
+    {
+      "name": "debug",
+      "configurePreset": "debug"
+    }
+  ]
+}

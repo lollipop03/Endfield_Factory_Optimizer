@@ -1,0 +1,487 @@
+import { useCallback, useEffect, useMemo, useRef, type DragEvent, type PointerEvent, type WheelEvent } from 'react';
+import {
+  applyLiveFrameToState,
+  type Catalog,
+  type FacilityType,
+  type LiveFrame,
+  type SessionState,
+} from '@/domain';
+import {
+  computeFitCamera,
+  hitTestPort,
+  hitTestTopmost,
+  screenToGrid,
+  screenToWorld,
+  type Camera2D,
+  type PortHit,
+} from './viewportGeometry';
+import { renderFactoryCanvas, type RenderOverlayState } from './renderer';
+
+export interface FactoryCanvasProps {
+  catalog: Catalog;
+  session: SessionState;
+  /** Increment to trigger an automatic fit-to-grid camera reset (e.g., on JSON import). */
+  fitTrigger: number;
+  /** Subscribe to high-frequency live SA pose frames without React re-renders. */
+  subscribeLiveFrame: (listener: (frame: LiveFrame) => void) => () => void;
+  draggingFacilityType: string | null;
+  selectedNodeId: number | null;
+  onSelectNode: (nodeId: number | null) => void;
+  onAddFacility: (typeId: string, gx: number, gy: number) => void;
+  onMoveFacility: (nodeId: number, gx: number, gy: number) => void;
+  onRotateFacility: (nodeId: number) => void;
+  onRemoveFacility: (nodeId: number) => void;
+  onAddConnection: (srcNodeId: number, srcPortIdx: number, dstNodeId: number, dstPortIdx: number) => void;
+  onRemoveConnectionsOnPort: (nodeId: number, portIdx: number, isOutput: boolean) => void;
+  onClearPaletteDrag: () => void;
+  /** Checks whether client coordinates lie over the sidebar drop-to-delete area. */
+  isOverDeleteZone?: (clientX: number, clientY: number) => boolean;
+}
+
+export function FactoryCanvas({
+  catalog,
+  session,
+  fitTrigger,
+  subscribeLiveFrame,
+  draggingFacilityType,
+  selectedNodeId,
+  onSelectNode,
+  onAddFacility,
+  onMoveFacility,
+  onRotateFacility,
+  onRemoveFacility,
+  onAddConnection,
+  onRemoveConnectionsOnPort,
+  onClearPaletteDrag,
+  isOverDeleteZone,
+}: FactoryCanvasProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const facilityMap = useMemo(() => {
+    const map = new Map<string, FacilityType>();
+    for (const ft of catalog.facilities) map.set(ft.id, ft);
+    return map;
+  }, [catalog]);
+
+  // Mutable refs keep 60 FPS canvas interaction & live SA updates completely free of React re-renders
+  const sessionRef = useRef<SessionState>(session);
+  const cameraRef = useRef<Camera2D>({ targetX: 0, targetY: 0, zoom: 1 });
+  const cameraInitializedRef = useRef(false);
+  const sizeRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
+  const rafRef = useRef<number | null>(null);
+
+  const overlayRef = useRef<RenderOverlayState>({
+    selectedNodeId,
+    hoveredPort: null,
+    connectingFrom: null,
+    pointerGrid: null,
+    dragPreview: null,
+    dragOverride: null,
+  });
+
+  const dragStateRef = useRef<{
+    mode: 'none' | 'pan' | 'moveNode' | 'connect';
+    button: number;
+    startClientX: number;
+    startClientY: number;
+    lastClientX: number;
+    lastClientY: number;
+    moved: boolean;
+    nodeId: number;
+    offsetGx: number;
+    offsetGy: number;
+    lastSentGx: number;
+    lastSentGy: number;
+  }>({
+    mode: 'none',
+    button: -1,
+    startClientX: 0,
+    startClientY: 0,
+    lastClientX: 0,
+    lastClientY: 0,
+    moved: false,
+    nodeId: -1,
+    offsetGx: 0,
+    offsetGy: 0,
+    lastSentGx: 0,
+    lastSentGy: 0,
+  });
+
+  const scheduleRender = useCallback(() => {
+    if (rafRef.current !== null) return;
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = null;
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      const dpr = window.devicePixelRatio || 1;
+      const { width, height } = sizeRef.current;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      renderFactoryCanvas(
+        ctx,
+        width,
+        height,
+        cameraRef.current,
+        sessionRef.current,
+        catalog,
+        facilityMap,
+        overlayRef.current,
+      );
+    });
+  }, [catalog, facilityMap]);
+
+  const fitCamera = useCallback(() => {
+    const { width, height } = sizeRef.current;
+    const { grid } = sessionRef.current;
+    cameraRef.current = computeFitCamera(grid.width, grid.height, width, height);
+    scheduleRender();
+  }, [scheduleRender]);
+
+  // Keep refs synchronized with prop updates
+  useEffect(() => {
+    sessionRef.current = session;
+    if (!cameraInitializedRef.current && sizeRef.current.width > 0) {
+      cameraInitializedRef.current = true;
+      fitCamera();
+    } else {
+      scheduleRender();
+    }
+  }, [session, fitCamera, scheduleRender]);
+
+  useEffect(() => {
+    overlayRef.current.selectedNodeId = selectedNodeId;
+    scheduleRender();
+  }, [selectedNodeId, scheduleRender]);
+
+  useEffect(() => {
+    if (fitTrigger > 0) {
+      fitCamera();
+    }
+  }, [fitTrigger, fitCamera]);
+
+  // Direct canvas live-frame subscription (bypasses React reconciliation during SA)
+  useEffect(() => {
+    return subscribeLiveFrame((frame) => {
+      sessionRef.current = applyLiveFrameToState(sessionRef.current, frame);
+      scheduleRender();
+    });
+  }, [subscribeLiveFrame, scheduleRender]);
+
+  // ResizeObserver for crisp HiDPI canvas sizing
+  useEffect(() => {
+    const container = containerRef.current;
+    const canvas = canvasRef.current;
+    if (!container || !canvas) return;
+
+    const resize = () => {
+      const rect = container.getBoundingClientRect();
+      const width = Math.max(1, Math.floor(rect.width));
+      const height = Math.max(1, Math.floor(rect.height));
+      const dpr = window.devicePixelRatio || 1;
+      sizeRef.current = { width, height };
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+      if (!cameraInitializedRef.current) {
+        cameraInitializedRef.current = true;
+        cameraRef.current = computeFitCamera(
+          sessionRef.current.grid.width,
+          sessionRef.current.grid.height,
+          width,
+          height,
+        );
+      }
+      scheduleRender();
+    };
+
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(container);
+    return () => {
+      observer.disconnect();
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, [scheduleRender]);
+
+  // Keyboard shortcuts (Space to fit view, R to rotate selected, Delete/Backspace to remove selected)
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+
+      if (event.code === 'Space') {
+        event.preventDefault();
+        fitCamera();
+      } else if ((event.key === 'r' || event.key === 'R') && overlayRef.current.selectedNodeId !== null) {
+        event.preventDefault();
+        onRotateFacility(overlayRef.current.selectedNodeId);
+      } else if (
+        (event.key === 'Delete' || event.key === 'Backspace') &&
+        overlayRef.current.selectedNodeId !== null
+      ) {
+        event.preventDefault();
+        const id = overlayRef.current.selectedNodeId;
+        onSelectNode(null);
+        onRemoveFacility(id);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [fitCamera, onRemoveFacility, onRotateFacility, onSelectNode]);
+
+  const getLocalCoords = (clientX: number, clientY: number) => {
+    const rect = canvasRef.current!.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    const { width, height } = sizeRef.current;
+    const { gx, gy } = screenToGrid(sx, sy, width, height, cameraRef.current);
+    return { sx, sy, gx, gy };
+  };
+
+  const handleWheel = (event: WheelEvent<HTMLCanvasElement>) => {
+    event.preventDefault();
+    const { sx, sy } = getLocalCoords(event.clientX, event.clientY);
+    const { width, height } = sizeRef.current;
+    const cam = cameraRef.current;
+
+    const before = screenToWorld(sx, sy, width, height, cam);
+    const factor = event.deltaY < 0 ? 1.12 : 1 / 1.12;
+    cam.zoom = Math.max(0.15, Math.min(8, cam.zoom * factor));
+    const after = screenToWorld(sx, sy, width, height, cam);
+    cam.targetX += before.x - after.x;
+    cam.targetY += before.y - after.y;
+    scheduleRender();
+  };
+
+  const handlePointerDown = (event: PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    canvas.setPointerCapture(event.pointerId);
+
+    const { gx, gy } = getLocalCoords(event.clientX, event.clientY);
+    const drag = dragStateRef.current;
+    drag.button = event.button;
+    drag.startClientX = event.clientX;
+    drag.startClientY = event.clientY;
+    drag.lastClientX = event.clientX;
+    drag.lastClientY = event.clientY;
+    drag.moved = false;
+
+    if (event.button === 1 || event.button === 2) {
+      // Middle or right mouse: pan if dragged, rotate/delete port if right-click tap
+      drag.mode = 'pan';
+      return;
+    }
+
+    if (event.button !== 0) return;
+
+    const hit = hitTestTopmost(sessionRef.current.nodes, gx, gy, facilityMap, catalog.constants);
+    if (hit.port) {
+      drag.mode = 'connect';
+      overlayRef.current.connectingFrom = hit.port;
+      overlayRef.current.pointerGrid = { gx, gy };
+      onSelectNode(hit.port.nodeId);
+      scheduleRender();
+      return;
+    }
+
+    if (hit.nodeId !== null) {
+      const node = sessionRef.current.nodes.find((n) => n.id === hit.nodeId);
+      if (node) {
+        onSelectNode(node.id);
+        if (!sessionRef.current.stats.isOptimizing) {
+          drag.mode = 'moveNode';
+          drag.nodeId = node.id;
+          drag.offsetGx = gx - node.x;
+          drag.offsetGy = gy - node.y;
+          drag.lastSentGx = node.x;
+          drag.lastSentGy = node.y;
+        }
+        scheduleRender();
+        return;
+      }
+    }
+
+    onSelectNode(null);
+    drag.mode = 'pan';
+    scheduleRender();
+  };
+
+  const handlePointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
+    const { gx, gy } = getLocalCoords(event.clientX, event.clientY);
+    const drag = dragStateRef.current;
+    const dx = event.clientX - drag.lastClientX;
+    const dy = event.clientY - drag.lastClientY;
+    drag.lastClientX = event.clientX;
+    drag.lastClientY = event.clientY;
+
+    if (
+      Math.abs(event.clientX - drag.startClientX) > 4 ||
+      Math.abs(event.clientY - drag.startClientY) > 4
+    ) {
+      drag.moved = true;
+    }
+
+    if (drag.mode === 'pan') {
+      cameraRef.current.targetX -= dx / cameraRef.current.zoom;
+      cameraRef.current.targetY -= dy / cameraRef.current.zoom;
+      scheduleRender();
+      return;
+    }
+
+    if (drag.mode === 'moveNode') {
+      const nextX = Math.round(gx - drag.offsetGx);
+      const nextY = Math.round(gy - drag.offsetGy);
+      overlayRef.current.dragOverride = { nodeId: drag.nodeId, x: nextX, y: nextY };
+      if (nextX !== drag.lastSentGx || nextY !== drag.lastSentGy) {
+        drag.lastSentGx = nextX;
+        drag.lastSentGy = nextY;
+        onMoveFacility(drag.nodeId, nextX, nextY);
+      }
+      scheduleRender();
+      return;
+    }
+
+    if (drag.mode === 'connect') {
+      overlayRef.current.pointerGrid = { gx, gy };
+      const hit = hitTestTopmost(sessionRef.current.nodes, gx, gy, facilityMap, catalog.constants);
+      overlayRef.current.hoveredPort = hit.port;
+      scheduleRender();
+      return;
+    }
+
+    // Idle hover highlight on ports
+    const hit = hitTestTopmost(sessionRef.current.nodes, gx, gy, facilityMap, catalog.constants);
+    const prev = overlayRef.current.hoveredPort;
+    const next: PortHit | null = hit.port;
+    const changed =
+      prev?.nodeId !== next?.nodeId ||
+      prev?.portIdx !== next?.portIdx ||
+      prev?.isOutput !== next?.isOutput;
+    if (changed) {
+      overlayRef.current.hoveredPort = next;
+      scheduleRender();
+    }
+  };
+
+  const handlePointerUp = (event: PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (canvas && canvas.hasPointerCapture(event.pointerId)) {
+      canvas.releasePointerCapture(event.pointerId);
+    }
+
+    const { gx, gy } = getLocalCoords(event.clientX, event.clientY);
+    const drag = dragStateRef.current;
+
+    if (drag.button === 2 && !drag.moved) {
+      // Right-click tap: delete port connections or rotate facility
+      const hit = hitTestTopmost(sessionRef.current.nodes, gx, gy, facilityMap, catalog.constants);
+      if (hit.port) {
+        onRemoveConnectionsOnPort(hit.port.nodeId, hit.port.portIdx, hit.port.isOutput);
+      } else if (hit.nodeId !== null) {
+        onRotateFacility(hit.nodeId);
+      }
+    } else if (drag.mode === 'moveNode') {
+      const movedNodeId = drag.nodeId;
+      overlayRef.current.dragOverride = null;
+      if (isOverDeleteZone?.(event.clientX, event.clientY)) {
+        onSelectNode(null);
+        onRemoveFacility(movedNodeId);
+      }
+    } else if (drag.mode === 'connect' && overlayRef.current.connectingFrom) {
+      const from = overlayRef.current.connectingFrom;
+      const targetOutput = !from.isOutput;
+      let dstNodeId = -1;
+      let dstPortIdx = -1;
+      const nodes = sessionRef.current.nodes;
+      for (let i = nodes.length - 1; i >= 0; i--) {
+        const n = nodes[i];
+        const portIdx = hitTestPort(n, gx, gy, targetOutput, facilityMap, catalog.constants);
+        if (portIdx !== -1) {
+          dstNodeId = n.id;
+          dstPortIdx = portIdx;
+          break;
+        }
+      }
+      if (dstNodeId !== -1 && dstNodeId !== from.nodeId) {
+        if (from.isOutput) {
+          onAddConnection(from.nodeId, from.portIdx, dstNodeId, dstPortIdx);
+        } else {
+          onAddConnection(dstNodeId, dstPortIdx, from.nodeId, from.portIdx);
+        }
+      }
+      overlayRef.current.connectingFrom = null;
+      overlayRef.current.pointerGrid = null;
+    }
+
+    drag.mode = 'none';
+    drag.button = -1;
+    scheduleRender();
+  };
+
+  const handleDragOver = (event: DragEvent<HTMLCanvasElement>) => {
+    const typeId = draggingFacilityType || event.dataTransfer.getData('text/plain');
+    if (!typeId) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    const { gx, gy } = getLocalCoords(event.clientX, event.clientY);
+    overlayRef.current.dragPreview = {
+      typeId,
+      gx: Math.round(gx),
+      gy: Math.round(gy),
+    };
+    scheduleRender();
+  };
+
+  const handleDragLeave = () => {
+    if (overlayRef.current.dragPreview) {
+      overlayRef.current.dragPreview = null;
+      scheduleRender();
+    }
+  };
+
+  const handleDrop = (event: DragEvent<HTMLCanvasElement>) => {
+    event.preventDefault();
+    const typeId = event.dataTransfer.getData('text/plain') || draggingFacilityType;
+    overlayRef.current.dragPreview = null;
+    onClearPaletteDrag();
+    if (!typeId) {
+      scheduleRender();
+      return;
+    }
+    const { gx, gy } = getLocalCoords(event.clientX, event.clientY);
+    onAddFacility(typeId, Math.round(gx), Math.round(gy));
+    scheduleRender();
+  };
+
+  return (
+    <div ref={containerRef} className="canvas-viewport">
+      <canvas
+        ref={canvasRef}
+        className="factory-canvas"
+        onWheel={handleWheel}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onContextMenu={(e) => e.preventDefault()}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+      />
+      <div className="canvas-hud">
+        <button type="button" className="hud-btn" onClick={fitCamera} title="Fit grid to viewport (Space)">
+          Fit View
+        </button>
+        <span className="hud-hint">
+          Drag port&rarr;port: connect &middot; Right-click: rotate / unlink &middot; Wheel: zoom &middot; R / Del
+        </span>
+      </div>
+    </div>
+  );
+}

@@ -8,8 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test:wasm": "node scripts/verify-wasm.mjs",
-    "benchmark": "node scripts/run-benchmarks.mjs"
+    "test:wasm": "node ../tests/wasm/verify-wasm.mjs",
+    "benchmark": "node ../benchmarks/run-benchmarks.mjs"
   },
   "dependencies": {
     "react": "^19.0.0",
