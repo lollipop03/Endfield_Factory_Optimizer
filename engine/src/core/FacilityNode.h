@@ -1,3 +1,7 @@
+/**
+ * @file FacilityNode.h
+ * @brief Physical facility placement model, AABB overlap helpers, and port projection.
+ */
 #pragma once
 #include "core/GameData.h"
 #include <algorithm>

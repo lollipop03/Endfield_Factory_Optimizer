@@ -1,3 +1,7 @@
+/**
+ * @file AppWindow.h
+ * @brief Native Raylib window manager, camera controls, canvas rendering, and pointer input.
+ */
 #pragma once
 #include "raylib.h"
 #include "core/FacilityNode.h"
@@ -84,7 +88,7 @@ public:
     void drawConnections(const std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets, const std::vector<RoutedNet>& routedNets);
     /** @brief Renders the actual A* orthogonal belt paths. */
     void drawRoutes(const std::vector<RoutedNet>& routedNets);
-    /** @brief Renders Wolong IO lines on the north and west grid edges. */
+    /** @brief Renders Valley IV IO lines on the north and west grid edges. */
     void drawIOLines(const IOLineConfig& cfg, const FixedOutlineGrid& grid);
 
 private:

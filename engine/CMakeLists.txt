@@ -148,7 +148,6 @@ if(NOT EMSCRIPTEN)
 
         list(APPEND APP_SOURCES
             ${ENGINE_SRC_DIR}/native-gui/AppWindow.cpp
-            ${ENGINE_SRC_DIR}/native-gui/EventHandlers.cpp
             ${ENGINE_SRC_DIR}/native-gui/GuiRunner.cpp
             ${ENGINE_SRC_DIR}/native-gui/ImGuiLayer.cpp
         )
@@ -171,7 +170,7 @@ if(NOT EMSCRIPTEN)
 
     if(BUILD_TESTING)
         add_executable(endfield_compactor_lp_tests
-            ${CMAKE_SOURCE_DIR}/tests/optimizer/CompactorLPTests.cpp
+            ${CMAKE_SOURCE_DIR}/tests/engine/CompactorLPTests.cpp
         )
         target_link_libraries(endfield_compactor_lp_tests PRIVATE endfield_core)
         add_test(NAME CompactorLPTests

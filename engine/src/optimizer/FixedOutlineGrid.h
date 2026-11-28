@@ -1,3 +1,7 @@
+/**
+ * @file FixedOutlineGrid.h
+ * @brief Target bounding-box grid dimensions and out-of-bounds penalty calculations.
+ */
 #pragma once
 #include "core/FacilityNode.h"
 #include <vector>

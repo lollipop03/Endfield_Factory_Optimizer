@@ -18,11 +18,11 @@ web/dist/
 web/generated/
 
 # --- Generated Files ---
-*layout*.json
-*output*.json
-*reload*.json
-*test*.json
-*test*.sh
+/*layout*.json
+/*output*.json
+/*reload*.json
+/*test*.json
+/*test*.sh
 
 # --- CMake ---
 CMakeCache.txt

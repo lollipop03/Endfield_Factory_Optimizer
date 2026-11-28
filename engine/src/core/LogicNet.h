@@ -1,3 +1,7 @@
+/**
+ * @file LogicNet.h
+ * @brief Directed logical connection model between facility output and input ports.
+ */
 #pragma once
 #include <string>
 

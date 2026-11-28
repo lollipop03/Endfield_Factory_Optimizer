@@ -995,7 +995,9 @@ CompactorLP::Result CompactorLP::compact(std::vector<FacilityNode>& nodes,
                             calcPowerPenalty(nodes) == 0 &&
                             calcIOLinePenalty(nodes, options.ioLineConfig) == 0);
 
-    if (options.initialRoutes != nullptr && areAllRoutesValid(*options.initialRoutes, nets.size())) {
+    if (nets.empty()) {
+        best.valid = geomValid;
+    } else if (options.initialRoutes != nullptr && areAllRoutesValid(*options.initialRoutes, nets.size())) {
         best.routes = *options.initialRoutes;
         best.valid = geomValid;
     } else if (geomValid && options.mode == Mode::FullFinal) {

@@ -1,3 +1,7 @@
+/**
+ * @file HeadlessRunner.h
+ * @brief Entry point declaration for headless CLI optimization mode.
+ */
 #pragma once
 
 #include "cli/Arguments.h"

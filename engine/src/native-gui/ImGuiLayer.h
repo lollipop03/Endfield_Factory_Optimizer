@@ -1,3 +1,7 @@
+/**
+ * @file ImGuiLayer.h
+ * @brief Dear ImGui control panel state and rendering interface for the native GUI.
+ */
 #pragma once
 #include "raylib.h"
 #include "core/FacilityNode.h"

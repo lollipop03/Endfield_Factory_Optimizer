@@ -1,3 +1,7 @@
+/**
+ * @file Router.h
+ * @brief Orthogonal A* conveyor belt router and endpoint-keyed LRU route cache.
+ */
 #pragma once
 #include "core/FacilityNode.h"
 #include "core/LogicNet.h"
@@ -64,103 +68,103 @@ namespace std {
 /** @brief LRU cache for route results to avoid redundant A* searches. */
 class RouteCache {
 private:
-    std::unordered_map<RouteCacheKey, RoutedNet> cache;
-    std::list<RouteCacheKey> lruList;
-    std::unordered_map<RouteCacheKey, std::list<RouteCacheKey>::iterator> lruMap;
-    size_t maxSize;
-    
-    size_t hits = 0;
-    size_t misses = 0;
-    
+    std::unordered_map<RouteCacheKey, RoutedNet> cache_;
+    std::list<RouteCacheKey> lruList_;
+    std::unordered_map<RouteCacheKey, std::list<RouteCacheKey>::iterator> lruMap_;
+    size_t maxSize_;
+
+    size_t hits_ = 0;
+    size_t misses_ = 0;
+
 public:
-    explicit RouteCache(size_t maxSize = 10000) : maxSize(maxSize) {}
-    
+    explicit RouteCache(size_t maxSize = 10000) : maxSize_(maxSize) {}
+
     /** @brief Attempts to retrieve a cached route result. */
     std::optional<RoutedNet> get(const RouteCacheKey& key) {
-        auto it = cache.find(key);
-        if (it != cache.end()) {
-            hits++;
+        auto it = cache_.find(key);
+        if (it != cache_.end()) {
+            hits_++;
             // Move to front of LRU list (most recently used)
-            auto itLru = lruMap.find(key);
-            if (itLru != lruMap.end()) {
-                lruList.erase(itLru->second);
-                lruList.push_front(key);
-                lruMap[key] = lruList.begin();
+            auto itLru = lruMap_.find(key);
+            if (itLru != lruMap_.end()) {
+                lruList_.erase(itLru->second);
+                lruList_.push_front(key);
+                lruMap_[key] = lruList_.begin();
             }
             return it->second;
         }
-        misses++;
+        misses_++;
         return std::nullopt;
     }
-    
+
     /** @brief Stores a route result in the cache with LRU eviction. */
     void put(const RouteCacheKey& key, const RoutedNet& result) {
         // If key exists, update and move to front
-        auto it = cache.find(key);
-        if (it != cache.end()) {
+        auto it = cache_.find(key);
+        if (it != cache_.end()) {
             it->second = result;
-            auto itLru = lruMap.find(key);
-            if (itLru != lruMap.end()) {
-                lruList.erase(itLru->second);
+            auto itLru = lruMap_.find(key);
+            if (itLru != lruMap_.end()) {
+                lruList_.erase(itLru->second);
             }
-            lruList.push_front(key);
-            lruMap[key] = lruList.begin();
+            lruList_.push_front(key);
+            lruMap_[key] = lruList_.begin();
             return;
         }
-        
+
         // Evict LRU if at capacity
-        if (cache.size() >= maxSize) {
-            auto lruKey = lruList.back();
-            lruList.pop_back();
-            lruMap.erase(lruKey);
-            cache.erase(lruKey);
+        if (cache_.size() >= maxSize_) {
+            auto lruKey = lruList_.back();
+            lruList_.pop_back();
+            lruMap_.erase(lruKey);
+            cache_.erase(lruKey);
         }
-        
+
         // Insert new entry
-        cache[key] = result;
-        lruList.push_front(key);
-        lruMap[key] = lruList.begin();
+        cache_[key] = result;
+        lruList_.push_front(key);
+        lruMap_[key] = lruList_.begin();
     }
-    
+
     /** @brief Invalidates all cached routes for a specific net. */
     void invalidateNet(int netIdx) {
-        auto it = cache.begin();
-        while (it != cache.end()) {
+        auto it = cache_.begin();
+        while (it != cache_.end()) {
             if (it->first.netIdx == netIdx) {
-                auto itLru = lruMap.find(it->first);
-                if (itLru != lruMap.end()) {
-                    lruList.erase(itLru->second);
-                    lruMap.erase(itLru);
+                auto itLru = lruMap_.find(it->first);
+                if (itLru != lruMap_.end()) {
+                    lruList_.erase(itLru->second);
+                    lruMap_.erase(itLru);
                 }
-                it = cache.erase(it);
+                it = cache_.erase(it);
             } else {
                 ++it;
             }
         }
     }
-    
+
     /** @brief Clears all cached routes. */
     void clear() {
-        cache.clear();
-        lruList.clear();
-        lruMap.clear();
-        hits = 0;
-        misses = 0;
+        cache_.clear();
+        lruList_.clear();
+        lruMap_.clear();
+        hits_ = 0;
+        misses_ = 0;
     }
-    
+
     /** @brief Returns current cache size. */
-    size_t size() const { return cache.size(); }
-    
+    [[nodiscard]] size_t size() const noexcept { return cache_.size(); }
+
     /** @brief Returns cache hit count. */
-    size_t getHits() const { return hits; }
-    
+    [[nodiscard]] size_t getHits() const noexcept { return hits_; }
+
     /** @brief Returns cache miss count. */
-    size_t getMisses() const { return misses; }
-    
+    [[nodiscard]] size_t getMisses() const noexcept { return misses_; }
+
     /** @brief Returns cache hit rate (0.0 to 1.0). */
-    double getHitRate() const {
-        size_t total = hits + misses;
-        return total > 0 ? static_cast<double>(hits) / total : 0.0;
+    [[nodiscard]] double getHitRate() const noexcept {
+        size_t total = hits_ + misses_;
+        return total > 0 ? static_cast<double>(hits_) / total : 0.0;
     }
 };
 

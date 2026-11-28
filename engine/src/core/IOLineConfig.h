@@ -1,3 +1,7 @@
+/**
+ * @file IOLineConfig.h
+ * @brief Regional Valley IV perimeter IO line configuration and direction indices.
+ */
 #pragma once
 #include <array>
 
