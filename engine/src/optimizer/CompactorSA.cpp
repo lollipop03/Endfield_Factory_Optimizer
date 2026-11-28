@@ -57,13 +57,17 @@ void CompactorSA::init(const std::vector<FacilityNode>& nodes,
     ioLineConfig = ioCfg;
 
     mappedNetIndices_.clear();
+    mappedNetTransports_.clear();
     for (const auto& net : nets) {
         int s = -1, d = -1;
         for (size_t i = 0; i < currentState.nodes.size(); i++) {
             if (currentState.nodes[i].id == net.srcId) s = static_cast<int>(i);
             if (currentState.nodes[i].id == net.dstId) d = static_cast<int>(i);
         }
-        if (s != -1 && d != -1) mappedNetIndices_.push_back({s, d});
+        if (s != -1 && d != -1) {
+            mappedNetIndices_.push_back({s, d});
+            mappedNetTransports_.push_back(net.transport);
+        }
     }
 
     initialState_ = currentState.nodes;
@@ -241,12 +245,15 @@ int CompactorSA::calcWireLength(const std::vector<FacilityNode>& nodes, PortPair
 
     for (size_t netIdx = 0; netIdx < mappedNetIndices_.size(); netIdx++) {
         const auto& netP = mappedNetIndices_[netIdx];
+        const TransportKind netKind = (netIdx < mappedNetTransports_.size())
+            ? mappedNetTransports_[netIdx]
+            : TransportKind::Conveyor;
         const auto& a = nodes[netP.first];
         const auto& b = nodes[netP.second];
 
         auto aOuts = a.getWorldOutputs();
         auto bIns = b.getWorldInputs();
-        
+
         int minDist = kNoPortDistance;
         int bestSrcIdx = -1, bestDstIdx = -1;
         auto isUsed = [&](int nodeId, int portIdx, bool isOutput) {
@@ -258,14 +265,15 @@ int CompactorSA::calcWireLength(const std::vector<FacilityNode>& nodes, PortPair
         if (cacheIt != cache->bestPairs.end()) {
             int srcIdx = cacheIt->second.first;
             int dstIdx = cacheIt->second.second;
-            
-            // Validate cached indices are still valid
-            if (srcIdx >= 0 && srcIdx < (int)aOuts.size() && 
+
+            // Validate cached indices are still valid and transport-compatible
+            if (srcIdx >= 0 && srcIdx < (int)aOuts.size() &&
                 dstIdx >= 0 && dstIdx < (int)bIns.size()) {
                 const auto& po = aOuts[srcIdx];
                 const auto& pi = bIns[dstIdx];
-                
-                if (!isUsed(a.id, srcIdx, true) && !isUsed(b.id, dstIdx, false)) {
+
+                if (po.kind == netKind && pi.kind == netKind &&
+                    !isUsed(a.id, srcIdx, true) && !isUsed(b.id, dstIdx, false)) {
                     // Cache hit - use cached port pair
                     minDist = std::abs(po.x - pi.x) + std::abs(po.y - pi.y);
                     bestSrcIdx = srcIdx;
@@ -273,26 +281,28 @@ int CompactorSA::calcWireLength(const std::vector<FacilityNode>& nodes, PortPair
                 }
             }
         }
-        
+
         // Cache miss or invalidated - do expensive O(P²) port matching
         if (minDist == kNoPortDistance) {
             for (size_t srcIdx = 0; srcIdx < aOuts.size(); srcIdx++) {
                 const auto& po = aOuts[srcIdx];
+                if (po.kind != netKind) continue;
                 if (isUsed(a.id, (int)srcIdx, true)) continue;
-                
+
                 for (size_t dstIdx = 0; dstIdx < bIns.size(); dstIdx++) {
                     const auto& pi = bIns[dstIdx];
+                    if (pi.kind != netKind) continue;
                     if (isUsed(b.id, (int)dstIdx, false)) continue;
-                    
+
                     int dist = std::abs(po.x - pi.x) + std::abs(po.y - pi.y);
-                    if (dist < minDist) { 
-                        minDist = dist; 
+                    if (dist < minDist) {
+                        minDist = dist;
                         bestSrcIdx = srcIdx;
                         bestDstIdx = dstIdx;
                     }
                 }
             }
-            
+
             // Update cache with new best pair
             if (bestSrcIdx >= 0 && bestDstIdx >= 0) {
                 cache->bestPairs[netIdx] = {bestSrcIdx, bestDstIdx};

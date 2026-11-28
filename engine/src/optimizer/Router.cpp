@@ -1,4 +1,4 @@
-/** @file Router.cpp - A* pathfinding for orthogonal conveyor belts. */
+/** @file Router.cpp - Dual-layer A* pathfinding for orthogonal conveyor belts and overhead water pipes. */
 #include "optimizer/Router.h"
 #include "core/Debug.h"
 #include <queue>
@@ -10,20 +10,33 @@
 #include <limits>
 
 struct CellState {
-    uint8_t flags = 0;
-    static constexpr uint8_t BUILDING = 1u << 0;
-    static constexpr uint8_t HORZ_BELT = 1u << 1;
-    static constexpr uint8_t VERT_BELT = 1u << 2;
-    static constexpr uint8_t TURN_BELT = 1u << 3;
+    uint16_t flags = 0;
+    static constexpr uint16_t BELT_BUILDING = 1u << 0;
+    static constexpr uint16_t PIPE_BUILDING = 1u << 1;
+    static constexpr uint16_t HORZ_BELT     = 1u << 2;
+    static constexpr uint16_t VERT_BELT     = 1u << 3;
+    static constexpr uint16_t TURN_BELT     = 1u << 4;
+    static constexpr uint16_t HORZ_PIPE     = 1u << 5;
+    static constexpr uint16_t VERT_PIPE     = 1u << 6;
+    static constexpr uint16_t TURN_PIPE     = 1u << 7;
 
-    bool hasBuilding() const { return (flags & BUILDING) != 0; }
-    bool hasHorzBelt() const { return (flags & HORZ_BELT) != 0; }
-    bool hasVertBelt() const { return (flags & VERT_BELT) != 0; }
-    bool hasTurn() const { return (flags & TURN_BELT) != 0; }
-    void setBuilding() { flags |= BUILDING; }
-    void setHorzBelt() { flags |= HORZ_BELT; }
-    void setVertBelt() { flags |= VERT_BELT; }
-    void setTurn() { flags |= TURN_BELT; }
+    bool hasBuilding(TransportKind kind) const {
+        return (flags & (kind == TransportKind::Pipe ? PIPE_BUILDING : BELT_BUILDING)) != 0;
+    }
+    bool hasHorz(TransportKind kind) const {
+        return (flags & (kind == TransportKind::Pipe ? HORZ_PIPE : HORZ_BELT)) != 0;
+    }
+    bool hasVert(TransportKind kind) const {
+        return (flags & (kind == TransportKind::Pipe ? VERT_PIPE : VERT_BELT)) != 0;
+    }
+    bool hasTurn(TransportKind kind) const {
+        return (flags & (kind == TransportKind::Pipe ? TURN_PIPE : TURN_BELT)) != 0;
+    }
+    void setBeltBuilding() { flags |= BELT_BUILDING; }
+    void setPipeBuilding() { flags |= PIPE_BUILDING; }
+    void setHorz(TransportKind kind) { flags |= (kind == TransportKind::Pipe ? HORZ_PIPE : HORZ_BELT); }
+    void setVert(TransportKind kind) { flags |= (kind == TransportKind::Pipe ? VERT_PIPE : VERT_BELT); }
+    void setTurn(TransportKind kind) { flags |= (kind == TransportKind::Pipe ? TURN_PIPE : TURN_BELT); }
 };
 
 struct AState {
@@ -33,8 +46,8 @@ struct AState {
     bool operator>(const AState& o) const { return f > o.f; }
 };
 
-std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes, 
-                                        const std::vector<LogicNet>& nets, 
+std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
+                                        const std::vector<LogicNet>& nets,
                                         int gridW, int gridH,
                                         float bendWeight,
                                         bool enableDynamicPorts,
@@ -55,11 +68,15 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
     nodeById.reserve(nodes.size());
     for (const auto& n : nodes) {
         nodeById[n.id] = &n;
-        if (!isBridgeType(n.typeId)) {
+        const bool blocksBelt = !isBeltBridgeType(n.typeId);
+        const bool blocksPipe = !isPipeBridgeType(n.typeId);
+        if (blocksBelt || blocksPipe) {
             for (int y = n.y; y < n.y + n.getH(); y++) {
                 for (int x = n.x; x < n.x + n.getW(); x++) {
                     if (y >= 0 && y < maxH && x >= 0 && x < maxW) {
-                        gridMap[cellIdx(x, y)].setBuilding();
+                        auto& cell = gridMap[cellIdx(x, y)];
+                        if (blocksBelt) cell.setBeltBuilding();
+                        if (blocksPipe) cell.setPipeBuilding();
                     }
                 }
             }
@@ -81,12 +98,12 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
     for (size_t i = 0; i < nets.size(); i++) {
         results[i].netIdx = (int)i;
         results[i].success = false;
+        results[i].transport = nets[i].transport;
     }
 
     // Helper to hash std::pair<int, int> for unordered containers
     struct PairHash {
         std::size_t operator()(const std::pair<int, int>& p) const {
-            // Use standard hash combination technique
             std::size_t h1 = std::hash<int>{}(p.first);
             std::size_t h2 = std::hash<int>{}(p.second);
             return h1 ^ (h2 << 1);
@@ -116,7 +133,7 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
     std::unordered_map<std::pair<int, int>, std::string, PairHash> dstPortItem;
     srcPortItem.reserve(nets.size());
     dstPortItem.reserve(nets.size());
-    
+
     for (const auto& n : nets) {
         if (n.srcPortIdx != -1) srcPortItem[{n.srcId, n.srcPortIdx}] = n.itemId;
         if (n.dstPortIdx != -1) dstPortItem[{n.dstId, n.dstPortIdx}] = n.itemId;
@@ -127,14 +144,15 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
 
     for (int netIdx : netOrder) {
         const auto& net = nets[netIdx];
+        const TransportKind netKind = net.transport;
         const FacilityNode* src = nodeById[net.srcId];
         const FacilityNode* dst = nodeById[net.dstId];
         if (!src || !dst) continue;
 
         auto srcOuts = src->getWorldOutputs();
         auto dstIns = dst->getWorldInputs();
-        auto hasSameAxisBelt = [](const CellState& cell, int dir) {
-            return (dir == 1 && cell.hasHorzBelt()) || (dir == 2 && cell.hasVertBelt());
+        auto hasSameAxisLine = [netKind](const CellState& cell, int dir) {
+            return (dir == 1 && cell.hasHorz(netKind)) || (dir == 2 && cell.hasVert(netKind));
         };
         struct PortCandidate {
             Port src;
@@ -148,18 +166,20 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         candidates.reserve(srcOuts.size() * dstIns.size());
 
         for (size_t i = 0; i < srcOuts.size(); i++) {
+            const auto po = srcOuts[i];
+            if (po.kind != netKind) continue;
             if (!enableDynamicPorts && net.srcPortIdx != -1 && net.srcPortIdx != (int)i) continue;
             auto itSrc = srcPortItem.find({net.srcId, (int)i});
             if (itSrc != srcPortItem.end() && itSrc->second != net.itemId) continue;
             if (usedPorts.count(PortUseKey{net.srcId, (int)i, true})) continue;
-            const auto po = srcOuts[i];
 
             for (size_t j = 0; j < dstIns.size(); j++) {
+                const auto pi = dstIns[j];
+                if (pi.kind != netKind) continue;
                 if (!enableDynamicPorts && net.dstPortIdx != -1 && net.dstPortIdx != (int)j) continue;
                 auto itDst = dstPortItem.find({net.dstId, (int)j});
                 if (itDst != dstPortItem.end() && itDst->second != net.itemId) continue;
                 if (usedPorts.count(PortUseKey{net.dstId, (int)j, false})) continue;
-                const auto pi = dstIns[j];
 
                 float score = (float)(std::abs(po.x - pi.x) + std::abs(po.y - pi.y));
                 if (net.srcPortIdx == (int)i) score -= 0.1f;
@@ -189,6 +209,7 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
 
         auto& currentRoute = results[netIdx];
         currentRoute.success = false;
+        currentRoute.transport = netKind;
         const size_t maxPortAttempts = std::min<size_t>(12, candidates.size());
         bool routed = false;
 
@@ -209,7 +230,8 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
 
             const RouteCacheKey key{netIdx, src->x, src->y, src->rotation,
                                     dst->x, dst->y, dst->rotation,
-                                    bestSrcIdx, bestDstIdx, maxW, maxH};
+                                    bestSrcIdx, bestDstIdx, maxW, maxH,
+                                    static_cast<uint8_t>(netKind)};
 
             if (cache != nullptr) {
                 auto cachedResult = cache->get(key);
@@ -231,19 +253,19 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                             break;
                         }
                         const auto& cell = gridMap[cellIdx(point.x, point.y)];
-                        if (cell.hasBuilding()) {
+                        if (cell.hasBuilding(netKind)) {
                             pathSafe = false;
                             break;
                         }
-                        if (cell.hasTurn()) {
+                        if (cell.hasTurn(netKind)) {
                             pathSafe = false;
                             break;
                         }
-                        if (dir != outDir && (cell.hasHorzBelt() || cell.hasVertBelt())) {
+                        if (dir != outDir && (cell.hasHorz(netKind) || cell.hasVert(netKind))) {
                             pathSafe = false;
                             break;
                         }
-                        if ((dir == 1 && cell.hasHorzBelt()) || (dir == 2 && cell.hasVertBelt())) {
+                        if ((dir == 1 && cell.hasHorz(netKind)) || (dir == 2 && cell.hasVert(netKind))) {
                             pathSafe = false;
                             break;
                         }
@@ -255,6 +277,7 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                         rNet.netIdx = netIdx;
                         rNet.srcPortIdx = bestSrcIdx;
                         rNet.dstPortIdx = bestDstIdx;
+                        rNet.transport = netKind;
 
                         if (rNet.path.size() > 2) {
                             int intersections = 0;
@@ -267,15 +290,15 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                                 int outDir = (nX != curX) ? 1 : 2;
                                 auto& cell = gridMap[cellIdx(curX, curY)];
                                 if (dir == 1) {
-                                    if (cell.hasVertBelt()) intersections++;
-                                    cell.setHorzBelt();
+                                    if (cell.hasVert(netKind)) intersections++;
+                                    cell.setHorz(netKind);
                                 }
                                 if (dir == 2) {
-                                    if (cell.hasHorzBelt()) intersections++;
-                                    cell.setVertBelt();
+                                    if (cell.hasHorz(netKind)) intersections++;
+                                    cell.setVert(netKind);
                                 }
                                 if (dir != outDir) {
-                                    cell.setTurn();
+                                    cell.setTurn(netKind);
                                 }
                             }
                             rNet.intersections = intersections;
@@ -295,6 +318,7 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
 
             auto commitDirectAttachmentRoute = [&](RoutedNet& routeOut) {
                 routeOut.success = true;
+                routeOut.transport = netKind;
                 routeOut.path.clear();
                 routeOut.path.push_back(bestSrc);
                 routeOut.path.push_back(bestDst);
@@ -331,13 +355,15 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
 
             if (startX < 0 || startY < 0 || startX >= maxW || startY >= maxH) continue;
             if (endX < 0 || endY < 0 || endX >= maxW || endY >= maxH) continue;
-            if (gridMap[cellIdx(startX, startY)].hasBuilding() || gridMap[cellIdx(endX, endY)].hasBuilding()) continue;
-            if (gridMap[cellIdx(startX, startY)].hasTurn() || gridMap[cellIdx(endX, endY)].hasTurn()) continue;
+            if (gridMap[cellIdx(startX, startY)].hasBuilding(netKind) ||
+                gridMap[cellIdx(endX, endY)].hasBuilding(netKind)) continue;
+            if (gridMap[cellIdx(startX, startY)].hasTurn(netKind) ||
+                gridMap[cellIdx(endX, endY)].hasTurn(netKind)) continue;
 
             const int startDir = (bestSrc.dx != 0) ? 1 : 2;
             const int requiredApproachDir = (bestDst.dx != 0) ? 1 : 2;
-            if (hasSameAxisBelt(gridMap[cellIdx(startX, startY)], startDir) ||
-                hasSameAxisBelt(gridMap[cellIdx(endX, endY)], requiredApproachDir)) {
+            if (hasSameAxisLine(gridMap[cellIdx(startX, startY)], startDir) ||
+                hasSameAxisLine(gridMap[cellIdx(endX, endY)], requiredApproachDir)) {
                 continue;
             }
 
@@ -353,7 +379,7 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
             int dy[4] = {0, 0, 1, -1};
 
             const auto& endCell = gridMap[cellIdx(endX, endY)];
-            const bool endCellAllowsTurn = !endCell.hasHorzBelt() && !endCell.hasVertBelt();
+            const bool endCellAllowsTurn = !endCell.hasHorz(netKind) && !endCell.hasVert(netKind);
 
             bool found = false;
             int bestEndState = -1;
@@ -392,7 +418,7 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                                 found = true;
                             }
                         } else if (endCellAllowsTurn) {
-                            // Allow a clean 90-degree turn belt on empty (endX, endY) into bestDst.
+                            // Allow a clean 90-degree turn on empty (endX, endY) into bestDst.
                             const float turnGoalCost = current.g + bendWeight;
                             if (turnGoalCost < bestGoalCost) {
                                 bestGoalCost = turnGoalCost;
@@ -416,12 +442,12 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                     int nextDir = (dx[dirIdx] != 0) ? 1 : 2;
                     if (current.dir != 0 && current.dir != nextDir) {
                         const auto& currentCell = gridMap[cellIdx(current.x, current.y)];
-                        if (currentCell.hasHorzBelt() || currentCell.hasVertBelt()) continue;
+                        if (currentCell.hasHorz(netKind) || currentCell.hasVert(netKind)) continue;
                     }
                     const auto& nextCell = gridMap[cellIdx(nx, ny)];
-                    if (nextCell.hasBuilding()) continue;
-                    if (nextCell.hasTurn()) continue;
-                    if (hasSameAxisBelt(nextCell, nextDir)) continue;
+                    if (nextCell.hasBuilding(netKind)) continue;
+                    if (nextCell.hasTurn(netKind)) continue;
+                    if (hasSameAxisLine(nextCell, nextDir)) continue;
 
                     float addedCost = 1.0f;
                     if (current.dir != 0 && current.dir != nextDir) addedCost += bendWeight;
@@ -439,6 +465,7 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
 
             auto& rNet = results[netIdx];
             rNet.success = found;
+            rNet.transport = netKind;
             if (!found) {
                 continue;
             }
@@ -452,10 +479,10 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                 const int cx = cell % maxW;
                 const int cy = cell / maxW;
                 if (cx == startX && cy == startY) break;
-                path.push_back({cx, cy, 0, 0});
+                path.push_back({cx, cy, 0, 0, netKind});
                 curr = parentState[curr];
             }
-            path.push_back({startX, startY, 0, 0});
+            path.push_back({startX, startY, 0, 0, netKind});
             path.push_back(bestSrc);
             std::reverse(path.begin(), path.end());
             rNet.path = path;
@@ -477,9 +504,9 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
             }
             rNet.bends = bends;
 
-            DEBUG_LOG("ROUTER", "Net " << netIdx << " SUCCESS | Src(" << bestSrc.x << "," << bestSrc.y
-                      << ") -> Dst(" << bestDst.x << "," << bestDst.y << ") | Length: " << rNet.length
-                      << " | Bends: " << bends);
+            DEBUG_LOG("ROUTER", "Net " << netIdx << " (" << transportKindToString(netKind) << ") SUCCESS | Src("
+                      << bestSrc.x << "," << bestSrc.y << ") -> Dst(" << bestDst.x << "," << bestDst.y
+                      << ") | Length: " << rNet.length << " | Bends: " << bends);
 
             if (cache != nullptr) {
                 cache->put(key, rNet);
@@ -495,15 +522,15 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                 int outDir = (nX != curX) ? 1 : 2;
                 auto& cell = gridMap[cellIdx(curX, curY)];
                 if (dir == 1) {
-                    if (cell.hasVertBelt()) intersections++;
-                    cell.setHorzBelt();
+                    if (cell.hasVert(netKind)) intersections++;
+                    cell.setHorz(netKind);
                 }
                 if (dir == 2) {
-                    if (cell.hasHorzBelt()) intersections++;
-                    cell.setVertBelt();
+                    if (cell.hasHorz(netKind)) intersections++;
+                    cell.setVert(netKind);
                 }
                 if (dir != outDir) {
-                    cell.setTurn();
+                    cell.setTurn(netKind);
                 }
             }
             rNet.intersections = intersections;
@@ -516,19 +543,19 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
             const auto& firstCandidate = candidates.front();
             currentRoute.srcPortIdx = firstCandidate.srcIdx;
             currentRoute.dstPortIdx = firstCandidate.dstIdx;
-            DEBUG_LOG("ROUTER", "Net " << netIdx << " FAILED | No path found after " << maxPortAttempts
-                      << " candidate port attempts");
+            DEBUG_LOG("ROUTER", "Net " << netIdx << " (" << transportKindToString(netKind)
+                      << ") FAILED | No path found after " << maxPortAttempts << " candidate port attempts");
         }
     }
-    
+
     // Summary
     int successful = 0, failed = 0;
     for (const auto& r : results) {
         if (r.success) successful++;
         else failed++;
     }
-    DEBUG_LOG("ROUTER", "Routing complete | Success: " << successful << " | Failed: " << failed 
+    DEBUG_LOG("ROUTER", "Routing complete | Success: " << successful << " | Failed: " << failed
               << " | Total: " << nets.size());
-    
+
     return results;
 }

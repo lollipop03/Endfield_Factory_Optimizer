@@ -23,7 +23,7 @@ using OptimizerGeometry::calcIOLinePenalty;
 using OptimizerGeometry::calcLayoutBounds;
 using OptimizerGeometry::calcOverlapArea;
 using OptimizerGeometry::calcPowerPenalty;
-using OptimizerGeometry::getPylonReach;
+using OptimizerGeometry::getNodePowerSupplyReach;
 using OptimizerGeometry::isLoaderAttachedToTarget;
 using OptimizerGeometry::isNodePoweredByPylon;
 using OptimizerGeometry::isValidNorthValleyAttachment;
@@ -32,6 +32,9 @@ using OptimizerGeometry::isValidWestValleyAttachment;
 constexpr uint8_t kBeltHorz = 1u << 0;
 constexpr uint8_t kBeltVert = 1u << 1;
 constexpr uint8_t kBeltTurn = 1u << 2;
+constexpr uint8_t kPipeHorz = 1u << 3;
+constexpr uint8_t kPipeVert = 1u << 4;
+constexpr uint8_t kPipeTurn = 1u << 5;
 constexpr int kMaxFoldRouterChecks = 16;
 
 /**
@@ -147,12 +150,16 @@ bool areAllRoutesValid(const std::vector<RoutedNet>& routes, size_t netCount) {
     return true;
 }
 
-std::vector<uint8_t> buildBeltGrid(const std::vector<RoutedNet>& routes, int gridW, int gridH) {
+std::vector<uint8_t> buildCorridorGrid(const std::vector<RoutedNet>& routes, int gridW, int gridH) {
     std::vector<uint8_t> grid(static_cast<size_t>(std::max(0, gridW)) * std::max(0, gridH), 0);
     if (gridW <= 0 || gridH <= 0) return grid;
 
     for (const auto& r : routes) {
         if (!r.success || r.path.size() <= 2) continue;
+        const bool isPipe = (r.transport == TransportKind::Pipe);
+        const uint8_t horzBit = isPipe ? kPipeHorz : kBeltHorz;
+        const uint8_t vertBit = isPipe ? kPipeVert : kBeltVert;
+        const uint8_t turnBit = isPipe ? kPipeTurn : kBeltTurn;
         for (size_t i = 1; i + 1 < r.path.size(); ++i) {
             const auto& prev = r.path[i - 1];
             const auto& cur = r.path[i];
@@ -162,9 +169,9 @@ std::vector<uint8_t> buildBeltGrid(const std::vector<RoutedNet>& routes, int gri
             const int inDir = (cur.x != prev.x) ? 1 : 2;
             const int outDir = (next.x != cur.x) ? 1 : 2;
             uint8_t& cell = grid[static_cast<size_t>(cur.y) * gridW + cur.x];
-            if (inDir == 1 || outDir == 1) cell |= kBeltHorz;
-            if (inDir == 2 || outDir == 2) cell |= kBeltVert;
-            if (inDir != outDir) cell |= kBeltTurn;
+            if (inDir == 1 || outDir == 1) cell |= horzBit;
+            if (inDir == 2 || outDir == 2) cell |= vertBit;
+            if (inDir != outDir) cell |= turnBit;
         }
     }
     return grid;
@@ -334,63 +341,79 @@ bool compact1D(std::vector<FacilityNode>& nodes,
         }
 
         if (!hasOverlap) {
-            const std::vector<uint8_t> beltGrid =
-                (reserveCorridors && routes) ? buildBeltGrid(*routes, gridW, gridH) : std::vector<uint8_t>{};
-            const bool useBelts = !beltGrid.empty();
+            const std::vector<uint8_t> corridorGrid =
+                (reserveCorridors && routes) ? buildCorridorGrid(*routes, gridW, gridH) : std::vector<uint8_t>{};
+            const bool useCorridors = !corridorGrid.empty();
 
             if (isXAxis) {
                 for (int y = 0; y < gridH; ++y) {
                     int prevNode = -1;
-                    int nonCompCount = 0;
+                    int beltNonComp = 0;
                     bool hasAxisBelt = false;
+                    int pipeNonComp = 0;
+                    bool hasAxisPipe = false;
                     const size_t rowBase = static_cast<size_t>(y) * gridW;
 
                     for (int x = 0; x < gridW; ++x) {
                         const int curr = owner[rowBase + x];
                         if (curr == -1) {
-                            if (prevNode != -1 && useBelts) {
-                                const uint8_t b = beltGrid[rowBase + x];
-                                if ((b & (kBeltVert | kBeltTurn)) != 0) ++nonCompCount;
+                            if (prevNode != -1 && useCorridors) {
+                                const uint8_t b = corridorGrid[rowBase + x];
+                                if ((b & (kBeltVert | kBeltTurn)) != 0) ++beltNonComp;
                                 if ((b & kBeltHorz) != 0) hasAxisBelt = true;
+                                if ((b & (kPipeVert | kPipeTurn)) != 0) ++pipeNonComp;
+                                if ((b & kPipeHorz) != 0) hasAxisPipe = true;
                             }
                         } else {
                             if (prevNode != -1 && curr != prevNode) {
                                 const int curGap = nodes[curr].x - (nodes[prevNode].x + nodes[prevNode].getW());
-                                int reqGap = useBelts ? std::max(nonCompCount, hasAxisBelt ? 1 : 0) : 0;
+                                const int beltReq = std::max(beltNonComp, hasAxisBelt ? 1 : 0);
+                                const int pipeReq = std::max(pipeNonComp, hasAxisPipe ? 1 : 0);
+                                int reqGap = useCorridors ? std::max(beltReq, pipeReq) : 0;
                                 reqGap = std::clamp(reqGap, 0, std::max(0, curGap));
                                 lp.addMinDiff(prevNode, curr, nodes[prevNode].getW() + reqGap);
                             }
                             prevNode = curr;
-                            nonCompCount = 0;
+                            beltNonComp = 0;
                             hasAxisBelt = false;
+                            pipeNonComp = 0;
+                            hasAxisPipe = false;
                         }
                     }
                 }
             } else {
                 for (int x = 0; x < gridW; ++x) {
                     int prevNode = -1;
-                    int nonCompCount = 0;
+                    int beltNonComp = 0;
                     bool hasAxisBelt = false;
+                    int pipeNonComp = 0;
+                    bool hasAxisPipe = false;
 
                     for (int y = 0; y < gridH; ++y) {
                         const size_t idx = static_cast<size_t>(y) * gridW + x;
                         const int curr = owner[idx];
                         if (curr == -1) {
-                            if (prevNode != -1 && useBelts) {
-                                const uint8_t b = beltGrid[idx];
-                                if ((b & (kBeltHorz | kBeltTurn)) != 0) ++nonCompCount;
+                            if (prevNode != -1 && useCorridors) {
+                                const uint8_t b = corridorGrid[idx];
+                                if ((b & (kBeltHorz | kBeltTurn)) != 0) ++beltNonComp;
                                 if ((b & kBeltVert) != 0) hasAxisBelt = true;
+                                if ((b & (kPipeHorz | kPipeTurn)) != 0) ++pipeNonComp;
+                                if ((b & kPipeVert) != 0) hasAxisPipe = true;
                             }
                         } else {
                             if (prevNode != -1 && curr != prevNode) {
                                 const int curGap = nodes[curr].y - (nodes[prevNode].y + nodes[prevNode].getH());
-                                int reqGap = useBelts ? std::max(nonCompCount, hasAxisBelt ? 1 : 0) : 0;
+                                const int beltReq = std::max(beltNonComp, hasAxisBelt ? 1 : 0);
+                                const int pipeReq = std::max(pipeNonComp, hasAxisPipe ? 1 : 0);
+                                int reqGap = useCorridors ? std::max(beltReq, pipeReq) : 0;
                                 reqGap = std::clamp(reqGap, 0, std::max(0, curGap));
                                 lp.addMinDiff(prevNode, curr, nodes[prevNode].getH() + reqGap);
                             }
                             prevNode = curr;
-                            nonCompCount = 0;
+                            beltNonComp = 0;
                             hasAxisBelt = false;
+                            pipeNonComp = 0;
+                            hasAxisPipe = false;
                         }
                     }
                 }
@@ -459,15 +482,14 @@ bool compact1D(std::vector<FacilityNode>& nodes,
         }
     }
 
-    // 4. Electric Pylon Chebyshev coverage constraints (exact 12x12 field).
+    // 4. Electric / Xiranite Pylon Chebyshev coverage constraints (exact 12x12 field).
     std::vector<int> pylonIndices;
     for (int i = 0; i < n; ++i) {
-        if (nodes[i].typeId == PYLON_ID) pylonIndices.push_back(i);
+        if (getNodePowerSupplyReach(nodes[i]) > 0) pylonIndices.push_back(i);
     }
     if (!pylonIndices.empty()) {
-        const int reach = getPylonReach();
         for (int i = 0; i < n; ++i) {
-            if (nodes[i].typeId == PYLON_ID) continue;
+            if (getNodePowerSupplyReach(nodes[i]) > 0) continue;
             const auto* ft = GameData::instance().getFacilityType(nodes[i].typeId);
             if (!ft || ft->powerConsumption <= 0) continue;
 
@@ -483,6 +505,7 @@ bool compact1D(std::vector<FacilityNode>& nodes,
                 }
             }
             if (bestPylon >= 0) {
+                const int reach = getNodePowerSupplyReach(nodes[bestPylon]);
                 const int pDim = isXAxis ? nodes[bestPylon].getW() : nodes[bestPylon].getH();
                 const int iDim = isXAxis ? nodes[i].getW() : nodes[i].getH();
                 lp.addMaxDiff(bestPylon, i, pDim + reach - 1);
@@ -836,7 +859,7 @@ int foldEmptyLines(const std::vector<LogicNet>& nets,
         const int lineEnd = (isXAxis ? bounds.maxX : bounds.maxY) - 1;
         if (lineEnd < 0) continue;
 
-        const auto beltGrid = buildBeltGrid(best.routes, best.gridW, best.gridH);
+        const auto corridorGrid = buildCorridorGrid(best.routes, best.gridW, best.gridH);
         const auto activeExits = extractActivePortExits(best.nodes, nets, &best.routes);
 
         std::vector<int> safeLines;
@@ -853,21 +876,23 @@ int foldEmptyLines(const std::vector<LogicNet>& nets,
             }
             if (occupied) continue;
 
-            // Check if any parallel or turn belt occupies this empty line.
-            bool hasBlockingBelt = false;
-            if (!beltGrid.empty()) {
+            // Check if any parallel or turn belt/pipe occupies this empty line.
+            bool hasBlockingLine = false;
+            if (!corridorGrid.empty()) {
                 if (isXAxis && line < best.gridW) {
+                    constexpr uint8_t kVertBlock = kBeltVert | kBeltTurn | kPipeVert | kPipeTurn;
                     for (int y = 0; y < best.gridH; ++y) {
-                        if ((beltGrid[static_cast<size_t>(y) * best.gridW + line] & (kBeltVert | kBeltTurn)) != 0) {
-                            hasBlockingBelt = true;
+                        if ((corridorGrid[static_cast<size_t>(y) * best.gridW + line] & kVertBlock) != 0) {
+                            hasBlockingLine = true;
                             break;
                         }
                     }
                 } else if (!isXAxis && line < best.gridH) {
+                    constexpr uint8_t kHorzBlock = kBeltHorz | kBeltTurn | kPipeHorz | kPipeTurn;
                     const size_t rowBase = static_cast<size_t>(line) * best.gridW;
                     for (int x = 0; x < best.gridW; ++x) {
-                        if ((beltGrid[rowBase + x] & (kBeltHorz | kBeltTurn)) != 0) {
-                            hasBlockingBelt = true;
+                        if ((corridorGrid[rowBase + x] & kHorzBlock) != 0) {
+                            hasBlockingLine = true;
                             break;
                         }
                     }
@@ -875,19 +900,19 @@ int foldEmptyLines(const std::vector<LogicNet>& nets,
             }
 
             // Avoid batch-folding line 0 if an active port exits onto line 0.
-            if (line == 0 && !hasBlockingBelt) {
+            if (line == 0 && !hasBlockingLine) {
                 for (const auto& ex : activeExits) {
                     const int coord = isXAxis
                         ? (best.nodes[ex.nodeIdx].x + ex.dxOff)
                         : (best.nodes[ex.nodeIdx].y + ex.dyOff);
                     if (coord == 0) {
-                        hasBlockingBelt = true;
+                        hasBlockingLine = true;
                         break;
                     }
                 }
             }
 
-            if (hasBlockingBelt) {
+            if (hasBlockingLine) {
                 beltLines.push_back(line);
             } else {
                 safeLines.push_back(line);

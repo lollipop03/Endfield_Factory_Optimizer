@@ -3,6 +3,7 @@
  * @brief Static game catalog definitions (facilities, recipes, items) and singleton loader.
  */
 #pragma once
+#include <cstdint>
 #include <string>
 #include <vector>
 #include <unordered_map>
@@ -10,34 +11,63 @@
 // ============================================================
 // Static game data from Arknights: Endfield
 // Translated from https://github.com/JamboChen/endfield-calc
+// and FactoryBuildingTable / Logistics tables
 // ============================================================
 
 #include <nlohmann/json_fwd.hpp>
 
 /**
- * @brief 2D coordinate on the layout grid with directional normal.
- * 
+ * @brief Physical transport medium for a port, logical net, or routed path.
+ */
+enum class TransportKind : uint8_t {
+    Conveyor = 0, ///< Solid items via ground-level Transport Belt
+    Pipe = 1      ///< Liquids & gases via elevated Water/Fluid Pipe
+};
+
+[[nodiscard]] inline const char* transportKindToString(TransportKind kind) noexcept {
+    return (kind == TransportKind::Pipe) ? "pipe" : "conveyor";
+}
+
+[[nodiscard]] inline TransportKind transportKindFromString(const std::string& value) noexcept {
+    if (value == "pipe" || value == "water" || value == "water_pipe") {
+        return TransportKind::Pipe;
+    }
+    return TransportKind::Conveyor;
+}
+
+/**
+ * @brief 2D coordinate on the layout grid with directional normal and transport kind.
+ *
  * Represents a port location and its outward-facing direction for
  * conveyor/pipe connections.
  */
 struct Port {
-    int x, y;    ///< Port position in grid coordinates
-    int dx, dy;  ///< Direction normal pointing out of the building
+    int x = 0, y = 0;    ///< Port position in grid coordinates
+    int dx = 0, dy = 0;  ///< Direction normal pointing out of the building
+    TransportKind kind = TransportKind::Conveyor; ///< Transport medium (belt vs pipe)
 
     bool operator==(const Port& o) const {
-        return x == o.x && y == o.y && dx == o.dx && dy == o.dy;
+        return x == o.x && y == o.y && dx == o.dx && dy == o.dy && kind == o.kind;
     }
 };
 
 /// Maximum distance a power pylon can supply electricity
 static constexpr float PYLON_RANGE = 6.0f;
-/// Identifier for power pylon facility type
+/// Identifiers for power pylon facility types
 static constexpr const char* PYLON_ID = "ITEM_PORT_POWER_DIFFUSER_1";
+static constexpr const char* XIRANITE_PYLON_ID = "ITEM_PORT_POWER_DIFFUSER_2";
 
-/// Logistics module IDs
+/// Belt logistics module IDs
 static constexpr const char* LOG_BRIDGE_ID = "ITEM_LOG_CONNECTOR";
 static constexpr const char* LOG_CONVERGER_ID = "ITEM_LOG_CONVERGER";
 static constexpr const char* LOG_SPLITTER_ID = "ITEM_LOG_SPLITTER";
+static constexpr const char* LOG_CONDITIONER_ID = "ITEM_LOG_CONDITIONER";
+
+/// Pipe logistics module IDs
+static constexpr const char* LOG_PIPE_BRIDGE_ID = "ITEM_LOG_PIPE_CONNECTOR";
+static constexpr const char* LOG_PIPE_CONVERGER_ID = "ITEM_LOG_PIPE_CONVERGER";
+static constexpr const char* LOG_PIPE_SPLITTER_ID = "ITEM_LOG_PIPE_SPLITTER";
+static constexpr const char* LOG_PIPE_CONDITIONER_ID = "ITEM_LOG_PIPE_CONDITIONER";
 
 /// IO facility IDs
 static constexpr const char* LOADER_ID = "ITEM_PORT_LOADER_1";
@@ -45,28 +75,63 @@ static constexpr const char* UNLOADER_ID = "ITEM_PORT_UNLOADER_1";
 static constexpr const char* DEPOT_BUS_PORT_ID = "ITEM_PORT_LOG_HONGS_BUS_SOURCE";
 static constexpr const char* DEPOT_BUS_SECTION_ID = "ITEM_PORT_LOG_HONGS_BUS";
 
-[[nodiscard]] inline bool isConvergerType(const std::string& typeId) {
-    return typeId == LOG_CONVERGER_ID;
-}
+/// Underground pipe conduit IO IDs
+static constexpr const char* PIPE_LOADER_1_ID = "ITEM_PORT_UDPIPE_LOADER_1";
+static constexpr const char* PIPE_LOADER_2_ID = "ITEM_PORT_UDPIPE_LOADER_2";
+static constexpr const char* PIPE_UNLOADER_1_ID = "ITEM_PORT_UDPIPE_UNLOADER_1";
+static constexpr const char* PIPE_UNLOADER_2_ID = "ITEM_PORT_UDPIPE_UNLOADER_2";
 
-[[nodiscard]] inline bool isSplitterType(const std::string& typeId) {
-    return typeId == LOG_SPLITTER_ID;
-}
-
-[[nodiscard]] inline bool isBridgeType(const std::string& typeId) {
+[[nodiscard]] inline bool isBeltBridgeType(const std::string& typeId) {
     return typeId == LOG_BRIDGE_ID;
 }
 
-[[nodiscard]] inline bool isLogisticsType(const std::string& typeId) {
-    return isConvergerType(typeId) || isSplitterType(typeId) || isBridgeType(typeId);
+[[nodiscard]] inline bool isPipeBridgeType(const std::string& typeId) {
+    return typeId == LOG_PIPE_BRIDGE_ID;
+}
+
+[[nodiscard]] inline bool isBridgeType(const std::string& typeId) {
+    return isBeltBridgeType(typeId) || isPipeBridgeType(typeId);
+}
+
+[[nodiscard]] inline bool isConvergerType(const std::string& typeId) {
+    return typeId == LOG_CONVERGER_ID || typeId == LOG_PIPE_CONVERGER_ID;
+}
+
+[[nodiscard]] inline bool isSplitterType(const std::string& typeId) {
+    return typeId == LOG_SPLITTER_ID || typeId == LOG_PIPE_SPLITTER_ID;
+}
+
+[[nodiscard]] inline bool isConditionerType(const std::string& typeId) {
+    return typeId == LOG_CONDITIONER_ID || typeId == LOG_PIPE_CONDITIONER_ID;
+}
+
+[[nodiscard]] inline bool isBeltLogisticsJunctionType(const std::string& typeId) {
+    return typeId == LOG_CONVERGER_ID || typeId == LOG_SPLITTER_ID || typeId == LOG_CONDITIONER_ID;
+}
+
+[[nodiscard]] inline bool isPipeLogisticsJunctionType(const std::string& typeId) {
+    return typeId == LOG_PIPE_CONVERGER_ID || typeId == LOG_PIPE_SPLITTER_ID || typeId == LOG_PIPE_CONDITIONER_ID;
 }
 
 [[nodiscard]] inline bool isLogisticsJunctionType(const std::string& typeId) {
-    return isConvergerType(typeId) || isSplitterType(typeId);
+    return isBeltLogisticsJunctionType(typeId) || isPipeLogisticsJunctionType(typeId);
+}
+
+[[nodiscard]] inline bool isLogisticsType(const std::string& typeId) {
+    return isLogisticsJunctionType(typeId) || isBridgeType(typeId);
 }
 
 [[nodiscard]] inline bool isLoaderOrUnloaderType(const std::string& typeId) {
     return typeId == LOADER_ID || typeId == UNLOADER_ID;
+}
+
+[[nodiscard]] inline bool isPipeIOType(const std::string& typeId) {
+    return typeId == PIPE_LOADER_1_ID || typeId == PIPE_LOADER_2_ID ||
+           typeId == PIPE_UNLOADER_1_ID || typeId == PIPE_UNLOADER_2_ID;
+}
+
+[[nodiscard]] inline bool isPowerPylonType(const std::string& typeId) {
+    return typeId == PYLON_ID || typeId == XIRANITE_PYLON_ID;
 }
 
 [[nodiscard]] inline bool isDepotBusPortType(const std::string& typeId) {
@@ -82,8 +147,12 @@ static constexpr const char* DEPOT_BUS_SECTION_ID = "ITEM_PORT_LOG_HONGS_BUS";
 }
 
 [[nodiscard]] inline bool allowsDirectIOAttachment(const std::string& aTypeId, const std::string& bTypeId) {
-    if ((isLoaderOrUnloaderType(aTypeId) && isLogisticsJunctionType(bTypeId)) ||
-        (isLoaderOrUnloaderType(bTypeId) && isLogisticsJunctionType(aTypeId))) {
+    if ((isLoaderOrUnloaderType(aTypeId) && isBeltLogisticsJunctionType(bTypeId)) ||
+        (isLoaderOrUnloaderType(bTypeId) && isBeltLogisticsJunctionType(aTypeId))) {
+        return true;
+    }
+    if ((isPipeIOType(aTypeId) && isPipeLogisticsJunctionType(bTypeId)) ||
+        (isPipeIOType(bTypeId) && isPipeLogisticsJunctionType(aTypeId))) {
         return true;
     }
     if ((isLoaderOrUnloaderType(aTypeId) && isDepotBusType(bTypeId)) ||
@@ -96,20 +165,28 @@ static constexpr const char* DEPOT_BUS_SECTION_ID = "ITEM_PORT_LOG_HONGS_BUS";
 
 /**
  * @brief Metadata for a facility type from game data.
- * 
+ *
  * Defines the physical and electrical properties of a facility,
- * including its grid footprint and I/O port locations.
+ * including its grid footprint and transport-specific I/O port locations.
  */
 struct FacilityType {
     std::string id;
     std::string displayName;
     int powerConsumption = 0;  ///< Power usage in arbitrary units
+    int powerSupplyReach = 0;  ///< Chebyshev power coverage expansion (cells) if wireless pylon
     int tier = 1;              ///< Technology tier (affects costs/requirements)
     int gridW = 3;             ///< Width in grid cells
     int gridH = 3;             ///< Height in grid cells
 
+    /// Unified ports used by optimizer/router (conveyor ports first, then pipe ports).
     std::vector<Port> inputPorts;   ///< Input port locations (local coordinates)
     std::vector<Port> outputPorts;  ///< Output port locations (local coordinates)
+
+    /// Transport-specific ports parsed from data/facilities.json.
+    std::vector<Port> conveyorInputPorts;
+    std::vector<Port> conveyorOutputPorts;
+    std::vector<Port> waterPipeInputPorts;
+    std::vector<Port> waterPipeOutputPorts;
 };
 
 /**
@@ -122,7 +199,7 @@ struct RecipeItem {
 
 /**
  * @brief Manufacturing formula for a facility.
- * 
+ *
  * Defines the input materials, output products, and processing time
  * for a specific production operation.
  */
@@ -132,20 +209,26 @@ struct Recipe {
     std::vector<RecipeItem> outputs;  ///< Produced output materials
     std::string facilityId; ///< Facility type that can execute this recipe
     int craftingTime = 2;   ///< Production time in arbitrary units
+    int gasEnv = 0;         ///< Optional gas environment requirement (0 = none)
 };
 
 /**
  * @brief Material/item definition.
  */
 struct ItemDef {
-    std::string id;     ///< Unique item identifier
-    int tier = 1;       ///< Item tier/rarity
-    bool isLiquid = false;  ///< Whether this item flows through pipes vs conveyors
+    std::string id;          ///< Unique item identifier
+    std::string displayName; ///< Human-readable display name
+    int tier = 1;            ///< Item tier/rarity
+    bool isLiquid = false;   ///< Liquid transported via pipes
+    bool isGas = false;      ///< Gas transported via pipes (v1.4+)
+    bool asTarget = true;    ///< Whether item can be selected as a production target
+
+    [[nodiscard]] bool isPiped() const noexcept { return isLiquid || isGas; }
 };
 
 /**
  * @brief Singleton manager for static game data loaded from JSON.
- * 
+ *
  * Provides read-only access to facility types, recipes, and item definitions.
  * Data is loaded once at startup from data/ directory JSON files.
  */
@@ -153,16 +236,16 @@ class GameData {
 public:
     static GameData& instance();
 
-    [[nodiscard]] const std::vector<FacilityType>& getFacilityTypes() const noexcept { 
-        return facilityTypes_; 
+    [[nodiscard]] const std::vector<FacilityType>& getFacilityTypes() const noexcept {
+        return facilityTypes_;
     }
-    
-    [[nodiscard]] const std::vector<Recipe>& getRecipes() const noexcept { 
-        return recipes_; 
+
+    [[nodiscard]] const std::vector<Recipe>& getRecipes() const noexcept {
+        return recipes_;
     }
-    
-    [[nodiscard]] const std::vector<ItemDef>& getItems() const noexcept { 
-        return items_; 
+
+    [[nodiscard]] const std::vector<ItemDef>& getItems() const noexcept {
+        return items_;
     }
 
     /**
@@ -171,14 +254,26 @@ public:
      * @return Pointer to facility type, or nullptr if not found
      */
     [[nodiscard]] const FacilityType* getFacilityType(const std::string& id) const noexcept;
-    
+
     /**
      * @brief Looks up a recipe by ID.
      * @param id Recipe identifier
      * @return Pointer to recipe, or nullptr if not found
      */
     [[nodiscard]] const Recipe* getRecipe(const std::string& id) const noexcept;
-    
+
+    /**
+     * @brief Looks up an item definition by ID.
+     * @param id Item identifier
+     * @return Pointer to item definition, or nullptr if not found
+     */
+    [[nodiscard]] const ItemDef* getItem(const std::string& id) const noexcept;
+
+    /**
+     * @brief Returns true if the item is a liquid or gas transported through pipes.
+     */
+    [[nodiscard]] bool isPipedItem(const std::string& itemId) const noexcept;
+
     /**
      * @brief Finds all recipes compatible with a facility type.
      * @param facilityId Facility type identifier
@@ -188,15 +283,16 @@ public:
 
 private:
     GameData();
-    
+
     /// Loads all game data from JSON files in data/ directory
     void loadData();
 
     std::vector<FacilityType> facilityTypes_;
     std::vector<Recipe> recipes_;
     std::vector<ItemDef> items_;
-    
+
     // Fast lookup indices
     std::unordered_map<std::string, size_t> facilityTypeIndex_;
     std::unordered_map<std::string, size_t> recipeIndex_;
+    std::unordered_map<std::string, size_t> itemIndex_;
 };

@@ -244,6 +244,7 @@ private:
     std::vector<FacilityNode> initialState_;
     std::mt19937 rng_;
     std::vector<std::pair<int, int>> mappedNetIndices_;
+    std::vector<TransportKind> mappedNetTransports_;
 
     mutable PortPairCache portCache_;
     mutable RouteCache routeCache_;

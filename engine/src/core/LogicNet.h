@@ -3,6 +3,7 @@
  * @brief Directed logical connection model between facility output and input ports.
  */
 #pragma once
+#include "core/GameData.h"
 #include <string>
 
 /**
@@ -19,4 +20,6 @@ struct LogicNet {
     int srcPortIdx = -1;
     /** @brief Specific input port index on destination node (-1 for auto). */
     int dstPortIdx = -1;
+    /** @brief Transport medium for this connection (Conveyor belt vs Water/Fluid pipe). */
+    TransportKind transport = TransportKind::Conveyor;
 };

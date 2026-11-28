@@ -404,6 +404,12 @@ bool OptimizerSession::addConnection(int srcNodeId, int srcPortIdx, int dstNodeI
         return false;
     }
 
+    const TransportKind srcKind = srcOutputs[srcPortIdx].kind;
+    const TransportKind dstKind = dstInputs[dstPortIdx].kind;
+    if (srcKind != dstKind) {
+        return false;
+    }
+
     for (const auto& net : nets) {
         if ((net.srcId == srcNodeId && net.srcPortIdx == srcPortIdx) ||
             (net.dstId == dstNodeId && net.dstPortIdx == dstPortIdx)) {
@@ -417,12 +423,15 @@ bool OptimizerSession::addConnection(int srcNodeId, int srcPortIdx, int dstNodeI
     newNet.dstId = dstNodeId;
     newNet.srcPortIdx = srcPortIdx;
     newNet.dstPortIdx = dstPortIdx;
-    newNet.itemId = "manual_link";
+    newNet.transport = srcKind;
+    newNet.itemId = (srcKind == TransportKind::Pipe) ? "manual_pipe_link" : "manual_link";
 
-    const auto* srcRecipe = GameData::instance().getRecipe(srcNode->recipeId);
-    const auto* dstRecipe = GameData::instance().getRecipe(dstNode->recipeId);
+    const auto& gd = GameData::instance();
+    const auto* srcRecipe = gd.getRecipe(srcNode->recipeId);
+    const auto* dstRecipe = gd.getRecipe(dstNode->recipeId);
     if (srcRecipe && dstRecipe) {
         for (const auto& out : srcRecipe->outputs) {
+            if ((srcKind == TransportKind::Pipe) != gd.isPipedItem(out.itemId)) continue;
             bool found = false;
             for (const auto& in : dstRecipe->inputs) {
                 if (in.itemId == out.itemId) {
