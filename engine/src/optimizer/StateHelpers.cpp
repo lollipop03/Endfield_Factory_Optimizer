@@ -621,6 +621,11 @@ bool OptimizerSession::stepOptimization(int batchSteps, bool syncDisplayState) {
 
         if (autoShrink && sa.isRunning) {
             shrunk = tryAutoShrinkStep(sa, grid);
+            if (!shrunk && enableLP) {
+                shrunk = sa.tryLPCompactionStep(/*allowShrinkGrid=*/true,
+                                                Defaults::AUTO_SHRINK_MIN_GRID_SIZE,
+                                                Defaults::LP_IN_PROGRESS_COOLDOWN);
+            }
             if (shrunk && syncDisplayState) {
                 sa.getLatestState(nodes, routedNets);
                 routingDirty = false;
@@ -634,6 +639,11 @@ bool OptimizerSession::stepOptimization(int batchSteps, bool syncDisplayState) {
 
         if (autoShrink) {
             shrunk = tryAutoShrinkStep(sa, grid);
+            if (!shrunk && enableLP) {
+                shrunk = sa.tryLPCompactionStep(/*allowShrinkGrid=*/true,
+                                                Defaults::AUTO_SHRINK_MIN_GRID_SIZE,
+                                                Defaults::LP_IN_PROGRESS_COOLDOWN);
+            }
             if (shrunk && syncDisplayState) {
                 sa.getLatestState(nodes, routedNets);
                 routingDirty = false;
@@ -688,6 +698,11 @@ FinishSummary OptimizerSession::finishOptimization() {
 }
 
 void OptimizerSession::applyLPAndFinalize(FinishSummary& summary) {
+    // Always establish exact uncached routing and committed ports before LP compaction.
+    routingDirty = true;
+    updateRoutes(true);
+    commitRoutedPorts();
+
     const bool hadValidBeforeLP = sa.currentState.isValid();
     std::vector<FacilityNode> preLPNodes;
     const int preLPGridW = grid.width;
@@ -698,33 +713,43 @@ void OptimizerSession::applyLPAndFinalize(FinishSummary& summary) {
         const int oob = grid.calcOutOfBoundsPenalty(nodes);
         if (overlap == 0 && oob == 0) {
             preLPNodes = nodes;
-            CompactorLP::compact(nodes, nets);
-            summary.lpApplied = true;
 
-            if (autoShrink) {
-                int maxX = 0, maxY = 0;
-                for (const auto& n : nodes) {
-                    maxX = std::max(maxX, n.x + n.getW());
-                    maxY = std::max(maxY, n.y + n.getH());
+            CompactorLP::Options lpOpts;
+            lpOpts.initialRoutes = hadValidBeforeLP ? &routedNets : nullptr;
+            lpOpts.ioLineConfig = &ioLineConfig;
+            lpOpts.gridW = grid.width;
+            lpOpts.gridH = grid.height;
+            lpOpts.minGridSize = Defaults::AUTO_SHRINK_MIN_GRID_SIZE;
+            lpOpts.allowShrinkGrid = autoShrink;
+            lpOpts.bendWeight = static_cast<float>(sa.config.zeta);
+            lpOpts.enableDynamicPorts = sa.config.enableDynamicPorts;
+            lpOpts.alpha = sa.config.alpha;
+            lpOpts.zeta = sa.config.zeta;
+            lpOpts.mode = CompactorLP::Mode::FullFinal;
+
+            const auto lpRes = CompactorLP::compact(nodes, nets, lpOpts);
+            if (lpRes.improved && lpRes.valid) {
+                summary.lpApplied = true;
+                summary.lpLinesFolded = lpRes.linesFolded;
+
+                if (autoShrink) {
+                    const int preArea = preLPGridW * preLPGridH;
+                    grid.width = std::clamp(lpRes.gridW, FixedOutlineGrid::MIN_DIMENSION, FixedOutlineGrid::MAX_DIMENSION);
+                    grid.height = std::clamp(lpRes.gridH, FixedOutlineGrid::MIN_DIMENSION, FixedOutlineGrid::MAX_DIMENSION);
+                    summary.lpAreaSaved = std::max(0, preArea - (grid.width * grid.height));
                 }
-                if (maxX > 0) {
-                    grid.width = std::clamp(maxX, FixedOutlineGrid::MIN_DIMENSION, FixedOutlineGrid::MAX_DIMENSION);
-                }
-                if (maxY > 0) {
-                    grid.height = std::clamp(maxY, FixedOutlineGrid::MIN_DIMENSION, FixedOutlineGrid::MAX_DIMENSION);
-                }
+
+                // Re-verify exact uncached routing and write back dynamic ports.
+                routingDirty = true;
+                updateRoutes(true);
+                commitRoutedPorts();
             }
         } else {
             summary.lpSkippedInvalid = true;
         }
     }
 
-    // Always perform exact uncached routing and commit dynamic ports
-    routingDirty = true;
-    updateRoutes(true);
-    commitRoutedPorts();
-
-    // Prevent LP compaction from invalidating an already valid layout
+    // Prevent LP compaction + port commit from ever invalidating an already valid layout.
     if (summary.lpApplied && hadValidBeforeLP && !sa.currentState.isValid()) {
         DEBUG_LOG("SESSION", "LP compaction invalidated layout; restoring pre-LP valid state");
         nodes = std::move(preLPNodes);
@@ -732,6 +757,8 @@ void OptimizerSession::applyLPAndFinalize(FinishSummary& summary) {
         grid.height = preLPGridH;
         summary.lpApplied = false;
         summary.lpReverted = true;
+        summary.lpAreaSaved = 0;
+        summary.lpLinesFolded = 0;
 
         routingDirty = true;
         updateRoutes(true);

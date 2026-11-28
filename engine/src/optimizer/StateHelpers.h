@@ -30,6 +30,7 @@ namespace Defaults {
     inline constexpr int GUI_MAX_GRID_SIZE = 50;
     inline constexpr int AUTO_SHRINK_MIN_GRID_SIZE = 5;
     inline constexpr int AUTO_SHRINK_ALTERNATION_PERIOD = 200;
+    inline constexpr int LP_IN_PROGRESS_COOLDOWN = 200;
 
     // Simulated Annealing hyperparameters (GUI source of truth)
     inline constexpr float INITIAL_TEMP = 50.0f;
@@ -75,6 +76,8 @@ struct FinishSummary {
     bool lpApplied = false;
     bool lpReverted = false;
     bool lpSkippedInvalid = false;
+    int lpAreaSaved = 0;
+    int lpLinesFolded = 0;
 };
 
 /**

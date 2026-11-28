@@ -139,6 +139,8 @@ export interface FinishSummary {
   lpApplied: boolean;
   lpReverted: boolean;
   lpSkippedInvalid: boolean;
+  lpAreaSaved?: number;
+  lpLinesFolded?: number;
 }
 
 export interface SessionState {

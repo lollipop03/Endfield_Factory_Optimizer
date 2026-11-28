@@ -6,6 +6,7 @@
  */
 #include "optimizer/CompactorSA.h"
 #include "core/Debug.h"
+#include "optimizer/CompactorLP.h"
 #include "optimizer/ConstraintGeometry.h"
 #include "optimizer/Router.h"
 #include <algorithm>
@@ -84,6 +85,8 @@ void CompactorSA::init(const std::vector<FacilityNode>& n, const std::vector<Log
     iterationCount = 0;
     temperature = config.initialTemp;
     isRunning = false;
+    lastLPAttemptIter_ = -1000000;
+    lastLPAttemptSignature_ = 0;
 }
 
 void CompactorSA::getLatestNodes(std::vector<FacilityNode>& outNodes) const {
@@ -129,6 +132,8 @@ void CompactorSA::prepareParallelRun() {
     std::unique_lock<std::shared_mutex> lock(stateMutex);
     temperature = config.initialTemp;
     iterationCount.store(0, std::memory_order_relaxed);
+    lastLPAttemptIter_ = -1000000;
+    lastLPAttemptSignature_ = 0;
     refreshStateUnlocked();
     snapshotState = currentState.nodes;
     updateBestStatesUnlocked(currentState);
@@ -140,6 +145,8 @@ void CompactorSA::start() {
     
     isRunning = true;
     iterationCount = 0;
+    lastLPAttemptIter_ = -1000000;
+    lastLPAttemptSignature_ = 0;
     
     // Don't clear if loaded from a saved layout (preserve user's work)
     if (bestState.nodes.empty()) bestState.clear();
@@ -181,6 +188,8 @@ void CompactorSA::reset() {
     currentState.nodes = initialState_;
     temperature = config.initialTemp;
     iterationCount = 0;
+    lastLPAttemptIter_ = -1000000;
+    lastLPAttemptSignature_ = 0;
     
     refreshStateUnlocked();
     bestState.clear();
@@ -548,6 +557,128 @@ bool CompactorSA::tryAutoShrinkStepLocked(int minGridSize, int alternationPeriod
     grid->height = originalH;
     currentState = originalState;
     return false;
+}
+
+bool CompactorSA::tryLPCompactionStep(bool allowShrinkGrid, int minGridSize, int cooldownIterations) {
+    std::vector<FacilityNode> snapNodes;
+    std::vector<RoutedNet> snapRoutes;
+    int snapGridW = -1;
+    int snapGridH = -1;
+    int curIter = 0;
+    uint64_t sig = 0;
+    const IOLineConfig* snapIO = nullptr;
+    const std::vector<LogicNet>* snapNets = nullptr;
+    SAConfig snapCfg;
+
+    {
+        std::shared_lock<std::shared_mutex> lock(stateMutex);
+        if (!grid || !nets || currentState.nodes.empty() || !currentState.isValid()) {
+            return false;
+        }
+        curIter = std::max(0, iterationCount.load(std::memory_order_relaxed));
+        cooldownIterations = std::max(1, cooldownIterations);
+        if (curIter - lastLPAttemptIter_ < cooldownIterations) {
+            return false;
+        }
+
+        // FNV-1a signature over grid + poses skips identical stalled layouts with zero LP work.
+        sig = 14695981039346656037ull;
+        auto mix = [&](uint64_t v) {
+            sig ^= v;
+            sig *= 1099511628211ull;
+        };
+        mix(static_cast<uint64_t>(grid->width));
+        mix(static_cast<uint64_t>(grid->height));
+        for (const auto& n : currentState.nodes) {
+            mix(static_cast<uint64_t>(static_cast<uint32_t>(n.x)));
+            mix(static_cast<uint64_t>(static_cast<uint32_t>(n.y)));
+            mix(static_cast<uint64_t>(static_cast<uint32_t>(n.rotation)));
+        }
+        if (sig == lastLPAttemptSignature_) {
+            return false;
+        }
+
+        snapNodes = currentState.nodes;
+        snapRoutes = currentState.routing;
+        snapGridW = grid->width;
+        snapGridH = grid->height;
+        snapIO = ioLineConfig;
+        snapNets = nets;
+        snapCfg = config;
+    }
+
+    {
+        std::unique_lock<std::shared_mutex> lock(stateMutex);
+        lastLPAttemptIter_ = curIter;
+        lastLPAttemptSignature_ = sig;
+    }
+
+    CompactorLP::Options opts;
+    opts.initialRoutes = &snapRoutes;
+    opts.ioLineConfig = snapIO;
+    opts.gridW = snapGridW;
+    opts.gridH = snapGridH;
+    opts.minGridSize = std::max(1, minGridSize);
+    opts.allowShrinkGrid = allowShrinkGrid;
+    opts.bendWeight = static_cast<float>(snapCfg.zeta);
+    opts.enableDynamicPorts = snapCfg.enableDynamicPorts;
+    opts.alpha = snapCfg.alpha;
+    opts.zeta = snapCfg.zeta;
+    opts.startWithX = ((curIter / std::max(1, cooldownIterations)) % 2) == 0;
+    opts.mode = CompactorLP::Mode::FastInProgress;
+
+    const auto lpRes = CompactorLP::compact(snapNodes, *snapNets, opts);
+    if (!lpRes.improved || !lpRes.valid) {
+        return false;
+    }
+
+    std::unique_lock<std::shared_mutex> lock(stateMutex);
+    if (!grid || !nets || currentState.nodes.size() != snapNodes.size()) {
+        return false;
+    }
+
+    int newUnrouted = 0;
+    int newBends = 0;
+    computeRouteMetrics(lpRes.routes, static_cast<int>(nets->size()), newUnrouted, newBends);
+    if (newUnrouted != 0) {
+        return false;
+    }
+
+    portCache.clear();
+    const int newWireLen = calcWireLength(snapNodes);
+    const int64_t newEnergy = static_cast<int64_t>(config.alpha) * newWireLen +
+                              static_cast<int64_t>(config.zeta) * newBends;
+
+    const int curArea = grid->width * grid->height;
+    const int newArea = lpRes.gridW * lpRes.gridH;
+    if (currentState.isValid() &&
+        (newArea > curArea || (newArea == curArea && newEnergy >= currentState.energy))) {
+        return false;
+    }
+
+    grid->width = lpRes.gridW;
+    grid->height = lpRes.gridH;
+
+    currentState.nodes = std::move(snapNodes);
+    currentState.routing = lpRes.routes;
+    currentState.gridW = grid->width;
+    currentState.gridH = grid->height;
+    currentState.curWireLen = newWireLen;
+    currentState.curOverlap = 0;
+    currentState.curOOB = 0;
+    currentState.curPowerPenalty = 0;
+    currentState.curIOLinePenalty = 0;
+    currentState.curUnrouted = 0;
+    currentState.curBends = newBends;
+    currentState.energy = newEnergy;
+
+    {
+        std::lock_guard<std::mutex> cacheLock(routeCacheMutex);
+        routeCache.clear();
+    }
+
+    updateBestStatesUnlocked(currentState);
+    return true;
 }
 
 void CompactorSA::refreshStateUnlocked() {
