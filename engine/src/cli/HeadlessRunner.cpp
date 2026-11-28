@@ -1,0 +1,166 @@
+/**
+ * @file HeadlessRunner.cpp
+ * @brief Headless (CLI) optimization mode implementation using shared OptimizerSession
+ */
+
+#include "cli/HeadlessRunner.h"
+#include "core/Debug.h"
+#include "optimizer/StateHelpers.h"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <iostream>
+#include <thread>
+
+namespace Headless {
+
+int run(const CLI::Arguments& args) {
+    OptimizerHelpers::OptimizerSession session;
+    session.autoShrink = args.autoShrink;
+    session.enableLP = args.enableLP;
+    session.maxIterations = args.iterations;
+
+    CompactorSA::SAConfig config;
+    config.initialTemp = args.initialTemp;
+    config.coolingRate = args.coolingRate;
+    config.enableDynamicPorts = args.enableDynamicPorts;
+    session.sa.config = config;
+    session.sa.temperature = config.initialTemp;
+
+    std::cout << "=== Endfield Factory Optimizer - Headless Mode ===\n";
+    std::cout << "Input:  " << args.inputFile << "\n";
+    std::cout << "Output: " << args.outputFile << "\n";
+    std::cout << "Grid:   " << args.gridWidth << "x" << args.gridHeight
+              << ((args.gridWidthSpecified || args.gridHeightSpecified) ? " (override)" : " (default / from JSON)") << "\n";
+    if (args.iterations > 0) {
+        std::cout << "Iterations: " << args.iterations << " (max)\n";
+    } else if (args.threads > 0) {
+        std::cout << "Iterations: cool to " << config.minTemperature
+                  << " (MT-SA cap: " << OptimizerHelpers::Defaults::DEFAULT_MT_MAX_ITERATIONS << ")\n";
+    } else {
+        std::cout << "Iterations: cool to " << config.minTemperature << "\n";
+    }
+    std::cout << "Temperature: " << config.initialTemp << " (cooling: " << config.coolingRate << ")\n";
+    std::cout << "Threads: " << (args.threads > 0 ? std::to_string(args.threads) + " (MT-SA)" : "1 (ST-SA)") << "\n";
+    std::cout << "Auto-shrink: " << (session.autoShrink ? "enabled" : "disabled") << "\n";
+    std::cout << "LP compaction: " << (session.enableLP ? "enabled" : "disabled") << "\n";
+    std::cout << "Dynamic ports: " << (config.enableDynamicPorts ? "enabled" : "disabled") << "\n";
+    std::cout << "\nLoading layout...\n";
+
+    // Set default grid before loading (saved layout grid takes precedence unless overridden)
+    session.grid = FixedOutlineGrid(args.gridWidth, args.gridHeight);
+
+    const int widthOverride = args.gridWidthSpecified ? args.gridWidth : -1;
+    const int heightOverride = args.gridHeightSpecified ? args.gridHeight : -1;
+    if (!session.loadLayout(args.inputFile, widthOverride, heightOverride, args.northIO, args.westIO)) {
+        std::cerr << "Error: Failed to load input file: " << args.inputFile << "\n";
+        return 1;
+    }
+
+    std::cout << "Loaded " << session.nodes.size() << " nodes and " << session.nets.size() << " nets"
+              << " (grid: " << session.grid.width << "x" << session.grid.height << ")\n";
+
+    if (session.sa.hasBestValidState()) {
+        std::cout << "Restored best valid state from saved layout: energy=" << session.sa.bestValidState.energy
+                  << ", nodes=" << session.sa.bestValidState.nodes.size()
+                  << ", grid=" << session.sa.bestValidState.gridW << "x" << session.sa.bestValidState.gridH << "\n";
+    }
+
+    std::cout << "\nStarting optimization...\n";
+    std::cout << "Initial energy: " << session.sa.currentState.energy << "\n";
+    std::cout << "  Overlap: " << session.sa.currentState.curOverlap << "\n";
+    std::cout << "  Out of bounds: " << session.sa.currentState.curOOB << "\n";
+    std::cout << "  Unrouted nets: " << session.sa.currentState.curUnrouted << "\n";
+    std::cout << "  Unpowered penalty: " << session.sa.currentState.curPowerPenalty << "\n";
+    std::cout << "  IO Line penalty: " << session.sa.currentState.curIOLinePenalty << "\n\n";
+
+    // Estimate expected iterations for progress reporting when running until cooled
+    int expectedIterations = args.iterations;
+    if (expectedIterations <= 0) {
+        const double coolingSteps = std::log(static_cast<double>(config.minTemperature) / config.initialTemp)
+                                  / std::log(static_cast<double>(config.coolingRate));
+        expectedIterations = std::max(1000, static_cast<int>(std::ceil(coolingSteps)));
+        if (args.threads > 0) {
+            expectedIterations = std::min(expectedIterations, OptimizerHelpers::Defaults::DEFAULT_MT_MAX_ITERATIONS);
+        }
+    }
+    int reportInterval = std::max(1000, expectedIterations / 20);
+    int lastReport = 0;
+
+    auto reportProgress = [&]() {
+        const int iter = session.sa.iterationCount.load();
+        if (iter - lastReport >= reportInterval) {
+            lastReport = iter;
+            const auto snap = session.sa.getStatsSnapshot();
+            const int pct = std::min(100, static_cast<int>(static_cast<double>(iter) / expectedIterations * 100.0));
+            std::cout << "Progress: " << pct << "% "
+                      << "| Iter: " << iter
+                      << " | Temp: " << snap.temperature
+                      << " | Energy: " << snap.energy
+                      << " | Grid: " << snap.gridW << "x" << snap.gridH
+                      << "\n";
+        }
+    };
+
+    if (args.threads > 0) {
+        std::cout << "Using MT-SA with " << args.threads << " threads\n";
+        session.startParallel(config, args.threads, args.iterations);
+        while (session.isOptimizing()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(16));
+            session.stepOptimization(0, /*syncDisplayState=*/false);
+            reportProgress();
+        }
+    } else {
+        session.startSingleThread(config);
+        while (session.isOptimizing()) {
+            session.stepOptimization(OptimizerHelpers::Defaults::STEPS_PER_FRAME, /*syncDisplayState=*/false);
+            reportProgress();
+        }
+    }
+
+    const OptimizerHelpers::FinishSummary summary = session.finishOptimization();
+
+    std::cout << "\nOptimization complete!\n";
+    std::cout << "Total iterations: " << session.sa.iterationCount.load() << "\n";
+    if (summary.appliedBestValid) {
+        std::cout << "Applied best valid state (energy: " << session.sa.bestValidState.energy << ")\n";
+    } else {
+        std::cout << "  Note: No best valid state available (using best state found)\n";
+    }
+    if (summary.lpApplied) {
+        std::cout << "LP compaction applied. Grid: " << session.grid.width << "x" << session.grid.height << "\n";
+    } else if (summary.lpReverted) {
+        std::cout << "LP compaction reverted (invalidated layout).\n";
+    } else if (summary.lpSkippedInvalid) {
+        std::cout << "Skipping LP compaction (layout not valid)\n";
+    }
+
+    // Save result (also guarantees exact uncached route/port/metadata sync, matching GUI)
+    std::cout << "\nSaving result to " << args.outputFile << "...\n";
+    if (!session.saveLayout(args.outputFile)) {
+        std::cerr << "Error: Failed to save output file: " << args.outputFile << "\n";
+        return 1;
+    }
+
+    // Final statistics (matching GUI Stats panel)
+    const auto& st = session.sa.currentState;
+    std::cout << "\nFinal Statistics:\n";
+    std::cout << "  Status: " << (st.isValid() ? "SUCCESS" : "FAIL") << "\n";
+    std::cout << "  Energy: " << st.energy << "\n";
+    if (!session.sa.bestState.nodes.empty()) {
+        std::cout << "  Best Energy: " << session.sa.bestState.energy << "\n";
+    }
+    std::cout << "  Wire Length: " << st.curWireLen << "\n";
+    std::cout << "  Overlap: " << st.curOverlap << "\n";
+    std::cout << "  Out of bounds: " << st.curOOB << "\n";
+    std::cout << "  Unrouted nets: " << st.curUnrouted << " / " << session.nets.size() << "\n";
+    std::cout << "  Bends: " << st.curBends << "\n";
+    std::cout << "  Unpowered penalty: " << st.curPowerPenalty << "\n";
+    std::cout << "  IO Line penalty: " << st.curIOLinePenalty << "\n";
+    std::cout << "  Grid dimensions: " << session.grid.width << "x" << session.grid.height << "\n";
+
+    std::cout << "\nDone!\n";
+    return 0;
+}
+
+} // namespace Headless
