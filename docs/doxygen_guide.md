@@ -25,7 +25,8 @@ Download and install from:
 ### Quick Start
 Simply run the provided script from the repository root:
 ```bash
-./scripts/generate_docs.sh
+npm run docs:generate
+# or: ./docs/generate_docs.sh
 ```
 
 ### Manual Generation
@@ -87,8 +88,8 @@ All public functions are documented with:
 - `CLI` - Command-line interface
 - `GUI` - Graphical interface
 - `Headless` - Headless runner
-- `GUIHandlers` - Event handlers
-- `OptimizerHelpers` - State utilities
+- `OptimizerGeometry` - Shared constraint geometry helpers
+- `OptimizerHelpers` - State and session utilities
 
 ### 5. **Call Graphs & Diagrams**
 If Graphviz is installed, the documentation includes:
@@ -167,7 +168,7 @@ Check `INPUT` and `EXCLUDE` patterns in Doxyfile.
 
 After making code changes:
 1. Add/update Doxygen comments
-2. Run `./scripts/generate_docs.sh`
+2. Run `npm run docs:generate` (or `./docs/generate_docs.sh`)
 3. Review generated docs in browser
 4. Commit code changes (docs/doxygen/ is gitignored)
 

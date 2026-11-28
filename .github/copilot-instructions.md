@@ -38,6 +38,9 @@ npm run web:install && npm run test:wasm && npm run benchmark:full && npm run we
 
 ### Testing
 ```bash
+# C++ LP unit tests (requires headless build)
+npm run test:lp
+
 # WASM smoke test
 npm run test:wasm
 
@@ -56,7 +59,7 @@ engine/
 ├── CMakeLists.txt           # endfield_core, endfield_wasm, native CLI (+ optional native GUI)
 └── src/
     ├── core/                # Data structures, GameData, BlueprintParser, Debug
-    ├── optimizer/           # CompactorSA, CompactorMT, CompactorLP, Router, StateHelpers, FixedOutlineGrid
+    ├── optimizer/           # CompactorSA, CompactorMT, CompactorLP, ConstraintGeometry, Router, StateHelpers, FixedOutlineGrid
     ├── cli/                 # main.cpp, Arguments, HeadlessRunner
     ├── wasm/                # Emscripten embind bridge (WasmBindings.cpp)
     └── native-gui/          # Optional legacy Raylib + Dear ImGui UI
@@ -73,10 +76,11 @@ web/                         # TypeScript + React + HTML5 Canvas Web GUI (Vite +
     └── styles/              # Application CSS
 
 data/                        # Shared immutable game data (facilities, items, recipes JSON)
-tests/wasm/                  # Automated WASM smoke tests (verify-wasm.mjs)
-benchmarks/                  # Timed optimization benchmark cases & runner (cases.json, run-benchmarks.mjs)
-scripts/                     # Utility scripts (generate_docs.sh)
-docs/                        # Doxyfile and project documentation
+tests/
+├── engine/                  # C++ unit tests (CompactorLPTests.cpp, CTest)
+├── wasm/                    # Automated WASM smoke tests (verify-wasm.mjs)
+└── benchmarks/              # Timed optimization benchmark cases & runner (cases.json, run-benchmarks.mjs)
+docs/                        # Doxyfile, generate_docs.sh, and project documentation
 ```
 
 ### Optimization Pipeline
@@ -91,7 +95,7 @@ docs/                        # Doxyfile and project documentation
 
 2. **Multi-Threading Strategy**: CompactorMT implements parallel SA using the approach from Vales et al. (2003) - multiple independent SA threads with periodic state exchanges to maintain diversity.
 
-3. **Linear Programming (LP) Compaction**: Post-SA refinement that compacts valid layouts while preserving topology.
+3. **Linear Programming (LP) Compaction**: Constraint-aware mixed difference-constraint LP compaction running both in-progress during SA fitting (when auto-shrink stalls) and as multi-stage post-SA refinement with bounded empty-line folding.
 
 4. **A* Routing**: Grid-based router that finds paths for logical connections between facility ports, avoiding obstacles and minimizing bends.
 
@@ -115,7 +119,7 @@ All penalties use **integer arithmetic** for performance (scaled by `PENALTY_SCA
 E = α·wireLen + β·overlap + γ·OOB + ε·unrouted + ζ·bends + θ·power + ι·ioLine
 ```
 
-Default weights are defined in `CompactorSA::SAConfig`. Incremental delta calculations avoid full state recalculation on each perturbation.
+Default weights are defined in `CompactorSA::SAConfig`. Overlap updates incrementally during local perturbations while routing uses occupancy-validated `RouteCache` replay.
 
 ## Key Conventions
 
@@ -145,8 +149,8 @@ DEBUG_LOG("SA", "Iteration " << iter << ", Energy: " << energy);
 ### Port and Routing
 - Use `getWorldPorts()` for coordinate translation (handles rotation and translation)
 - Use `getW()` and `getH()` instead of hardcoded dimensions (handles rotation)
-- During SA, prefer simplified Manhattan distance over full A* routing (performance)
-- Run full `Router::routeAll()` when SA stops or user interacts
+- During SA, `perturbLocal` evaluates synchronous `Router::routeAll()` with per-worker/shared `RouteCache` replay and simplified wirelength
+- Run exact uncached `Router::routeAll()` on finalization and interactive edits
 
 ### JSON Serialization
 - Use `NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE` for all serializable types
@@ -188,10 +192,8 @@ DEBUG_LOG("SA", "Iteration " << iter << ", Energy: " << energy);
 ### Adding a new penalty term
 1. Add weight to `CompactorSA::SAConfig`
 2. Add penalty value to `LayoutState` struct
-3. Implement calculation in `StateHelpers.*` or `CompactorSA.*`
-4. Add incremental delta calculation to `Delta` struct
-5. Update `refreshState()` to compute initial value
-6. Add to energy function in `computeEnergy()`
+3. Implement calculation in `ConstraintGeometry.h` or `CompactorSA.*`
+4. Update `perturbLocal()`, `refreshStateUnlocked()`, and `syncState()` to include the new term in energy computation
 
 ### Adding a new perturbation type
 1. Add enum value to perturbation type list

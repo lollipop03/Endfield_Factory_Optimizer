@@ -59,9 +59,10 @@ npm run build:wasm:threads
 
 ## Validation
 
-Run the WASM smoke test and timed optimization benchmarks (checks layout validity, bounding box size against `benchmarks/cases.json`, and optional native CLI round-trip compatibility):
+Run the C++ LP unit tests, WASM smoke test, and timed optimization benchmarks (checks layout validity, bounding box size against `tests/benchmarks/cases.json`, and optional native CLI round-trip compatibility):
 
 ```bash
+npm run test:lp
 npm run test:wasm
 npm run benchmark:full
 ```
@@ -101,7 +102,8 @@ git push origin vX.Y.Z
 
 Generate API docs:
 ```bash
-./scripts/generate_docs.sh
+npm run docs:generate
+# or: ./docs/generate_docs.sh
 ```
 
 Then open `docs/doxygen/html/index.html`.
