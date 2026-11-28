@@ -156,6 +156,39 @@
         ],
         "ioLines": { "enabled": true, "lengths": [0, 0, 0, 0, 0, 0, 0, 0, 0] }
       }
+    },
+    {
+      "name": "wuling_fluid_crucible",
+      "description": "Mixed belt + water-pipe Wuling module: Fluid Pump -> Reactor Crucible -> Waste Treatment Unit with Refining Unit belt input and Xiranite Pylon",
+      "initialGrid": { "width": 26, "height": 22 },
+      "timeLimitMs": 15000,
+      "options": {
+        "initialTemp": 50.0,
+        "coolingRate": 0.9990,
+        "autoShrink": true,
+        "enableLP": true,
+        "enableDynamicPorts": true,
+        "maxIterations": 12000
+      },
+      "benchmark": {
+        "maxArea": 240
+      },
+      "layout": {
+        "nodes": [
+          { "id": 0, "typeId": "ITEM_PORT_PUMP_1", "baseW": 3, "baseH": 3, "x": 1, "y": 8, "rotation": 0, "recipeId": "", "connectedNodeIds": [2] },
+          { "id": 1, "typeId": "ITEM_PORT_FURNANCE_1", "baseW": 3, "baseH": 3, "x": 9, "y": 1, "rotation": 0, "recipeId": "", "connectedNodeIds": [2] },
+          { "id": 2, "typeId": "ITEM_PORT_MIX_POOL_1", "baseW": 5, "baseH": 5, "x": 8, "y": 7, "rotation": 0, "recipeId": "", "connectedNodeIds": [0, 1, 3] },
+          { "id": 3, "typeId": "ITEM_PORT_LIQUID_CLEANER_1", "baseW": 3, "baseH": 3, "x": 17, "y": 8, "rotation": 0, "recipeId": "", "connectedNodeIds": [2] },
+          { "id": 4, "typeId": "ITEM_PORT_POWER_DIFFUSER_2", "baseW": 2, "baseH": 2, "x": 12, "y": 4, "rotation": 0, "recipeId": "", "connectedNodeIds": [] },
+          { "id": 5, "typeId": "ITEM_PORT_POWER_DIFFUSER_2", "baseW": 2, "baseH": 2, "x": 4, "y": 4, "rotation": 0, "recipeId": "", "connectedNodeIds": [] }
+        ],
+        "nets": [
+          { "srcId": 0, "dstId": 2, "itemId": "ITEM_LIQUID_WATER", "srcPortIdx": 0, "dstPortIdx": 2, "transport": "pipe" },
+          { "srcId": 2, "dstId": 3, "itemId": "ITEM_LIQUID_SEWAGE", "srcPortIdx": 2, "dstPortIdx": 0, "transport": "pipe" },
+          { "srcId": 1, "dstId": 2, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0, "transport": "conveyor" }
+        ],
+        "ioLines": { "enabled": true, "lengths": [0, 0, 0, 0, 0, 0, 0, 0, 0] }
+      }
     }
   ]
 }
