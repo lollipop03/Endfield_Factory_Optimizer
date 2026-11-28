@@ -5,7 +5,7 @@ import {
   type FacilityType,
   type LiveFrame,
   type SessionState,
-} from '../types/optimizer';
+} from '@/domain';
 import {
   computeFitCamera,
   hitTestPort,
@@ -14,8 +14,8 @@ import {
   screenToWorld,
   type Camera2D,
   type PortHit,
-} from '../canvas/geometry';
-import { renderFactoryCanvas, type RenderOverlayState } from '../canvas/renderer';
+} from './viewportGeometry';
+import { renderFactoryCanvas, type RenderOverlayState } from './renderer';
 
 export interface FactoryCanvasProps {
   catalog: Catalog;

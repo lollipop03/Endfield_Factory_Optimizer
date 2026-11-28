@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
@@ -6,11 +7,17 @@ const enableCOI = process.env.VITE_ENABLE_COI === '1';
 export default defineConfig({
   base: './',
   plugins: [react()],
+  resolve: {
+    alias: {
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
+      '@wasm': fileURLToPath(new URL('./generated/wasm', import.meta.url)),
+    },
+  },
   worker: {
     format: 'es',
   },
   optimizeDeps: {
-    exclude: ['./src/wasm/generated/endfield_wasm.js'],
+    exclude: ['@wasm/endfield_wasm.js'],
   },
   server: {
     headers: enableCOI

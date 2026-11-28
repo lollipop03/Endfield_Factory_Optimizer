@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import type { FacilityType } from '../types/optimizer';
-import { getFacilityRgb, rgba } from '../canvas/colors';
+import type { FacilityType } from '@/domain';
+import { getFacilityRgb, rgba } from '@/features/canvas/colors';
 
 export interface FacilitiesTabProps {
   facilities: FacilityType[];

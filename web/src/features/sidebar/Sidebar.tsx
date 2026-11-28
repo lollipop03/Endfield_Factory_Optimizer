@@ -4,7 +4,7 @@ import type {
   OptimizerOptions,
   OptimizerStats,
   SessionState,
-} from '../types/optimizer';
+} from '@/domain';
 import { FacilitiesTab } from './FacilitiesTab';
 import { IOLinesTab } from './IOLinesTab';
 import { ControlsTab } from './ControlsTab';

@@ -1,4 +1,4 @@
-import type { IOLineConfig, OptimizerDefaults } from '../types/optimizer';
+import type { IOLineConfig, OptimizerDefaults } from '@/domain';
 
 export interface IOLinesTabProps {
   ioLines: IOLineConfig;

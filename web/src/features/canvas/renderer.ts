@@ -5,7 +5,7 @@ import {
   type FacilityNode,
   type FacilityType,
   type SessionState,
-} from '../types/optimizer';
+} from '@/domain';
 import { getFacilityRgb, rgba } from './colors';
 import {
   CELL_SIZE,
@@ -15,7 +15,7 @@ import {
   getWorldOutputsForNode,
   type Camera2D,
   type PortHit,
-} from './geometry';
+} from './viewportGeometry';
 
 export interface RenderOverlayState {
   selectedNodeId: number | null;

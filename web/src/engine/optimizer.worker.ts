@@ -1,41 +1,7 @@
-import createEndfieldModule from '../wasm/generated/endfield_wasm.js';
-import type { WasmOptimizerHandle } from '../types/wasm';
-import type {
-  Catalog,
-  FinishSummary,
-  LiveFrame,
-  OptimizerOptions,
-  SessionState,
-} from '../types/optimizer';
-
-type WorkerCommand =
-  | { id: number; type: 'init' }
-  | { id: number; type: 'initEmpty'; width: number; height: number }
-  | { id: number; type: 'loadLayoutJson'; jsonText: string }
-  | { id: number; type: 'exportLayoutJson' }
-  | { id: number; type: 'addFacility'; typeId: string; gx: number; gy: number }
-  | { id: number; type: 'moveFacility'; nodeId: number; gx: number; gy: number }
-  | { id: number; type: 'rotateFacility'; nodeId: number }
-  | { id: number; type: 'removeFacility'; nodeId: number }
-  | {
-      id: number;
-      type: 'addConnection';
-      srcNodeId: number;
-      srcPortIdx: number;
-      dstNodeId: number;
-      dstPortIdx: number;
-    }
-  | { id: number; type: 'removeConnectionsOnPort'; nodeId: number; portIdx: number; isOutput: boolean }
-  | { id: number; type: 'setGridDimensions'; width: number; height: number; reheatIfRunning: boolean }
-  | { id: number; type: 'setIOLineConfig'; northLen: number; westLen: number }
-  | { id: number; type: 'setOptions'; options: Partial<OptimizerOptions> }
-  | { id: number; type: 'setStepsPerBatch'; steps: number }
-  | { id: number; type: 'startSingleThread' }
-  | { id: number; type: 'startParallel'; threads: number; maxIter: number }
-  | { id: number; type: 'stop' }
-  | { id: number; type: 'applyBestValid' }
-  | { id: number; type: 'reset' }
-  | { id: number; type: 'undo' };
+import createEndfieldModule from '@wasm/endfield_wasm.js';
+import type { Catalog, FinishSummary, LiveFrame, SessionState } from '@/domain';
+import type { WorkerCommand } from './protocol';
+import type { WasmOptimizerHandle } from './wasm.types';
 
 interface StepResult {
   shrunk: boolean;

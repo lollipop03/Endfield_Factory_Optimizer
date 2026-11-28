@@ -6,7 +6,7 @@ import {
   type FacilityNode,
   type FacilityType,
   type Port,
-} from '../types/optimizer';
+} from '@/domain';
 
 export const CELL_SIZE = 24;
 

@@ -4,7 +4,7 @@ import type {
   OptimizerOptions,
   OptimizerStats,
   SessionState,
-} from '../types/optimizer';
+} from '@/domain';
 
 export interface ControlsTabProps {
   catalog: Catalog;

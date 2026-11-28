@@ -2,31 +2,15 @@ import type {
   Catalog,
   FinishSummary,
   LiveFrame,
-  OptimizerBackend,
   OptimizerOptions,
   SessionState,
-} from '../types/optimizer';
-
-interface WorkerResponse {
-  type: 'response';
-  id: number;
-  ok: boolean;
-  result?: unknown;
-  error?: string;
-}
-
-interface WorkerLiveFrameMessage {
-  type: 'liveFrame';
-  frame: LiveFrame;
-}
-
-interface WorkerStateMessage {
-  type: 'state';
-  state: SessionState;
-  summary?: FinishSummary;
-}
-
-type WorkerInboundMessage = WorkerResponse | WorkerLiveFrameMessage | WorkerStateMessage;
+} from '@/domain';
+import type { OptimizerBackend } from './backend';
+import type {
+  WorkerCommandInput,
+  WorkerCommandMap,
+  WorkerInboundMessage,
+} from './protocol';
 
 interface PendingRequest {
   resolve: (value: unknown) => void;
@@ -41,10 +25,9 @@ export class WorkerWasmBackend implements OptimizerBackend {
   private stateListeners = new Set<(state: SessionState, summary?: FinishSummary) => void>();
 
   constructor() {
-    this.worker = new Worker(
-      new URL('../worker/optimizer.worker.ts', import.meta.url),
-      { type: 'module' },
-    );
+    this.worker = new Worker(new URL('./optimizer.worker.ts', import.meta.url), {
+      type: 'module',
+    });
     this.worker.onmessage = (event: MessageEvent<WorkerInboundMessage>) => {
       const msg = event.data;
       if (msg.type === 'liveFrame') {
@@ -77,11 +60,13 @@ export class WorkerWasmBackend implements OptimizerBackend {
     };
   }
 
-  private call<T>(payload: Record<string, unknown>): Promise<T> {
+  private call<C extends WorkerCommandInput>(
+    payload: C,
+  ): Promise<WorkerCommandMap[C['type']]['result']> {
     const id = this.nextId++;
-    return new Promise<T>((resolve, reject) => {
+    return new Promise((resolve, reject) => {
       this.pending.set(id, {
-        resolve: (v) => resolve(v as T),
+        resolve: (v) => resolve(v as WorkerCommandMap[C['type']]['result']),
         reject,
       });
       this.worker.postMessage({ ...payload, id });

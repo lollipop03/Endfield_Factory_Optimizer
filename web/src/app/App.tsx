@@ -1,15 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { createOptimizerBackend } from './api/optimizerClient';
-import { FactoryCanvas } from './components/FactoryCanvas';
-import { Sidebar } from './components/Sidebar';
+import { createOptimizerBackend, type OptimizerBackend } from '@/engine';
+import { FactoryCanvas } from '@/features/canvas/FactoryCanvas';
+import { Sidebar } from '@/features/sidebar/Sidebar';
 import type {
   Catalog,
   LiveFrame,
-  OptimizerBackend,
   OptimizerOptions,
   OptimizerStats,
   SessionState,
-} from './types/optimizer';
+} from '@/domain';
 
 const STATS_UI_THROTTLE_MS = 100; // ~10 Hz React stats updates during SA to minimize UI overhead
 
