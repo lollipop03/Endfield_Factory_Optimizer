@@ -168,4 +168,15 @@ if(NOT EMSCRIPTEN)
             rlimgui_lib
         )
     endif()
+
+    if(BUILD_TESTING)
+        add_executable(endfield_compactor_lp_tests
+            ${CMAKE_SOURCE_DIR}/tests/optimizer/CompactorLPTests.cpp
+        )
+        target_link_libraries(endfield_compactor_lp_tests PRIVATE endfield_core)
+        add_test(NAME CompactorLPTests
+            COMMAND endfield_compactor_lp_tests
+            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+        )
+    endif()
 endif()

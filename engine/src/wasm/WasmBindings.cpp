@@ -353,7 +353,9 @@ public:
                 {"appliedBestValid", summary.appliedBestValid},
                 {"lpApplied", summary.lpApplied},
                 {"lpReverted", summary.lpReverted},
-                {"lpSkippedInvalid", summary.lpSkippedInvalid}
+                {"lpSkippedInvalid", summary.lpSkippedInvalid},
+                {"lpAreaSaved", summary.lpAreaSaved},
+                {"lpLinesFolded", summary.lpLinesFolded}
             };
         }
         return out.dump();

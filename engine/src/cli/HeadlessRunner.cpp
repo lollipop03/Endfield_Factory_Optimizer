@@ -128,7 +128,11 @@ int run(const CLI::Arguments& args) {
         std::cout << "  Note: No best valid state available (using best state found)\n";
     }
     if (summary.lpApplied) {
-        std::cout << "LP compaction applied. Grid: " << session.grid.width << "x" << session.grid.height << "\n";
+        std::cout << "LP compaction applied. Grid: " << session.grid.width << "x" << session.grid.height;
+        if (summary.lpAreaSaved > 0 || summary.lpLinesFolded > 0) {
+            std::cout << " (saved " << summary.lpAreaSaved << " cells, folded " << summary.lpLinesFolded << " lines)";
+        }
+        std::cout << "\n";
     } else if (summary.lpReverted) {
         std::cout << "LP compaction reverted (invalidated layout).\n";
     } else if (summary.lpSkippedInvalid) {

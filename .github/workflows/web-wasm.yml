@@ -23,6 +23,9 @@ jobs:
           cmake --preset headless
           cmake --build --preset headless -j 2
 
+      - name: Run C++ optimizer unit tests
+        run: ctest --test-dir build/headless --output-on-failure
+
       - name: Setup Emscripten SDK
         uses: mymindstorm/setup-emsdk@v14
         with:

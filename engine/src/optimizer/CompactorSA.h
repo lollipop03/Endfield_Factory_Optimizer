@@ -250,6 +250,14 @@ public:
     void setGridDimensionsThreadSafe(int width, int height, bool reheatIfValid = false);
     /** @brief Atomically attempts a single safe auto-shrink step under optimizer state lock. */
     bool tryAutoShrinkStepLocked(int minGridSize = 5, int alternationPeriod = 200);
+    /**
+     * @brief Attempts a fast, lock-free-evaluated in-progress LP compaction step on valid states.
+     * @param allowShrinkGrid If true, tightens grid bounds to the compacted valid placement.
+     * @param minGridSize Minimum allowed width/height when shrinking.
+     * @param cooldownIterations Minimum SA iterations between LP probes.
+     * @return true if a strictly better valid layout was committed.
+     */
+    bool tryLPCompactionStep(bool allowShrinkGrid, int minGridSize = 5, int cooldownIterations = 200);
 
     /** @brief Executes a fixed number of cooling steps. */
     void runBatch(int stepsPerFrame);
@@ -321,4 +329,6 @@ private:
     void undoPerturb(int nodeIdx, int oldX, int oldY, int oldRot);
 
     mutable std::shared_mutex stateMutex; // Protects current nodes and energy
+    int lastLPAttemptIter_ = -1000000;
+    uint64_t lastLPAttemptSignature_ = 0;
 };
