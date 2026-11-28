@@ -23,15 +23,15 @@ Download and install from:
 ## Generating Documentation
 
 ### Quick Start
-Simply run the provided script:
+Simply run the provided script from the repository root:
 ```bash
-./generate_docs.sh
+./scripts/generate_docs.sh
 ```
 
 ### Manual Generation
 Alternatively, run Doxygen directly:
 ```bash
-doxygen Doxyfile
+doxygen docs/Doxyfile
 ```
 
 ## Viewing Documentation
@@ -65,7 +65,7 @@ The Doxygen documentation includes:
 
 ### 1. **File Documentation**
 - Every source file (`.h`, `.cpp`) has a `@file` comment describing its purpose
-- Files are organized by directory: Core, CLI, GUI, Optimizer
+- Files are organized under `engine/src/` by directory: `core/`, `optimizer/`, `cli/`, `wasm/`, and `native-gui/`
 
 ### 2. **Class/Struct Documentation**
 - `FacilityNode` - Factory building representation
@@ -99,7 +99,7 @@ If Graphviz is installed, the documentation includes:
 
 ## Configuration
 
-Documentation settings are in `Doxyfile`. Key options:
+Documentation settings are in `docs/Doxyfile`. Key options:
 
 - **PROJECT_NAME**: Endfield Factory Optimizer
 - **OUTPUT_DIRECTORY**: docs/doxygen
@@ -167,7 +167,7 @@ Check `INPUT` and `EXCLUDE` patterns in Doxyfile.
 
 After making code changes:
 1. Add/update Doxygen comments
-2. Run `./generate_docs.sh`
+2. Run `./scripts/generate_docs.sh`
 3. Review generated docs in browser
 4. Commit code changes (docs/doxygen/ is gitignored)
 

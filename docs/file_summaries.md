@@ -7,10 +7,10 @@ This document summarizes the current repository files and key directories.
 ## Root Directory
 
 ### Build and project configuration
-- **`CMakeLists.txt`**: Main CMake build configuration (C++17, dependencies, executable target, debug-output flag).
-- **`Doxyfile`**: Doxygen configuration for API documentation generation.
-- **`.gitignore`**: Ignore patterns for local build outputs, caches, generated files, and editor artifacts.
-- **`compile_commands.json`**: Compilation database used by IDE/LSP tooling.
+- **`CMakeLists.txt`**: Root CMake configuration (C++17, global options, shared `nlohmann_json`, delegates to `engine/`).
+- **`CMakePresets.json`**: Standard CMake presets (`headless`, `native-gui`, `debug`) outputting under `build/<preset>`.
+- **`package.json`**: Root task runner scripts (`build:cli`, `build:wasm`, `web:dev`, `web:typecheck`, `web:build`, `test:wasm`, `benchmark`, `benchmark:full`).
+- **`.gitignore`**: Ignore patterns for local build outputs, generated WASM artifacts, caches, and editor files.
 
 ### Core documentation and policy files
 - **`README.md`**: Project overview, key features, quick start, validation, release packaging, and license pointer.
@@ -18,58 +18,63 @@ This document summarizes the current repository files and key directories.
 - **`CODE_OF_CONDUCT.md`**: Community behavior expectations and reporting guidance.
 - **`LICENSE`**: MIT license text.
 
-### Scripts and runtime assets
-- **`generate_docs.sh`**: Generates API documentation into `docs/doxygen/`.
-- **`test_logistics_module.sh`**: End-to-end logistics validation script for SA/MT-SA, routing, and persistence checks.
-- **`layout.json`**: Default/sample input layout.
-- **`layout_test.json`, `layout_test2.json`, `layout_test3.json`, `layout_test4.json`**: Additional test layouts.
-- **`logistics_crossing_test.json`, `logistics_io_attach_test.json`, `logistics_same_side_overlap_test.json`**: Focused logistics/routing regression layouts.
-
 ---
 
-## Source Code (`src/`)
+## C++ Engine (`engine/`)
 
-### Application entry
-- **`main.cpp`**: Main loop and mode orchestration (GUI/headless lifecycle).
+- **`engine/CMakeLists.txt`**: Defines `endfield_core`, `endfield_wasm` (Emscripten -> `web/generated/wasm/`), and native `Endfield_Factory_Optimizer` (CLI + optional legacy Raylib/ImGui GUI).
 
-### Core (`src/Core/`)
+### Core (`engine/src/core/`)
 - **`FacilityNode.h`**: Facility instance model (position, size, rotation, recipe, port projection).
 - **`LogicNet.h`**: Net/connection model between facilities and ports.
 - **`IOLineConfig.h`**: IO line metadata and directional configuration.
 - **`BlueprintParser.h/cpp`**: JSON import/export for layouts and optimizer state.
-- **`GameData.h/cpp`**: Loads and indexes facilities, items, and recipes.
+- **`GameData.h/cpp`**: Loads and indexes facilities, items, and recipes from `data/`.
 - **`Debug.h/cpp`**: Compile-time-guarded debug logging utilities.
 
-### CLI (`src/CLI/`)
-- **`Arguments.h/cpp`**: Command-line parsing, defaults, validation, and help output.
-- **`HeadlessRunner.h/cpp`**: Headless execution flow and output writing.
-
-### GUI (`src/GUI/`)
-- **`AppWindow.h/cpp`**: Rendering, camera, and grid interaction.
-- **`ImGuiLayer.h/cpp`**: Controls/panels and user action flags.
-- **`GuiRunner.h/cpp`**: GUI startup and frame loop coordination.
-- **`EventHandlers.h/cpp`**: Interactive edit/connect/delete event handling.
-
-### WebAssembly (`src/WASM/`)
-- **`WasmBindings.cpp`**: Emscripten `embind` wrapper exposing `GameData` and `OptimizerSession` (full snapshots + compact live frames) to JavaScript/TypeScript.
-
-### Web GUI (`web/`)
-- **`web/src/worker/optimizer.worker.ts`**: Dedicated Web Worker running Emscripten WASM off the main thread with throttled live-frame updates.
-- **`web/src/api/optimizerClient.ts`**: Extensible `OptimizerBackend` client wrapping the Worker RPC protocol.
-- **`web/src/canvas/`**: Pure 2D HTML5 Canvas renderer, color map, and hit-test geometry.
-- **`web/src/components/`**: Interactive `FactoryCanvas` and tabbed `Sidebar` (`FacilitiesTab`, `IOLinesTab`, `ControlsTab`).
-- **`web/scripts/verify-wasm.mjs` & `web/scripts/run-benchmarks.mjs`**: Automated WASM smoke tests and timed optimization benchmark runner.
-
-### Benchmarks (`benchmarks/`)
-- **`benchmarks/cases.json`**: Timed optimization benchmark cases verifying layout validity and final bounding box size.
-
-### Optimizer (`src/Optimizer/`)
+### Optimizer (`engine/src/optimizer/`)
 - **`CompactorSA.h/cpp`**: Single-threaded simulated annealing engine.
 - **`CompactorMT.h/cpp`**: Multi-threaded simulated annealing engine.
 - **`CompactorLP.h/cpp`**: LP-based post-compaction stage.
 - **`Router.h/cpp`**: Grid routing/pathfinding for logic nets.
 - **`StateHelpers.h/cpp`**: State calculation and conversion helpers.
 - **`FixedOutlineGrid.h`**: Grid boundary/placement constraints.
+
+### CLI (`engine/src/cli/`)
+- **`main.cpp`**: Application entry point and mode orchestration (headless/native GUI lifecycle).
+- **`Arguments.h/cpp`**: Command-line parsing, defaults, validation, and help output.
+- **`HeadlessRunner.h/cpp`**: Headless execution flow and output writing.
+
+### WebAssembly Bridge (`engine/src/wasm/`)
+- **`WasmBindings.cpp`**: Emscripten `embind` wrapper exposing `GameData` and `OptimizerSession` (full snapshots + compact live frames) to JavaScript/TypeScript.
+
+### Optional Native GUI (`engine/src/native-gui/`)
+- **`AppWindow.h/cpp`**: Raylib rendering, camera, and grid interaction.
+- **`ImGuiLayer.h/cpp`**: Dear ImGui controls/panels and user action flags.
+- **`GuiRunner.h/cpp`**: Native GUI startup and frame loop coordination.
+- **`EventHandlers.h/cpp`**: Interactive edit/connect/delete event handling.
+
+---
+
+## Web GUI (`web/`)
+
+- **`web/package.json`**, **`web/vite.config.ts`**, **`web/tsconfig.json`**, **`web/index.html`**: React + TypeScript + Vite configuration with `@/` (`src/`) and `@wasm/` (`generated/wasm/`) path aliases.
+- **`web/generated/wasm/`** *(gitignored)*: Emscripten-compiled `endfield_wasm.js` and `endfield_wasm.wasm` outputs (kept outside `web/src/`).
+- **`web/src/main.tsx`**: React entry point.
+- **`web/src/app/App.tsx`**: Top-level application shell and optimizer session coordination.
+- **`web/src/domain/`**: Pure TypeScript domain types (`types.ts`), port/node geometry helpers (`geometry.ts`), and live-frame state transforms (`stateTransforms.ts`).
+- **`web/src/engine/`**: Unified WASM & Worker RPC boundary (`backend.ts`, `protocol.ts`, `workerClient.ts`, `optimizer.worker.ts`, `wasm.types.ts`, `wasm-env.d.ts`, `index.ts`).
+- **`web/src/features/canvas/`**: Interactive 2D HTML5 Canvas viewport (`FactoryCanvas.tsx`, `renderer.ts`, `viewportGeometry.ts`, `colors.ts`).
+- **`web/src/features/sidebar/`**: Tabbed sidebar panels (`Sidebar.tsx`, `FacilitiesTab.tsx`, `IOLinesTab.tsx`, `ControlsTab.tsx`).
+- **`web/src/styles/index.css`**: Application stylesheet.
+
+---
+
+## Verification & Benchmarks (`tests/`, `benchmarks/`)
+
+- **`tests/wasm/verify-wasm.mjs`**: Automated WASM smoke test checking embedded game data, edits, ST-SA run, routing, and JSON round-trip.
+- **`benchmarks/cases.json`**: Timed optimization benchmark cases verifying layout validity and final bounding box size.
+- **`benchmarks/run-benchmarks.mjs`**: Timed WASM benchmark runner with optional native CLI round-trip verification.
 
 ---
 
@@ -81,33 +86,27 @@ This document summarizes the current repository files and key directories.
 
 ---
 
-## Documentation (`docs/`)
+## Scripts & Documentation (`scripts/`, `docs/`)
 
+- **`scripts/generate_docs.sh`**: Generates API documentation using `docs/Doxyfile` into `docs/doxygen/`.
+- **`docs/Doxyfile`**: Doxygen configuration scanning `engine/src/`.
 - **`docs/file_summaries.md`**: This summary file.
 - **`docs/doxygen_guide.md`**: Doxygen setup and generation guide.
-- **`docs/doxygen/`**: Generated API documentation output.
+- **`docs/doxygen/`** *(gitignored)*: Generated API documentation output.
 
 ---
 
 ## GitHub Configuration (`.github/`)
 
-- **`.github/copilot-instructions.md`**: Repository-specific Copilot coding instructions.
-- **`.github/workflows/cmake-multi-platform.yml`**: Multi-platform CMake CI/CD workflow that builds Linux/Windows/macOS artifacts and publishes tag releases.
-- **`.github/workflows/web-wasm.yml`**: CI workflow building headless native CLI, Emscripten WASM module, timed optimization benchmarks, and production Web GUI bundle.
-- **`.github/ISSUE_TEMPLATE/bug_report.md`**: Bug report template.
-- **`.github/ISSUE_TEMPLATE/feature_request.md`**: Feature request template.
+- **`.github/copilot-instructions.md`**: Repository-specific coding instructions.
+- **`.github/workflows/cmake-multi-platform.yml`**: Multi-platform CMake CI/CD workflow building Linux/Windows/macOS release artifacts.
+- **`.github/workflows/web-wasm.yml`**: CI workflow building headless CLI, Emscripten WASM module, WASM smoke tests, timed benchmarks, and production Web GUI bundle.
+- **`.github/ISSUE_TEMPLATE/`**: Bug report and feature request templates.
 
 ---
 
-## Third-Party Libraries (`vendor/`)
+## Third-Party & Local Directories
 
-- **`vendor/raylib_lib/`**: Prebuilt Raylib headers and static library used by the GUI build.
-
----
-
-## Local/Generated Directories
-
-- **`build/`**: CMake build tree and compiled binaries.
-- **`.cache/`**: Tooling caches (for example clangd index data).
-- **`.agents/`**: Local agent workspace artifacts.
-- **`.git/`**: Git metadata and history.
+- **`vendor/raylib_lib/`**: Optional prebuilt Raylib headers and static library for native GUI builds.
+- **`build/`**: CMake build trees (`build/headless`, `build/native-gui`, `build/debug`, `build/wasm`).
+- **`.cache/`**, **`.agents/`**, **`.git/`**: Local tooling caches and git metadata.

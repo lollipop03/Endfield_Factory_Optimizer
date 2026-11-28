@@ -20,8 +20,8 @@ jobs:
 
       - name: Build native headless CLI (no graphics deps)
         run: |
-          cmake -B build-headless -DCMAKE_BUILD_TYPE=Release -DBUILD_NATIVE_GUI=OFF
-          cmake --build build-headless -j 2
+          cmake --preset headless
+          cmake --build --preset headless -j 2
 
       - name: Setup Emscripten SDK
         uses: mymindstorm/setup-emsdk@v14
@@ -30,8 +30,8 @@ jobs:
 
       - name: Build WebAssembly optimizer module
         run: |
-          emcmake cmake -B build-wasm -DCMAKE_BUILD_TYPE=Release
-          cmake --build build-wasm -j 2
+          emcmake cmake -B build/wasm -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/wasm -j 2
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -45,18 +45,15 @@ jobs:
         run: npm ci
 
       - name: Run WASM smoke test
-        working-directory: web
         run: npm run test:wasm
 
       - name: Run timed optimization benchmarks (validity + box size + CLI round-trip)
-        working-directory: web
-        run: npm run benchmark -- --native-cli ../build-headless/Endfield_Factory_Optimizer
+        run: npm run benchmark:full
 
       - name: Typecheck and build production Web GUI
-        working-directory: web
         run: |
-          npm run typecheck
-          npm run build
+          npm run web:typecheck
+          npm run web:build
 
       - name: Upload Web GUI dist artifact
         uses: actions/upload-artifact@v4

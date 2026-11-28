@@ -12,51 +12,49 @@ Factory layout optimizer for **Arknights: Endfield** blueprints, with GUI and he
 
 ## Quick start
 
-### Build (Release)
+### Build (Native Desktop GUI + CLI, Release)
 ```bash
-cmake -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
+cmake --preset native-gui
+cmake --build --preset native-gui -j
 ```
 
-### Build (Debug)
+### Build (Debug with verbose logging)
 ```bash
-cmake -B build -DCMAKE_BUILD_TYPE=Debug
-cmake --build build -j
+cmake --preset debug
+cmake --build --preset debug -j
 ```
 
-### Build (Headless-only, no Raylib/OpenGL dependencies)
+### Build (Headless CLI only, no Raylib/OpenGL dependencies)
 ```bash
-cmake -B build-headless -DCMAKE_BUILD_TYPE=Release -DBUILD_NATIVE_GUI=OFF
-cmake --build build-headless -j
+cmake --preset headless
+cmake --build --preset headless -j
+# or: npm run build:cli
 ```
 
 ### Build & Run Web GUI (TypeScript + WebAssembly)
 Requires [Emscripten SDK (`emsdk`)](https://emscripten.org/) and Node.js 20+:
 ```bash
-# 1. Compile C++ optimizer core to WebAssembly (outputs to web/src/wasm/generated/)
-emcmake cmake -B build-wasm -DCMAKE_BUILD_TYPE=Release
-cmake --build build-wasm -j
+# 1. Compile C++ optimizer core to WebAssembly (outputs to web/generated/wasm/)
+npm run build:wasm
 
-# 2. Run web dev server or production build
-cd web
-npm install
-npm run dev
-# npm run build
+# 2. Install web dependencies and run dev server or production build
+npm run web:install
+npm run web:dev
+# npm run web:build
 ```
 
 Optional pthreads MT-SA build (requires COOP/COEP HTTP headers):
 ```bash
-emcmake cmake -B build-wasm -DCMAKE_BUILD_TYPE=Release -DENABLE_WASM_THREADS=ON
-cmake --build build-wasm -j
+npm run build:wasm:threads
 ```
 
 ### Run
 ```bash
 # Native GUI mode
-./build/Endfield_Factory_Optimizer
+./build/native-gui/Endfield_Factory_Optimizer
 
 # Headless optimization
-./build/Endfield_Factory_Optimizer --headless --input layout.json --output result.json
+./build/headless/Endfield_Factory_Optimizer --headless --input layout.json --output result.json
 ```
 
 ## Validation
@@ -64,15 +62,8 @@ cmake --build build-wasm -j
 Run the WASM smoke test and timed optimization benchmarks (checks layout validity, bounding box size against `benchmarks/cases.json`, and optional native CLI round-trip compatibility):
 
 ```bash
-cd web
 npm run test:wasm
-npm run benchmark -- --native-cli ../build-headless/Endfield_Factory_Optimizer
-```
-
-For native logistics validation:
-
-```bash
-./test_logistics_module.sh
+npm run benchmark:full
 ```
 
 ## Release notes
@@ -107,11 +98,10 @@ git push origin vX.Y.Z
 - **[Code of Conduct](CODE_OF_CONDUCT.md)** - Community standards and expected behavior
 - **[File Summaries](docs/file_summaries.md)** - Overview of project files
 - **[Doxygen Guide](docs/doxygen_guide.md)** - API documentation generation
-- **[Agents Guide](docs/agents.md)** - Technical guide for AI agents
 
 Generate API docs:
 ```bash
-./generate_docs.sh
+./scripts/generate_docs.sh
 ```
 
 Then open `docs/doxygen/html/index.html`.

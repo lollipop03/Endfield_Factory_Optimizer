@@ -24,9 +24,12 @@ fi
 echo "Doxygen version: $(doxygen --version)"
 echo ""
 
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$REPO_ROOT"
+
 # Generate documentation
 echo "Generating documentation..."
-doxygen Doxyfile
+doxygen docs/Doxyfile
 
 # Check if generation was successful
 if [ -d "docs/doxygen/html" ]; then

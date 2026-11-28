@@ -15,7 +15,7 @@ _deps/
 # --- Web / WASM ---
 web/node_modules/
 web/dist/
-web/src/wasm/generated/
+web/generated/
 
 # --- Generated Files ---
 *layout*.json

@@ -8,20 +8,22 @@ Newcomers are very welcome: bug reports, docs fixes, small cleanups, and first f
 Start with the same workflow used in [README quick start](README.md#quick-start):
 
 ```bash
-cmake -B build -DCMAKE_BUILD_TYPE=Debug
-cmake --build build -j
+cmake --preset headless
+cmake --build --preset headless -j
 ```
 
 For headless usage:
 
 ```bash
-./build/Endfield_Factory_Optimizer --headless --input layout.json --output result.json
+./build/headless/Endfield_Factory_Optimizer --headless --input layout.json --output result.json
 ```
 
 Run local validation before opening a pull request:
 
 ```bash
-./test_logistics_module.sh
+npm run test:wasm
+npm run benchmark:full
+npm run web:typecheck && npm run web:build
 ```
 
 ## Issue guide
@@ -62,8 +64,8 @@ fix: prevent same-axis overlap at route endpoints
 
 ## Pull request checklist
 
-1. Build succeeds in Debug and/or Release for your change.
-2. `./test_logistics_module.sh` passes when relevant.
+1. Native/WASM/Web builds succeed for your change.
+2. `npm run test:wasm`, `npm run benchmark:full`, and `npm run web:typecheck` pass when relevant.
 3. Documentation is updated if behavior or workflow changed.
 4. No unrelated files are modified.
 
