@@ -43,4 +43,5 @@ else()
 endif()
 
 # --- C++ Engine Targets ---
+include(CTest)
 add_subdirectory(engine)
