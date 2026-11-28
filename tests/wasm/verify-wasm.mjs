@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import createEndfieldModule from '../src/wasm/generated/endfield_wasm.js';
+import createEndfieldModule from '../../web/generated/wasm/endfield_wasm.js';
 
 async function main() {
   const mod = await createEndfieldModule();

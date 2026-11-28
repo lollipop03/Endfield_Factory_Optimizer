@@ -3,13 +3,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import createEndfieldModule from '../src/wasm/generated/endfield_wasm.js';
+import createEndfieldModule from '../web/generated/wasm/endfield_wasm.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(__dirname, '../..');
+const repoRoot = path.resolve(__dirname, '..');
 
 function parseArgs(argv) {
-  let suitePath = path.join(repoRoot, 'benchmarks/cases.json');
+  let suitePath = path.join(__dirname, 'cases.json');
   let nativeCliPath = null;
 
   for (let i = 0; i < argv.length; i++) {
