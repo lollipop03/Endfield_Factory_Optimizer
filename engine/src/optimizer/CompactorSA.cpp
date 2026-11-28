@@ -6,6 +6,7 @@
  */
 #include "optimizer/CompactorSA.h"
 #include "core/Debug.h"
+#include "optimizer/ConstraintGeometry.h"
 #include "optimizer/Router.h"
 #include <algorithm>
 #include <chrono>
@@ -17,208 +18,6 @@
 
 namespace {
 constexpr int kNoPortDistance = std::numeric_limits<int>::max();
-constexpr int kInvalidBusPortAttachmentPenalty = 15;
-constexpr int kInvalidBusSectionAttachmentPenalty = 10;
-constexpr int kInvalidLoaderBusAttachmentPenalty = 8;
-constexpr int kInvalidValleyIOOrientationPenalty = 8;
-
-bool isLoaderPortFacingDir(const FacilityNode& node, int wantDx, int wantDy) {
-    const auto outs = node.getWorldOutputs();
-    const auto ins = node.getWorldInputs();
-    if (outs.empty() && ins.empty()) return true;
-    for (const auto& p : outs) {
-        if (p.dx != wantDx || p.dy != wantDy) return false;
-    }
-    for (const auto& p : ins) {
-        if (p.dx != wantDx || p.dy != wantDy) return false;
-    }
-    return true;
-}
-
-int preferredValleyRotation(const FacilityNode& node, bool isNorth) {
-    // Try all 4 rotations to find one with long side flush and port facing into grid.
-    const int wantDx = isNorth ? 0 : 1;
-    const int wantDy = isNorth ? 1 : 0;
-    for (int rot : {0, 90, 180, 270}) {
-        FacilityNode probe = node;
-        probe.rotation = rot;
-        probe.invalidatePortCache();
-        const bool longAligned = isNorth ? (probe.getW() >= probe.getH()) : (probe.getH() >= probe.getW());
-        if (longAligned && isLoaderPortFacingDir(probe, wantDx, wantDy)) {
-            return rot;
-        }
-    }
-    return node.rotation;
-}
-
-enum class Side {
-    Top,
-    Bottom,
-    Left,
-    Right
-};
-
-struct WolongAttachmentAnalysis {
-    bool hasBusEntities = false;
-    int structuralPenalty = 0;
-    std::unordered_set<int> validPortNodeIds;
-    std::unordered_set<int> validSectionNodeIds;
-};
-
-bool occupiesCell(const FacilityNode& node, int cx, int cy) {
-    return cx >= node.x && cx < node.x + node.getW() &&
-           cy >= node.y && cy < node.y + node.getH();
-}
-
-std::vector<std::pair<int, int>> adjacentCellsForSide(const FacilityNode& node, Side side) {
-    std::vector<std::pair<int, int>> cells;
-    if (side == Side::Top || side == Side::Bottom) {
-        cells.reserve(node.getW());
-        const int y = (side == Side::Top) ? node.y - 1 : node.y + node.getH();
-        for (int x = node.x; x < node.x + node.getW(); ++x) {
-            cells.emplace_back(x, y);
-        }
-    } else {
-        cells.reserve(node.getH());
-        const int x = (side == Side::Left) ? node.x - 1 : node.x + node.getW();
-        for (int y = node.y; y < node.y + node.getH(); ++y) {
-            cells.emplace_back(x, y);
-        }
-    }
-    return cells;
-}
-
-bool isLoaderAttachedToTarget(const FacilityNode& loader, const FacilityNode& target) {
-    if (loader.overlaps(target)) return false;
-
-    const int w = loader.getW();
-    const int h = loader.getH();
-    const bool longHorizontal = w >= h;
-
-    if (longHorizontal) {
-        auto isEdgeCovered = [&](int y) {
-            for (int x = loader.x; x < loader.x + w; ++x) {
-                if (!occupiesCell(target, x, y)) return false;
-            }
-            return true;
-        };
-        return isEdgeCovered(loader.y - 1) || isEdgeCovered(loader.y + h);
-    }
-
-    auto isEdgeCovered = [&](int x) {
-        for (int y = loader.y; y < loader.y + h; ++y) {
-            if (!occupiesCell(target, x, y)) return false;
-        }
-        return true;
-    };
-    return isEdgeCovered(loader.x - 1) || isEdgeCovered(loader.x + w);
-}
-
-std::vector<std::pair<int, int>> collectWolongLoaderMoveCandidates(
-    const FacilityNode& loader,
-    const std::vector<FacilityNode>& nodes) {
-    std::vector<std::pair<int, int>> candidates;
-    std::unordered_set<int64_t> seen;
-    seen.reserve(nodes.size() * 8);
-
-    auto addCandidate = [&](int x, int y) {
-        const int64_t key = (static_cast<int64_t>(x) << 32) ^ static_cast<uint32_t>(y);
-        if (seen.insert(key).second) {
-            candidates.emplace_back(x, y);
-        }
-    };
-
-    for (const auto& target : nodes) {
-        if (!isDepotBusType(target.typeId)) continue;
-
-        for (int candX = target.x - loader.getW(); candX <= target.x + target.getW(); ++candX) {
-            for (int candY = target.y - loader.getH(); candY <= target.y + target.getH(); ++candY) {
-                FacilityNode probe = loader;
-                probe.x = candX;
-                probe.y = candY;
-                if (probe.overlaps(target)) continue;
-                if (isLoaderAttachedToTarget(probe, target)) {
-                    addCandidate(candX, candY);
-                }
-            }
-        }
-    }
-    return candidates;
-}
-
-WolongAttachmentAnalysis analyzeWolongAttachments(const std::vector<FacilityNode>& nodes) {
-    WolongAttachmentAnalysis analysis;
-    std::vector<int> portIndices;
-    std::vector<int> sectionIndices;
-    portIndices.reserve(nodes.size());
-    sectionIndices.reserve(nodes.size());
-
-    for (size_t i = 0; i < nodes.size(); ++i) {
-        const auto& node = nodes[i];
-        if (isDepotBusPortType(node.typeId)) {
-            portIndices.push_back(static_cast<int>(i));
-        } else if (isDepotBusSectionType(node.typeId)) {
-            sectionIndices.push_back(static_cast<int>(i));
-        }
-    }
-
-    analysis.hasBusEntities = !portIndices.empty() || !sectionIndices.empty();
-    if (!analysis.hasBusEntities) return analysis;
-
-    for (int portIdx : portIndices) {
-        const auto& port = nodes[portIdx];
-        bool portHasValidSide = false;
-
-        for (Side side : {Side::Top, Side::Bottom, Side::Left, Side::Right}) {
-            const auto sideCells = adjacentCellsForSide(port, side);
-            int coveringSection = -1;
-            bool sideValid = true;
-
-            for (const auto& cell : sideCells) {
-                int matchedSection = -1;
-                for (int secIdx : sectionIndices) {
-                    if (!occupiesCell(nodes[secIdx], cell.first, cell.second)) continue;
-                    if (matchedSection != -1) {
-                        matchedSection = -2; // overlap by multiple sections
-                        break;
-                    }
-                    matchedSection = secIdx;
-                }
-
-                if (matchedSection < 0) {
-                    sideValid = false;
-                    break;
-                }
-                if (coveringSection == -1) {
-                    coveringSection = matchedSection;
-                } else if (coveringSection != matchedSection) {
-                    sideValid = false; // side is split between multiple sections
-                    break;
-                }
-            }
-
-            if (sideValid && coveringSection >= 0) {
-                portHasValidSide = true;
-                analysis.validSectionNodeIds.insert(nodes[coveringSection].id);
-            }
-        }
-
-        if (portHasValidSide) {
-            analysis.validPortNodeIds.insert(port.id);
-        } else {
-            analysis.structuralPenalty += kInvalidBusPortAttachmentPenalty;
-        }
-    }
-
-    for (int secIdx : sectionIndices) {
-        const auto& section = nodes[secIdx];
-        if (!analysis.validSectionNodeIds.count(section.id)) {
-            analysis.structuralPenalty += kInvalidBusSectionAttachmentPenalty;
-        }
-    }
-
-    return analysis;
-}
 
 void computeRouteMetrics(const std::vector<RoutedNet>& routes,
                          int totalNets,
@@ -616,65 +415,7 @@ int CompactorSA::calcPowerPenalty() const {
 }
 
 int CompactorSA::calcPowerPenalty(const std::vector<FacilityNode>& nodes) const {
-    auto floorDiv = [](int value, int divisor) {
-        if (value >= 0) return value / divisor;
-        return -(((-value) + divisor - 1) / divisor);
-    };
-
-    constexpr int kCellSize = 12;
-    int violations = 0;
-    std::vector<const FacilityNode*> pylons;
-    std::unordered_map<uint64_t, std::vector<const FacilityNode*>> pylonBuckets;
-    auto key = [](int bx, int by) -> uint64_t {
-        return (static_cast<uint64_t>(static_cast<uint32_t>(bx)) << 32) |
-               static_cast<uint64_t>(static_cast<uint32_t>(by));
-    };
-
-    for (const auto& n : nodes) {
-        if (n.typeId != PYLON_ID) continue;
-        pylons.push_back(&n);
-        int cx = n.x + n.getW() / 2;
-        int cy = n.y + n.getH() / 2;
-        pylonBuckets[key(floorDiv(cx, kCellSize), floorDiv(cy, kCellSize))].push_back(&n);
-    }
-
-    for (const auto& n : nodes) {
-        if (n.typeId == PYLON_ID) continue;
-        const auto* ft = GameData::instance().getFacilityType(n.typeId);
-        if (!ft || ft->powerConsumption <= 0) continue;
-
-        bool powered = false;
-
-        int queryMinX = floorDiv(n.x - (int)PYLON_RANGE, kCellSize);
-        int queryMaxX = floorDiv(n.x + n.getW() + (int)PYLON_RANGE, kCellSize);
-        int queryMinY = floorDiv(n.y - (int)PYLON_RANGE, kCellSize);
-        int queryMaxY = floorDiv(n.y + n.getH() + (int)PYLON_RANGE, kCellSize);
-
-        for (int by = queryMinY; by <= queryMaxY && !powered; ++by) {
-            for (int bx = queryMinX; bx <= queryMaxX && !powered; ++bx) {
-                auto it = pylonBuckets.find(key(bx, by));
-                if (it == pylonBuckets.end()) continue;
-                for (const auto* p : it->second) {
-            // Create a temporary node representing the pylon's power range
-                    FacilityNode rangeNode;
-                    rangeNode.x = p->x - (int)PYLON_RANGE + 1;
-                    rangeNode.y = p->y - (int)PYLON_RANGE + 1;
-                    rangeNode.baseW = p->getW() + 2 * ((int)PYLON_RANGE - 1);
-                    rangeNode.baseH = p->getH() + 2 * ((int)PYLON_RANGE - 1);
-                    rangeNode.rotation = 0;
-
-            // Check if facility overlaps with pylon's power range
-                    if (n.overlapArea(rangeNode) > 0) {
-                        powered = true;
-                        break;
-                    }
-                }
-            }
-        }
-
-        if (!powered) violations += 1;
-    }
-    return violations;
+    return OptimizerGeometry::calcPowerPenalty(nodes);
 }
 
 int CompactorSA::calcIOLinePenalty() const {
@@ -682,87 +423,7 @@ int CompactorSA::calcIOLinePenalty() const {
 }
 
 int CompactorSA::calcIOLinePenalty(const std::vector<FacilityNode>& nodes) const {
-    if (!ioLineConfig) return 0;
-
-    int totalPenalty = 0;
-    const bool hasValleyLines = (ioLineConfig->northLength() > 0 || ioLineConfig->westLength() > 0);
-    const auto wolong = analyzeWolongAttachments(nodes);
-    const bool hasWolongIO = wolong.hasBusEntities;
-    if (!hasValleyLines && !hasWolongIO) return 0;
-
-    totalPenalty += wolong.structuralPenalty;
-    std::vector<const FacilityNode*> validWolongTargets;
-    if (hasWolongIO) {
-        validWolongTargets.reserve(nodes.size());
-        for (const auto& target : nodes) {
-            if (!isDepotBusType(target.typeId)) continue;
-            if (isDepotBusPortType(target.typeId) && !wolong.validPortNodeIds.count(target.id)) continue;
-            if (isDepotBusSectionType(target.typeId) && !wolong.validSectionNodeIds.count(target.id)) continue;
-            validWolongTargets.push_back(&target);
-        }
-    }
-
-    for (const auto& n : nodes) {
-        if (isLoaderOrUnloaderType(n.typeId)) {
-            int minNodePenalty = std::numeric_limits<int>::max();
-
-            // Check North Line attachment (horizontal at y=0, longer side flush, port facing South)
-            if (hasValleyLines && ioLineConfig->northLength() > 0) {
-                int p = 0;
-                p += std::abs(n.y); // Must be flush with y=0
-
-                const int longSide = std::max(n.baseW, n.baseH);
-                if (n.getW() < n.getH()) {
-                    p += kInvalidValleyIOOrientationPenalty; // Must attach with longer side along N-IO
-                } else if (!isLoaderPortFacingDir(n, 0, 1)) {
-                    p += kInvalidValleyIOOrientationPenalty; // Port must face South (into grid)
-                }
-
-                const int maxX = ioLineConfig->northLength() - std::max(n.getW(), longSide);
-                if (n.x < 0) p += -n.x;
-                else if (n.x > maxX) p += (n.x - maxX);
-
-                minNodePenalty = std::min(minNodePenalty, p);
-            }
-
-            // Check West Line attachment (vertical at x=0, longer side flush, port facing East)
-            if (hasValleyLines && ioLineConfig->westLength() > 0) {
-                int p = 0;
-                p += std::abs(n.x); // Must be flush with x=0
-
-                const int longSide = std::max(n.baseW, n.baseH);
-                if (n.getH() < n.getW()) {
-                    p += kInvalidValleyIOOrientationPenalty; // Must attach with longer side along W-IO
-                } else if (!isLoaderPortFacingDir(n, 1, 0)) {
-                    p += kInvalidValleyIOOrientationPenalty; // Port must face East (into grid)
-                }
-
-                const int maxY = ioLineConfig->westLength() - std::max(n.getH(), longSide);
-                if (n.y < 0) p += -n.y;
-                else if (n.y > maxY) p += (n.y - maxY);
-
-                minNodePenalty = std::min(minNodePenalty, p);
-            }
-
-            if (hasWolongIO) {
-                bool attachedToValidWolongTarget = false;
-                for (const auto* target : validWolongTargets) {
-                    if (isLoaderAttachedToTarget(n, *target)) {
-                        attachedToValidWolongTarget = true;
-                        break;
-                    }
-                }
-                minNodePenalty = std::min(minNodePenalty,
-                                          attachedToValidWolongTarget ? 0 : kInvalidLoaderBusAttachmentPenalty);
-            }
-
-            // Only add penalty if a valid attachment position was found
-            if (minNodePenalty != std::numeric_limits<int>::max()) {
-                totalPenalty += minNodePenalty;
-            }
-        }
-    }
-    return totalPenalty;
+    return OptimizerGeometry::calcIOLinePenalty(nodes, ioLineConfig);
 }
 
 std::vector<RoutedNet> CompactorSA::evaluateRoutes(const std::vector<FacilityNode>& nodesToRoute) const {
@@ -1096,7 +757,7 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
                 const int longSide = std::max(state.nodes[idxA].baseW, state.nodes[idxA].baseH);
 
                 if (ioLineConfig->northLength() > 0) {
-                    const int northRot = preferredValleyRotation(state.nodes[idxA], /*isNorth=*/true);
+                    const int northRot = OptimizerGeometry::preferredValleyRotation(state.nodes[idxA], /*isNorth=*/true);
                     const int len = std::min(ioLineConfig->northLength(), localGrid.width);
                     const int maxX = len - longSide;
                     for (int x = 0; x <= maxX; ++x) {
@@ -1105,7 +766,7 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
                 }
 
                 if (ioLineConfig->westLength() > 0) {
-                    const int westRot = preferredValleyRotation(state.nodes[idxA], /*isNorth=*/false);
+                    const int westRot = OptimizerGeometry::preferredValleyRotation(state.nodes[idxA], /*isNorth=*/false);
                     const int len = std::min(ioLineConfig->westLength(), localGrid.height);
                     const int maxY = len - longSide;
                     for (int y = 0; y <= maxY; ++y) {
@@ -1117,7 +778,7 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
                     state.nodes.begin(), state.nodes.end(),
                     [](const FacilityNode& node) { return isDepotBusType(node.typeId); });
                 if (hasWolongBus) {
-                    const auto wolongCandidates = collectWolongLoaderMoveCandidates(state.nodes[idxA], state.nodes);
+                    const auto wolongCandidates = OptimizerGeometry::collectWolongLoaderMoveCandidates(state.nodes[idxA], state.nodes);
                     for (const auto& p : wolongCandidates) {
                         addCandidate(p.first, p.second, state.nodes[idxA].rotation);
                     }
