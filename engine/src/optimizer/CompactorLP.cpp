@@ -1,136 +1,1099 @@
-/** @file CompactorLP.cpp - Iterative 1D constraint-based layout compaction. */
+/** @file CompactorLP.cpp - Mixed difference-constraint LP compaction and bounded line folding. */
 #include "optimizer/CompactorLP.h"
 #include "core/Debug.h"
+#include "core/GameData.h"
+#include "optimizer/ConstraintGeometry.h"
+#include "optimizer/FixedOutlineGrid.h"
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <limits>
 #include <queue>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
 
-bool CompactorLP::areConnected(const FacilityNode& a, const FacilityNode& b, const std::vector<LogicNet>& nets) {
-    for (const auto& net : nets) {
-        if ((net.srcId == a.id && net.dstId == b.id) ||
-            (net.srcId == b.id && net.dstId == a.id)) return true;
+namespace {
+
+using OptimizerGeometry::AttachmentSide;
+using OptimizerGeometry::LayoutBounds;
+using OptimizerGeometry::analyzeWolongAttachments;
+using OptimizerGeometry::calcIOLinePenalty;
+using OptimizerGeometry::calcPowerPenalty;
+using OptimizerGeometry::computeLayoutBounds;
+using OptimizerGeometry::isLoaderAttachedToTarget;
+using OptimizerGeometry::isNodePoweredByPylon;
+using OptimizerGeometry::isValidNorthValleyAttachment;
+using OptimizerGeometry::isValidWestValleyAttachment;
+using OptimizerGeometry::pylonReach;
+
+constexpr uint8_t kBeltHorz = 1u << 0;
+constexpr uint8_t kBeltVert = 1u << 1;
+constexpr uint8_t kBeltTurn = 1u << 2;
+constexpr int kMaxFoldRouterChecks = 16;
+
+/**
+ * @brief Exact integer solver for 1D mixed difference-constraint systems:
+ *        minimize sum_i x_i  s.t.  x_v >= x_u + w(u, v),  x_0 = 0.
+ *
+ * Uses queue-based SPFA longest-path from virtual origin vertex 0.
+ * Relaxing strictly (`>`) handles 0-weight equality cycles cleanly and aborts
+ * immediately on positive cycles (infeasible systems).
+ */
+class DifferenceConstraintLP {
+public:
+    explicit DifferenceConstraintLP(int numNodes)
+        : n_(numNodes), adj_(static_cast<size_t>(numNodes) + 1) {}
+
+    void addLowerBound(int i, int lb) {
+        addEdge(0, i + 1, lb);
+    }
+
+    void addUpperBound(int i, int ub) {
+        addEdge(i + 1, 0, -ub);
+    }
+
+    // x_v - x_u >= minDelta
+    void addMinDiff(int u, int v, int minDelta) {
+        addEdge(u + 1, v + 1, minDelta);
+    }
+
+    // x_v - x_u <= maxDelta  <=>  x_u >= x_v - maxDelta
+    void addMaxDiff(int u, int v, int maxDelta) {
+        addEdge(v + 1, u + 1, -maxDelta);
+    }
+
+    // x_v - x_u == delta
+    void addEquality(int u, int v, int delta) {
+        addMinDiff(u, v, delta);
+        addMaxDiff(u, v, delta);
+    }
+
+    bool solve(std::vector<int>& outPos) const {
+        if (infeasible_) return false;
+
+        const int V = n_ + 1;
+        constexpr int kNegInf = std::numeric_limits<int>::min() / 4;
+
+        std::vector<int> pos(V, kNegInf);
+        std::vector<uint8_t> inQueue(V, 0);
+        std::vector<int> relaxCount(V, 0);
+        std::queue<int> q;
+
+        pos[0] = 0;
+        q.push(0);
+        inQueue[0] = 1;
+
+        while (!q.empty()) {
+            const int u = q.front();
+            q.pop();
+            inQueue[u] = 0;
+
+            for (const auto& [v, w] : adj_[u]) {
+                const int cand = pos[u] + w;
+                if (cand > pos[v]) {
+                    pos[v] = cand;
+                    if (v == 0 && pos[0] > 0) return false;
+                    if (++relaxCount[v] > V) return false;
+                    if (!inQueue[v]) {
+                        q.push(v);
+                        inQueue[v] = 1;
+                    }
+                }
+            }
+        }
+
+        outPos.resize(n_);
+        for (int i = 0; i < n_; ++i) {
+            if (pos[i + 1] <= kNegInf / 2) return false;
+            outPos[i] = pos[i + 1];
+        }
+        return true;
+    }
+
+private:
+    void addEdge(int u, int v, int w) {
+        if (u == v) {
+            if (w > 0) infeasible_ = true;
+            return;
+        }
+        for (auto& edge : adj_[u]) {
+            if (edge.first == v) {
+                if (w > edge.second) edge.second = w;
+                return;
+            }
+        }
+        adj_[u].emplace_back(v, w);
+    }
+
+    int n_ = 0;
+    bool infeasible_ = false;
+    std::vector<std::vector<std::pair<int, int>>> adj_;
+};
+
+struct ActivePortExit {
+    int nodeIdx = -1;
+    int dxOff = 0; ///< Exit cell X relative to node.x
+    int dyOff = 0; ///< Exit cell Y relative to node.y
+};
+
+bool allRoutesSucceeded(const std::vector<RoutedNet>& routes, size_t netCount) {
+    if (routes.size() != netCount) return false;
+    for (const auto& r : routes) {
+        if (!r.success) return false;
+    }
+    return true;
+}
+
+int calcOverlapArea(const std::vector<FacilityNode>& nodes) {
+    int total = 0;
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        for (size_t j = i + 1; j < nodes.size(); ++j) {
+            total += nodes[i].overlapArea(nodes[j]);
+        }
+    }
+    return total;
+}
+
+std::vector<uint8_t> buildBeltGrid(const std::vector<RoutedNet>& routes, int gridW, int gridH) {
+    std::vector<uint8_t> grid(static_cast<size_t>(std::max(0, gridW)) * std::max(0, gridH), 0);
+    if (gridW <= 0 || gridH <= 0) return grid;
+
+    for (const auto& r : routes) {
+        if (!r.success || r.path.size() <= 2) continue;
+        for (size_t i = 1; i + 1 < r.path.size(); ++i) {
+            const auto& prev = r.path[i - 1];
+            const auto& cur = r.path[i];
+            const auto& next = r.path[i + 1];
+            if (cur.x < 0 || cur.x >= gridW || cur.y < 0 || cur.y >= gridH) continue;
+
+            const int inDir = (cur.x != prev.x) ? 1 : 2;
+            const int outDir = (next.x != cur.x) ? 1 : 2;
+            uint8_t& cell = grid[static_cast<size_t>(cur.y) * gridW + cur.x];
+            if (inDir == 1 || outDir == 1) cell |= kBeltHorz;
+            if (inDir == 2 || outDir == 2) cell |= kBeltVert;
+            if (inDir != outDir) cell |= kBeltTurn;
+        }
+    }
+    return grid;
+}
+
+std::vector<ActivePortExit> extractActivePortExits(const std::vector<FacilityNode>& nodes,
+                                                   const std::vector<LogicNet>& nets,
+                                                   const std::vector<RoutedNet>* routes) {
+    std::vector<ActivePortExit> exits;
+    if (nodes.empty() || nets.empty()) return exits;
+
+    std::unordered_map<int, int> idToIdx;
+    idToIdx.reserve(nodes.size() * 2 + 1);
+    for (int i = 0; i < static_cast<int>(nodes.size()); ++i) {
+        idToIdx[nodes[i].id] = i;
+    }
+
+    std::unordered_set<int64_t> seen;
+    seen.reserve(nets.size() * 2 + 1);
+    auto addExit = [&](int nodeIdx, const Port& port) {
+        const int dxOff = (port.x + port.dx) - nodes[nodeIdx].x;
+        const int dyOff = (port.y + port.dy) - nodes[nodeIdx].y;
+        const int64_t key = (static_cast<int64_t>(nodeIdx) << 32) ^
+                            ((static_cast<int64_t>(dxOff & 0xFFFF)) << 16) ^
+                            static_cast<int64_t>(dyOff & 0xFFFF);
+        if (seen.insert(key).second) {
+            exits.push_back({nodeIdx, dxOff, dyOff});
+        }
+    };
+
+    const bool hasValidRoutes = (routes != nullptr && allRoutesSucceeded(*routes, nets.size()));
+    for (size_t e = 0; e < nets.size(); ++e) {
+        const auto& net = nets[e];
+        auto itSrc = idToIdx.find(net.srcId);
+        auto itDst = idToIdx.find(net.dstId);
+        if (itSrc == idToIdx.end() || itDst == idToIdx.end()) continue;
+
+        const int srcIdx = itSrc->second;
+        const int dstIdx = itDst->second;
+
+        if (hasValidRoutes) {
+            const auto& r = (*routes)[e];
+            if (r.path.size() <= 2) continue; // Direct IO attachment needs no external belt cell
+
+            const auto srcOuts = nodes[srcIdx].getWorldOutputs();
+            const auto dstIns = nodes[dstIdx].getWorldInputs();
+            const int sPort = (r.srcPortIdx >= 0) ? r.srcPortIdx : net.srcPortIdx;
+            const int dPort = (r.dstPortIdx >= 0) ? r.dstPortIdx : net.dstPortIdx;
+            if (sPort >= 0 && sPort < static_cast<int>(srcOuts.size())) {
+                addExit(srcIdx, srcOuts[sPort]);
+            }
+            if (dPort >= 0 && dPort < static_cast<int>(dstIns.size())) {
+                addExit(dstIdx, dstIns[dPort]);
+            }
+        } else {
+            if (allowsDirectIOAttachment(nodes[srcIdx].typeId, nodes[dstIdx].typeId)) continue;
+            const auto srcOuts = nodes[srcIdx].getWorldOutputs();
+            const auto dstIns = nodes[dstIdx].getWorldInputs();
+            if (net.srcPortIdx >= 0 && net.srcPortIdx < static_cast<int>(srcOuts.size())) {
+                addExit(srcIdx, srcOuts[net.srcPortIdx]);
+            }
+            if (net.dstPortIdx >= 0 && net.dstPortIdx < static_cast<int>(dstIns.size())) {
+                addExit(dstIdx, dstIns[net.dstPortIdx]);
+            }
+        }
+    }
+    return exits;
+}
+
+void addWolongCoupling(DifferenceConstraintLP& lp,
+                       const std::vector<FacilityNode>& nodes,
+                       int anchorIdx,
+                       int neighborIdx,
+                       AttachmentSide side,
+                       bool isXAxis) {
+    const auto& anchor = nodes[anchorIdx];
+    const auto& neighbor = nodes[neighborIdx];
+    const int aw = anchor.getW();
+    const int ah = anchor.getH();
+    const int nw = neighbor.getW();
+    const int nh = neighbor.getH();
+
+    switch (side) {
+        case AttachmentSide::Top:
+            if (isXAxis) {
+                lp.addMinDiff(neighborIdx, anchorIdx, 0);
+                lp.addMaxDiff(neighborIdx, anchorIdx, nw - aw);
+            } else {
+                lp.addEquality(neighborIdx, anchorIdx, nh);
+            }
+            break;
+        case AttachmentSide::Bottom:
+            if (isXAxis) {
+                lp.addMinDiff(neighborIdx, anchorIdx, 0);
+                lp.addMaxDiff(neighborIdx, anchorIdx, nw - aw);
+            } else {
+                lp.addEquality(anchorIdx, neighborIdx, ah);
+            }
+            break;
+        case AttachmentSide::Left:
+            if (isXAxis) {
+                lp.addEquality(neighborIdx, anchorIdx, nw);
+            } else {
+                lp.addMinDiff(neighborIdx, anchorIdx, 0);
+                lp.addMaxDiff(neighborIdx, anchorIdx, nh - ah);
+            }
+            break;
+        case AttachmentSide::Right:
+            if (isXAxis) {
+                lp.addEquality(anchorIdx, neighborIdx, aw);
+            } else {
+                lp.addMinDiff(neighborIdx, anchorIdx, 0);
+                lp.addMaxDiff(neighborIdx, anchorIdx, nh - ah);
+            }
+            break;
+    }
+}
+
+bool compact1D(std::vector<FacilityNode>& nodes,
+               const std::vector<ActivePortExit>& activeExits,
+               const std::vector<RoutedNet>* routes,
+               const IOLineConfig* ioCfg,
+               int gridW,
+               int gridH,
+               bool isXAxis,
+               bool reserveCorridors,
+               bool reservePortKeepouts) {
+    const int n = static_cast<int>(nodes.size());
+    if (n == 0) return false;
+
+    DifferenceConstraintLP lp(n);
+    const int axisMax = isXAxis ? gridW : gridH;
+
+    // 1. Default origin lower bounds and active grid upper bounds.
+    bool allInGrid = (gridW > 0 && gridH > 0);
+    for (int i = 0; i < n; ++i) {
+        const int dim = isXAxis ? nodes[i].getW() : nodes[i].getH();
+        const int coord = isXAxis ? nodes[i].x : nodes[i].y;
+        lp.addLowerBound(i, 0);
+        if (axisMax > 0 && coord >= 0 && coord + dim <= axisMax) {
+            lp.addUpperBound(i, axisMax - dim);
+        }
+        if (nodes[i].x < 0 || nodes[i].y < 0 ||
+            nodes[i].x + nodes[i].getW() > gridW ||
+            nodes[i].y + nodes[i].getH() > gridH) {
+            allInGrid = false;
+        }
+    }
+
+    // 2. AABB non-overlap + belt-corridor separation constraints.
+    if (allInGrid) {
+        std::vector<int> owner(static_cast<size_t>(gridW) * gridH, -1);
+        bool hasOverlap = false;
+        for (int i = 0; i < n && !hasOverlap; ++i) {
+            const int w = nodes[i].getW();
+            const int h = nodes[i].getH();
+            for (int y = nodes[i].y; y < nodes[i].y + h; ++y) {
+                for (int x = nodes[i].x; x < nodes[i].x + w; ++x) {
+                    int& slot = owner[static_cast<size_t>(y) * gridW + x];
+                    if (slot != -1) {
+                        hasOverlap = true;
+                        break;
+                    }
+                    slot = i;
+                }
+            }
+        }
+
+        if (!hasOverlap) {
+            const std::vector<uint8_t> beltGrid =
+                (reserveCorridors && routes) ? buildBeltGrid(*routes, gridW, gridH) : std::vector<uint8_t>{};
+            const bool useBelts = !beltGrid.empty();
+
+            if (isXAxis) {
+                for (int y = 0; y < gridH; ++y) {
+                    int prevNode = -1;
+                    int nonCompCount = 0;
+                    bool hasAxisBelt = false;
+                    const size_t rowBase = static_cast<size_t>(y) * gridW;
+
+                    for (int x = 0; x < gridW; ++x) {
+                        const int curr = owner[rowBase + x];
+                        if (curr == -1) {
+                            if (prevNode != -1 && useBelts) {
+                                const uint8_t b = beltGrid[rowBase + x];
+                                if ((b & (kBeltVert | kBeltTurn)) != 0) ++nonCompCount;
+                                if ((b & kBeltHorz) != 0) hasAxisBelt = true;
+                            }
+                        } else {
+                            if (prevNode != -1 && curr != prevNode) {
+                                const int curGap = nodes[curr].x - (nodes[prevNode].x + nodes[prevNode].getW());
+                                int reqGap = useBelts ? std::max(nonCompCount, hasAxisBelt ? 1 : 0) : 0;
+                                reqGap = std::clamp(reqGap, 0, std::max(0, curGap));
+                                lp.addMinDiff(prevNode, curr, nodes[prevNode].getW() + reqGap);
+                            }
+                            prevNode = curr;
+                            nonCompCount = 0;
+                            hasAxisBelt = false;
+                        }
+                    }
+                }
+            } else {
+                for (int x = 0; x < gridW; ++x) {
+                    int prevNode = -1;
+                    int nonCompCount = 0;
+                    bool hasAxisBelt = false;
+
+                    for (int y = 0; y < gridH; ++y) {
+                        const size_t idx = static_cast<size_t>(y) * gridW + x;
+                        const int curr = owner[idx];
+                        if (curr == -1) {
+                            if (prevNode != -1 && useBelts) {
+                                const uint8_t b = beltGrid[idx];
+                                if ((b & (kBeltHorz | kBeltTurn)) != 0) ++nonCompCount;
+                                if ((b & kBeltVert) != 0) hasAxisBelt = true;
+                            }
+                        } else {
+                            if (prevNode != -1 && curr != prevNode) {
+                                const int curGap = nodes[curr].y - (nodes[prevNode].y + nodes[prevNode].getH());
+                                int reqGap = useBelts ? std::max(nonCompCount, hasAxisBelt ? 1 : 0) : 0;
+                                reqGap = std::clamp(reqGap, 0, std::max(0, curGap));
+                                lp.addMinDiff(prevNode, curr, nodes[prevNode].getH() + reqGap);
+                            }
+                            prevNode = curr;
+                            nonCompCount = 0;
+                            hasAxisBelt = false;
+                        }
+                    }
+                }
+            }
+        } else {
+            return false; // Do not compact overlapping layouts
+        }
+    } else {
+        // Fallback O(N^2) AABB ordering when any node sits outside the active grid.
+        for (int i = 0; i < n; ++i) {
+            for (int j = 0; j < n; ++j) {
+                if (i == j) continue;
+                if (isXAxis) {
+                    const int ay1 = nodes[i].y, ay2 = nodes[i].y + nodes[i].getH();
+                    const int by1 = nodes[j].y, by2 = nodes[j].y + nodes[j].getH();
+                    if (std::max(ay1, by1) < std::min(ay2, by2) &&
+                        nodes[i].x + nodes[i].getW() <= nodes[j].x) {
+                        lp.addMinDiff(i, j, nodes[i].getW());
+                    }
+                } else {
+                    const int ax1 = nodes[i].x, ax2 = nodes[i].x + nodes[i].getW();
+                    const int bx1 = nodes[j].x, bx2 = nodes[j].x + nodes[j].getW();
+                    if (std::max(ax1, bx1) < std::min(ax2, bx2) &&
+                        nodes[i].y + nodes[i].getH() <= nodes[j].y) {
+                        lp.addMinDiff(i, j, nodes[i].getH());
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Active port-exit keep-out constraints (prevents facing, corner, and West/North OOB crushing).
+    if (reservePortKeepouts) {
+        for (const auto& ex : activeExits) {
+            const int i = ex.nodeIdx;
+            const int exitX = nodes[i].x + ex.dxOff;
+            const int exitY = nodes[i].y + ex.dyOff;
+
+            if (isXAxis) {
+                if (ex.dxOff < 0 && exitX >= 0) {
+                    lp.addLowerBound(i, -ex.dxOff);
+                }
+                for (int j = 0; j < n; ++j) {
+                    if (j == i) continue;
+                    if (exitY < nodes[j].y || exitY >= nodes[j].y + nodes[j].getH()) continue;
+                    if (exitX + 1 <= nodes[j].x) {
+                        lp.addMinDiff(i, j, ex.dxOff + 1);
+                    } else if (nodes[j].x + nodes[j].getW() <= exitX) {
+                        lp.addMinDiff(j, i, nodes[j].getW() - ex.dxOff);
+                    }
+                }
+            } else {
+                if (ex.dyOff < 0 && exitY >= 0) {
+                    lp.addLowerBound(i, -ex.dyOff);
+                }
+                for (int j = 0; j < n; ++j) {
+                    if (j == i) continue;
+                    if (exitX < nodes[j].x || exitX >= nodes[j].x + nodes[j].getW()) continue;
+                    if (exitY + 1 <= nodes[j].y) {
+                        lp.addMinDiff(i, j, ex.dyOff + 1);
+                    } else if (nodes[j].y + nodes[j].getH() <= exitY) {
+                        lp.addMinDiff(j, i, nodes[j].getH() - ex.dyOff);
+                    }
+                }
+            }
+        }
+    }
+
+    // 4. Electric Pylon Chebyshev coverage constraints (exact 12x12 field).
+    std::vector<int> pylonIndices;
+    for (int i = 0; i < n; ++i) {
+        if (nodes[i].typeId == PYLON_ID) pylonIndices.push_back(i);
+    }
+    if (!pylonIndices.empty()) {
+        const int reach = pylonReach();
+        for (int i = 0; i < n; ++i) {
+            if (nodes[i].typeId == PYLON_ID) continue;
+            const auto* ft = GameData::instance().getFacilityType(nodes[i].typeId);
+            if (!ft || ft->powerConsumption <= 0) continue;
+
+            int bestPylon = -1;
+            float bestDist = std::numeric_limits<float>::infinity();
+            for (int p : pylonIndices) {
+                if (!isNodePoweredByPylon(nodes[i], nodes[p])) continue;
+                const float dist = std::abs(nodes[i].centerX() - nodes[p].centerX()) +
+                                   std::abs(nodes[i].centerY() - nodes[p].centerY());
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    bestPylon = p;
+                }
+            }
+            if (bestPylon >= 0) {
+                const int pDim = isXAxis ? nodes[bestPylon].getW() : nodes[bestPylon].getH();
+                const int iDim = isXAxis ? nodes[i].getW() : nodes[i].getH();
+                lp.addMaxDiff(bestPylon, i, pDim + reach - 1);
+                lp.addMaxDiff(i, bestPylon, iDim + reach - 1);
+            }
+        }
+    }
+
+    // 5. Valley IV perimeter IO & Wolong Depot Bus coupling constraints.
+    if (ioCfg != nullptr) {
+        std::vector<uint8_t> attachedToValley(n, 0);
+        for (int i = 0; i < n; ++i) {
+            if (!isLoaderOrUnloaderType(nodes[i].typeId)) continue;
+
+            if (isValidNorthValleyAttachment(nodes[i], *ioCfg)) {
+                attachedToValley[i] = 1;
+                if (isXAxis) {
+                    const int maxX = ioCfg->northLength() - nodes[i].getW();
+                    if (maxX >= 0) lp.addUpperBound(i, maxX);
+                } else {
+                    lp.addUpperBound(i, 0); // Lock flush to y == 0
+                }
+            } else if (isValidWestValleyAttachment(nodes[i], *ioCfg)) {
+                attachedToValley[i] = 1;
+                if (isXAxis) {
+                    lp.addUpperBound(i, 0); // Lock flush to x == 0
+                } else {
+                    const int maxY = ioCfg->westLength() - nodes[i].getH();
+                    if (maxY >= 0) lp.addUpperBound(i, maxY);
+                }
+            }
+        }
+
+        const auto wolong = analyzeWolongAttachments(nodes);
+        if (wolong.hasBusEntities) {
+            // Preserve every valid BusPort <-> BusSection coupling with minimal selected links.
+            std::unordered_set<int> coveredPorts;
+            std::unordered_set<int> coveredSections;
+
+            // Pass A: pair links covering both an uncovered port and an uncovered section first.
+            for (const auto& link : wolong.portSectionLinks) {
+                if (!coveredPorts.count(link.portIdx) && !coveredSections.count(link.sectionIdx)) {
+                    addWolongCoupling(lp, nodes, link.portIdx, link.sectionIdx, link.side, isXAxis);
+                    coveredPorts.insert(link.portIdx);
+                    coveredSections.insert(link.sectionIdx);
+                }
+            }
+            // Pass B: ensure any remaining valid port or valid section retains at least one link.
+            for (const auto& link : wolong.portSectionLinks) {
+                if (!coveredPorts.count(link.portIdx) || !coveredSections.count(link.sectionIdx)) {
+                    addWolongCoupling(lp, nodes, link.portIdx, link.sectionIdx, link.side, isXAxis);
+                    coveredPorts.insert(link.portIdx);
+                    coveredSections.insert(link.sectionIdx);
+                }
+            }
+
+            // Preserve Wolong Loader/Unloader attachment to its valid Bus Port or Bus Section.
+            std::vector<int> validTargets;
+            for (int t = 0; t < n; ++t) {
+                if (!isDepotBusType(nodes[t].typeId)) continue;
+                if (isDepotBusPortType(nodes[t].typeId) && !wolong.validPortNodeIds.count(nodes[t].id)) continue;
+                if (isDepotBusSectionType(nodes[t].typeId) && !wolong.validSectionNodeIds.count(nodes[t].id)) continue;
+                validTargets.push_back(t);
+            }
+
+            for (int i = 0; i < n; ++i) {
+                if (!isLoaderOrUnloaderType(nodes[i].typeId) || attachedToValley[i]) continue;
+                for (int targetIdx : validTargets) {
+                    AttachmentSide side = AttachmentSide::Top;
+                    if (isLoaderAttachedToTarget(nodes[i], nodes[targetIdx], &side)) {
+                        addWolongCoupling(lp, nodes, i, targetIdx, side, isXAxis);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    std::vector<int> solvedPos;
+    if (!lp.solve(solvedPos)) {
+        DEBUG_LOG("LP", "1D LP solve infeasible on " << (isXAxis ? "X" : "Y") << "-axis; keeping layout");
+        return false;
+    }
+
+    bool changed = false;
+    for (int i = 0; i < n; ++i) {
+        int& coord = isXAxis ? nodes[i].x : nodes[i].y;
+        if (coord != solvedPos[i]) {
+            coord = solvedPos[i];
+            nodes[i].invalidatePortCache();
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+int64_t calcValidEnergy(const std::vector<FacilityNode>& nodes,
+                        const std::vector<LogicNet>& nets,
+                        const std::vector<RoutedNet>& routes,
+                        int alpha,
+                        int zeta) {
+    std::unordered_map<int, int> idToIdx;
+    idToIdx.reserve(nodes.size() * 2 + 1);
+    for (int i = 0; i < static_cast<int>(nodes.size()); ++i) {
+        idToIdx[nodes[i].id] = i;
+    }
+
+    int wireLen = 0;
+    int bends = 0;
+    for (size_t e = 0; e < nets.size(); ++e) {
+        const auto& net = nets[e];
+        auto itS = idToIdx.find(net.srcId);
+        auto itD = idToIdx.find(net.dstId);
+        if (itS == idToIdx.end() || itD == idToIdx.end()) continue;
+
+        const auto& src = nodes[itS->second];
+        const auto& dst = nodes[itD->second];
+        int dist = std::abs(src.x - dst.x) + std::abs(src.y - dst.y);
+
+        if (e < routes.size() && routes[e].success) {
+            bends += routes[e].bends;
+            const auto sOuts = src.getWorldOutputs();
+            const auto dIns = dst.getWorldInputs();
+            if (routes[e].srcPortIdx >= 0 && routes[e].srcPortIdx < static_cast<int>(sOuts.size()) &&
+                routes[e].dstPortIdx >= 0 && routes[e].dstPortIdx < static_cast<int>(dIns.size())) {
+                const auto& po = sOuts[routes[e].srcPortIdx];
+                const auto& pi = dIns[routes[e].dstPortIdx];
+                dist = std::abs(po.x - pi.x) + std::abs(po.y - pi.y);
+            }
+        }
+        wireLen += dist;
+    }
+
+    return static_cast<int64_t>(alpha) * wireLen + static_cast<int64_t>(zeta) * bends;
+}
+
+struct BestSnapshot {
+    std::vector<FacilityNode> nodes;
+    std::vector<RoutedNet> routes;
+    int gridW = 0;
+    int gridH = 0;
+    int64_t energy = std::numeric_limits<int64_t>::max();
+    bool valid = false;
+
+    int area() const noexcept { return gridW * gridH; }
+};
+
+bool isStrictlyBetter(int candW, int candH, int64_t candEnergy, const BestSnapshot& best) {
+    if (!best.valid) return true;
+    const int candArea = candW * candH;
+    const int bestArea = best.area();
+    return candArea < bestArea || (candArea == bestArea && candEnergy < best.energy);
+}
+
+bool nodesDiffer(const std::vector<FacilityNode>& a, const std::vector<FacilityNode>& b) {
+    if (a.size() != b.size()) return true;
+    for (size_t i = 0; i < a.size(); ++i) {
+        if (a[i].x != b[i].x || a[i].y != b[i].y) return true;
     }
     return false;
 }
 
-bool CompactorLP::compact1D(std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets, bool isXAxis) {
-    int n = (int)nodes.size();
-    if (n == 0) return false;
+bool evaluateAndAccept(const std::vector<FacilityNode>& candNodes,
+                       const std::vector<LogicNet>& nets,
+                       const CompactorLP::Options& opts,
+                       const std::vector<ActivePortExit>& refExits,
+                       BestSnapshot& best,
+                       int& routerCalls) {
+    if (candNodes.empty()) return false;
 
-    DEBUG_LOG("LP", "Starting 1D compaction (" << (isXAxis ? "X-axis" : "Y-axis") << ") for " << n << " nodes");
+    // Fast O(N) feasibility pre-checks before touching A* routing.
+    if (calcOverlapArea(candNodes) > 0) return false;
+    if (best.valid && calcPowerPenalty(candNodes) > 0) return false;
+    if (best.valid && calcIOLinePenalty(candNodes, opts.ioLineConfig) > 0) return false;
 
-    std::vector<std::vector<std::pair<int, int>>> adj(n);
-    std::vector<int> indegree(n, 0);
+    const LayoutBounds bounds = computeLayoutBounds(candNodes);
+    if (bounds.minX < 0 || bounds.minY < 0) return false;
 
-    int constraints = 0;
-    for (int i = 0; i < n; i++) {
-        for (int j = 0; j < n; j++) {
-            if (i == j) continue;
-            
-            bool connected = areConnected(nodes[i], nodes[j], nets);
-            int gap = 0;
-            if (connected && !allowsDirectIOAttachment(nodes[i].typeId, nodes[j].typeId)) {
-                gap = 1;
+    const int minW = std::max(FixedOutlineGrid::MIN_DIMENSION, std::min(opts.minGridSize, best.gridW));
+    const int minH = std::max(FixedOutlineGrid::MIN_DIMENSION, std::min(opts.minGridSize, best.gridH));
+
+    // Include East/South active port exit extents so tight probe doesn't clip perimeter ports.
+    int portMaxX = bounds.maxX;
+    int portMaxY = bounds.maxY;
+    for (const auto& ex : refExits) {
+        if (ex.nodeIdx < 0 || ex.nodeIdx >= static_cast<int>(candNodes.size())) continue;
+        portMaxX = std::max(portMaxX, candNodes[ex.nodeIdx].x + ex.dxOff + 1);
+        portMaxY = std::max(portMaxY, candNodes[ex.nodeIdx].y + ex.dyOff + 1);
+    }
+
+    const int tightW = opts.allowShrinkGrid
+        ? std::clamp(std::max(bounds.maxX, portMaxX), minW, best.gridW)
+        : best.gridW;
+    const int tightH = opts.allowShrinkGrid
+        ? std::clamp(std::max(bounds.maxY, portMaxY), minH, best.gridH)
+        : best.gridH;
+
+    if (bounds.maxX > best.gridW || bounds.maxY > best.gridH) return false;
+
+    auto tryRouteAt = [&](int w, int h, std::vector<RoutedNet>& outRoutes) -> bool {
+        if (bounds.maxX > w || bounds.maxY > h) return false;
+        ++routerCalls;
+        outRoutes = Router::routeAll(candNodes, nets, w, h, opts.bendWeight, opts.enableDynamicPorts, nullptr);
+        return allRoutesSucceeded(outRoutes, nets.size());
+    };
+
+    int chosenW = tightW;
+    int chosenH = tightH;
+    std::vector<RoutedNet> candRoutes;
+
+    bool routed = tryRouteAt(tightW, tightH, candRoutes);
+    if (!routed && opts.allowShrinkGrid && (tightW < best.gridW || tightH < best.gridH)) {
+        // Fallback: allow perimeter belt detour inside current best box, then tighten to actual belt bounds.
+        if (tryRouteAt(best.gridW, best.gridH, candRoutes)) {
+            int reqW = bounds.maxX;
+            int reqH = bounds.maxY;
+            for (const auto& r : candRoutes) {
+                for (const auto& pt : r.path) {
+                    reqW = std::max(reqW, pt.x + 1);
+                    reqH = std::max(reqH, pt.y + 1);
+                }
             }
+            reqW = std::clamp(reqW, minW, best.gridW);
+            reqH = std::clamp(reqH, minH, best.gridH);
 
-            if (isXAxis) {
-                // Check Y-overlap
-                int ay1 = nodes[i].y;
-                int ay2 = nodes[i].y + nodes[i].getH();
-                int by1 = nodes[j].y;
-                int by2 = nodes[j].y + nodes[j].getH();
-                
-                if (std::max(ay1, by1) < std::min(ay2, by2)) {
-                    // Overlap in Y. Order them in X.
-                    if (nodes[i].x + nodes[i].getW() <= nodes[j].x) {
-                        adj[i].emplace_back(j, nodes[i].getW() + gap);
-                        indegree[j]++;
-                        constraints++;
-                    }
+            if (reqW < best.gridW || reqH < best.gridH) {
+                std::vector<RoutedNet> verifiedRoutes;
+                if (tryRouteAt(reqW, reqH, verifiedRoutes)) {
+                    chosenW = reqW;
+                    chosenH = reqH;
+                    candRoutes = std::move(verifiedRoutes);
+                    routed = true;
+                } else {
+                    chosenW = best.gridW;
+                    chosenH = best.gridH;
+                    routed = true;
                 }
             } else {
-                // Check X-overlap
-                int ax1 = nodes[i].x;
-                int ax2 = nodes[i].x + nodes[i].getW();
-                int bx1 = nodes[j].x;
-                int bx2 = nodes[j].x + nodes[j].getW();
-                
-                if (std::max(ax1, bx1) < std::min(ax2, bx2)) {
-                    // Overlap in X. Order them in Y.
-                    if (nodes[i].y + nodes[i].getH() <= nodes[j].y) {
-                        adj[i].emplace_back(j, nodes[i].getH() + gap);
-                        indegree[j]++;
-                        constraints++;
+                chosenW = best.gridW;
+                chosenH = best.gridH;
+                routed = true;
+            }
+        }
+    }
+
+    if (!routed) return false;
+
+    // Final power/IO guard when baseline wasn't valid (only accept valid candidates).
+    if (!best.valid && (calcPowerPenalty(candNodes) > 0 || calcIOLinePenalty(candNodes, opts.ioLineConfig) > 0)) {
+        return false;
+    }
+
+    const int64_t candEnergy = calcValidEnergy(candNodes, nets, candRoutes, opts.alpha, opts.zeta);
+    if (!isStrictlyBetter(chosenW, chosenH, candEnergy, best)) {
+        return false;
+    }
+
+    best.nodes = candNodes;
+    best.routes = std::move(candRoutes);
+    best.gridW = chosenW;
+    best.gridH = chosenH;
+    best.energy = candEnergy;
+    best.valid = true;
+    return true;
+}
+
+bool runLPStage(const std::vector<LogicNet>& nets,
+                const CompactorLP::Options& opts,
+                bool reserveCorridors,
+                bool reservePortKeepouts,
+                int maxPassesPerBranch,
+                BestSnapshot& best,
+                int& lpPassesRun,
+                int& routerCalls) {
+    bool stageImproved = false;
+    const auto baseNodes = best.nodes;
+    const auto baseRoutes = best.routes;
+    const auto baseExits = extractActivePortExits(baseNodes, nets, best.valid ? &baseRoutes : nullptr);
+
+    auto runBranch = [&](bool firstX) {
+        std::vector<FacilityNode> cand = baseNodes;
+        bool movedAny = false;
+        bool firstPassDone = false;
+
+        for (int iter = 0; iter < maxPassesPerBranch; ++iter) {
+            const std::vector<RoutedNet>* routesForFirst = (!firstPassDone && best.valid) ? &baseRoutes : nullptr;
+            const bool c1 = compact1D(cand, baseExits, routesForFirst, opts.ioLineConfig,
+                                      best.gridW, best.gridH, firstX,
+                                      reserveCorridors && (routesForFirst != nullptr),
+                                      reservePortKeepouts);
+            ++lpPassesRun;
+            firstPassDone = true;
+
+            const bool c2 = compact1D(cand, baseExits, nullptr, opts.ioLineConfig,
+                                      best.gridW, best.gridH, !firstX,
+                                      false,
+                                      reservePortKeepouts);
+            ++lpPassesRun;
+            if (!c1 && !c2) break;
+            movedAny = true;
+        }
+
+        if (movedAny && nodesDiffer(cand, best.nodes)) {
+            static const std::vector<ActivePortExit> kNoExits;
+            const auto& evalExits = reservePortKeepouts ? baseExits : kNoExits;
+            if (evaluateAndAccept(cand, nets, opts, evalExits, best, routerCalls)) {
+                stageImproved = true;
+                return true;
+            }
+        }
+        return false;
+    };
+
+    const bool xyAccepted = runBranch(opts.startWithX);
+    if (opts.mode == CompactorLP::Mode::FullFinal) {
+        const bool yxAccepted = runBranch(!opts.startWithX);
+
+        // If neither combined 2-axis branch succeeded on Stage 1, probe single axes independently.
+        if (!xyAccepted && !yxAccepted && reserveCorridors) {
+            for (bool axisX : {opts.startWithX, !opts.startWithX}) {
+                std::vector<FacilityNode> cand = baseNodes;
+                const bool moved = compact1D(cand, baseExits, best.valid ? &baseRoutes : nullptr,
+                                             opts.ioLineConfig, best.gridW, best.gridH, axisX,
+                                             true, reservePortKeepouts);
+                ++lpPassesRun;
+                if (moved && nodesDiffer(cand, best.nodes)) {
+                    if (evaluateAndAccept(cand, nets, opts, baseExits, best, routerCalls)) {
+                        stageImproved = true;
                     }
                 }
             }
         }
     }
 
-    DEBUG_LOG("LP", "Generated " << constraints << " constraints");
+    return stageImproved;
+}
 
-    // Longest path from virtual source (0)
-    std::vector<int> pos(n, 0); 
-    std::queue<int> q;
-    
-    for (int i = 0; i < n; i++) {
-        if (indegree[i] == 0) q.push(i);
-    }
+int foldEmptyLines(const std::vector<LogicNet>& nets,
+                   const CompactorLP::Options& opts,
+                   BestSnapshot& best,
+                   int& routerCalls) {
+    if (!best.valid || best.nodes.empty()) return 0;
 
-    while (!q.empty()) {
-        int u = q.front();
-        q.pop();
+    int totalFolded = 0;
+    int budget = kMaxFoldRouterChecks;
 
-        for (const auto& edge : adj[u]) {
-            int to = edge.first;
-            int weight = edge.second;
-            if (pos[u] + weight > pos[to]) {
-                pos[to] = pos[u] + weight;
+    for (bool isXAxis : {true, false}) {
+        if (budget <= 0) break;
+
+        const LayoutBounds bounds = computeLayoutBounds(best.nodes);
+        const int lineEnd = (isXAxis ? bounds.maxX : bounds.maxY) - 1;
+        if (lineEnd < 0) continue;
+
+        const auto beltGrid = buildBeltGrid(best.routes, best.gridW, best.gridH);
+        const auto activeExits = extractActivePortExits(best.nodes, nets, &best.routes);
+
+        std::vector<int> safeLines;
+        std::vector<int> beltLines;
+        for (int line = 0; line <= lineEnd; ++line) {
+            bool occupied = false;
+            for (const auto& n : best.nodes) {
+                const int start = isXAxis ? n.x : n.y;
+                const int size = isXAxis ? n.getW() : n.getH();
+                if (start <= line && line < start + size) {
+                    occupied = true;
+                    break;
+                }
             }
-            indegree[to]--;
-            if (indegree[to] == 0) {
-                q.push(to);
+            if (occupied) continue;
+
+            // Check if any parallel or turn belt occupies this empty line.
+            bool hasBlockingBelt = false;
+            if (!beltGrid.empty()) {
+                if (isXAxis && line < best.gridW) {
+                    for (int y = 0; y < best.gridH; ++y) {
+                        if ((beltGrid[static_cast<size_t>(y) * best.gridW + line] & (kBeltVert | kBeltTurn)) != 0) {
+                            hasBlockingBelt = true;
+                            break;
+                        }
+                    }
+                } else if (!isXAxis && line < best.gridH) {
+                    const size_t rowBase = static_cast<size_t>(line) * best.gridW;
+                    for (int x = 0; x < best.gridW; ++x) {
+                        if ((beltGrid[rowBase + x] & (kBeltHorz | kBeltTurn)) != 0) {
+                            hasBlockingBelt = true;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            // Avoid batch-folding line 0 if an active port exits onto line 0.
+            if (line == 0 && !hasBlockingBelt) {
+                for (const auto& ex : activeExits) {
+                    const int coord = isXAxis
+                        ? (best.nodes[ex.nodeIdx].x + ex.dxOff)
+                        : (best.nodes[ex.nodeIdx].y + ex.dyOff);
+                    if (coord == 0) {
+                        hasBlockingBelt = true;
+                        break;
+                    }
+                }
+            }
+
+            if (hasBlockingBelt) {
+                beltLines.push_back(line);
+            } else {
+                safeLines.push_back(line);
+            }
+        }
+
+        // Group A: batch-fold all belt-free / crossing-only empty lines with 1 router check.
+        if (!safeLines.empty() && budget > 0) {
+            std::vector<FacilityNode> cand = best.nodes;
+            bool moved = false;
+            for (auto& n : cand) {
+                int& axis = isXAxis ? n.x : n.y;
+                int shift = 0;
+                for (int sl : safeLines) {
+                    if (sl < axis) ++shift;
+                }
+                if (shift > 0) {
+                    axis -= shift;
+                    n.invalidatePortCache();
+                    moved = true;
+                }
+            }
+            if (moved) {
+                --budget;
+                if (evaluateAndAccept(cand, nets, opts, activeExits, best, routerCalls)) {
+                    totalFolded += static_cast<int>(safeLines.size());
+                    // Shift remaining beltLine coordinates down by the number of folded safeLines below them.
+                    for (int& bl : beltLines) {
+                        int shift = 0;
+                        for (int sl : safeLines) {
+                            if (sl < bl) ++shift;
+                        }
+                        bl -= shift;
+                    }
+                    safeLines.clear();
+                } else {
+                    // Fallback: probe individually in Group B.
+                    beltLines.insert(beltLines.end(), safeLines.begin(), safeLines.end());
+                    std::sort(beltLines.begin(), beltLines.end());
+                }
+            }
+        }
+
+        // Group B: monotonic high-to-low single pass (folding high index never shifts lower indices).
+        for (auto it = beltLines.rbegin(); it != beltLines.rend() && budget > 0; ++it) {
+            const int line = *it;
+            std::vector<FacilityNode> cand = best.nodes;
+            bool moved = false;
+            for (auto& n : cand) {
+                int& axis = isXAxis ? n.x : n.y;
+                if (axis > line) {
+                    axis -= 1;
+                    n.invalidatePortCache();
+                    moved = true;
+                }
+            }
+            if (!moved) continue;
+
+            // Fast O(N) pre-checks do not consume router budget.
+            if (calcOverlapArea(cand) > 0 ||
+                calcPowerPenalty(cand) > 0 ||
+                calcIOLinePenalty(cand, opts.ioLineConfig) > 0) {
+                continue;
+            }
+
+            --budget;
+            const auto curExits = extractActivePortExits(best.nodes, nets, &best.routes);
+            if (evaluateAndAccept(cand, nets, opts, curExits, best, routerCalls)) {
+                ++totalFolded;
+                DEBUG_LOG("LP", "Folded " << (isXAxis ? "column" : "row")
+                          << " " << line << " -> grid " << best.gridW << "x" << best.gridH);
             }
         }
     }
 
-    bool changed = false;
-    int moved = 0;
-    for (int i = 0; i < n; i++) {
-        if (isXAxis) {
-            if (nodes[i].x != pos[i]) {
-                nodes[i].x = pos[i];
-                nodes[i].invalidatePortCache();
-                changed = true;
-                moved++;
-            }
-        } else {
-            if (nodes[i].y != pos[i]) {
-                nodes[i].y = pos[i];
-                nodes[i].invalidatePortCache();
-                changed = true;
-                moved++;
+    return totalFolded;
+}
+
+} // namespace
+
+CompactorLP::Result CompactorLP::compact(std::vector<FacilityNode>& nodes,
+                                         const std::vector<LogicNet>& nets,
+                                         const Options& options) {
+    Result res;
+    if (nodes.empty()) {
+        res.valid = true;
+        res.gridW = options.gridW;
+        res.gridH = options.gridH;
+        return res;
+    }
+
+    const LayoutBounds initBounds = computeLayoutBounds(nodes);
+    const int initW = (options.gridW > 0) ? options.gridW : std::max(1, initBounds.maxX);
+    const int initH = (options.gridH > 0) ? options.gridH : std::max(1, initBounds.maxY);
+
+    BestSnapshot best;
+    best.nodes = nodes;
+    best.gridW = initW;
+    best.gridH = initH;
+
+    // Establish baseline validity and routes.
+    const bool geomValid = (initBounds.minX >= 0 && initBounds.minY >= 0 &&
+                            initBounds.maxX <= initW && initBounds.maxY <= initH &&
+                            calcOverlapArea(nodes) == 0 &&
+                            calcPowerPenalty(nodes) == 0 &&
+                            calcIOLinePenalty(nodes, options.ioLineConfig) == 0);
+
+    if (options.initialRoutes != nullptr && allRoutesSucceeded(*options.initialRoutes, nets.size())) {
+        best.routes = *options.initialRoutes;
+        best.valid = geomValid;
+    } else if (geomValid && options.mode == Mode::FullFinal) {
+        ++res.routerCalls;
+        best.routes = Router::routeAll(nodes, nets, initW, initH,
+                                       options.bendWeight, options.enableDynamicPorts, nullptr);
+        best.valid = allRoutesSucceeded(best.routes, nets.size());
+    }
+
+    if (best.valid) {
+        best.energy = calcValidEnergy(best.nodes, nets, best.routes, options.alpha, options.zeta);
+    }
+
+    const int startArea = best.area();
+    const int64_t startEnergy = best.energy;
+    const bool startValid = best.valid;
+
+    DEBUG_LOG("LP", "Starting LP compaction (" << (options.mode == Mode::FastInProgress ? "Fast" : "Final")
+              << ") | nodes=" << nodes.size() << " | grid=" << initW << "x" << initH
+              << " | valid=" << (startValid ? "yes" : "no"));
+
+    if (options.mode == Mode::FastInProgress) {
+        // Ultra-fast Stage 1: 1 alternating pass; 0 router calls if unchanged, <=1 if moved.
+        runLPStage(nets, options, /*reserveCorridors=*/true, /*reservePortKeepouts=*/true,
+                   /*maxPassesPerBranch=*/1, best, res.lpPassesRun, res.routerCalls);
+    } else {
+        // FullFinal multi-stage pipeline with monotone acceptance.
+        // Snap any trailing unused grid margin first when allowShrinkGrid is enabled.
+        if (options.allowShrinkGrid && best.valid &&
+            (initBounds.maxX < best.gridW || initBounds.maxY < best.gridH)) {
+            const auto initExits = extractActivePortExits(best.nodes, nets, &best.routes);
+            evaluateAndAccept(best.nodes, nets, options, initExits, best, res.routerCalls);
+        }
+
+        // Stage 1: Corridor + Port-Keepout LP (up to 2 outer rounds refreshing routes).
+        for (int round = 0; round < 2; ++round) {
+            if (!runLPStage(nets, options, /*reserveCorridors=*/true, /*reservePortKeepouts=*/true,
+                            /*maxPassesPerBranch=*/6, best, res.lpPassesRun, res.routerCalls)) {
+                break;
             }
         }
+
+        // Stage 2a: Relaxed-corridor LP (keeps active port-exit keepouts, power, IO, Wolong).
+        runLPStage(nets, options, /*reserveCorridors=*/false, /*reservePortKeepouts=*/true,
+                   /*maxPassesPerBranch=*/6, best, res.lpPassesRun, res.routerCalls);
+
+        // Stage 2b: Dynamic-port LP probe (allows router to rebind ports to free sides).
+        if (options.enableDynamicPorts) {
+            runLPStage(nets, options, /*reserveCorridors=*/false, /*reservePortKeepouts=*/false,
+                       /*maxPassesPerBranch=*/6, best, res.lpPassesRun, res.routerCalls);
+        }
+
+        // Stage 3: Smart bounded empty-line folding (evolved from feat/28-LPc).
+        const int folded = foldEmptyLines(nets, options, best, res.routerCalls);
+        res.linesFolded += folded;
+
+        // Stage 4: Follow-up LP if folding opened new cross-axis alignment.
+        if (folded > 0) {
+            runLPStage(nets, options, /*reserveCorridors=*/true, /*reservePortKeepouts=*/true,
+                       /*maxPassesPerBranch=*/4, best, res.lpPassesRun, res.routerCalls);
+            runLPStage(nets, options, /*reserveCorridors=*/false, /*reservePortKeepouts=*/true,
+                       /*maxPassesPerBranch=*/4, best, res.lpPassesRun, res.routerCalls);
+        }
     }
-    
-    DEBUG_LOG("LP", "Compaction " << (changed ? "CHANGED" : "CONVERGED") << " | Nodes moved: " << moved);
-    
-    return changed;
+
+    res.valid = best.valid;
+    res.gridW = best.gridW;
+    res.gridH = best.gridH;
+    res.energy = best.energy;
+    res.routes = std::move(best.routes);
+    res.moved = nodesDiffer(nodes, best.nodes);
+    res.improved = best.valid && (!startValid ||
+                                  best.area() < startArea ||
+                                  (best.area() == startArea && best.energy < startEnergy));
+
+    if (res.improved) {
+        nodes = std::move(best.nodes);
+    }
+
+    DEBUG_LOG("LP", "LP complete | improved=" << (res.improved ? "yes" : "no")
+              << " | grid=" << res.gridW << "x" << res.gridH
+              << " | folded=" << res.linesFolded
+              << " | routerCalls=" << res.routerCalls);
+    return res;
 }
 
 void CompactorLP::compact(std::vector<FacilityNode>& nodes, const std::vector<LogicNet>& nets) {
-    DEBUG_LOG("LP", "Starting LP compaction with " << nodes.size() << " nodes");
-    
-    int max_iters = 10;
-    for (int i = 0; i < max_iters; i++) {
-        DEBUG_LOG("LP", "Iteration " << (i + 1) << " / " << max_iters);
-        bool cx = compact1D(nodes, nets, true);
-        bool cy = compact1D(nodes, nets, false);
-        if (!cx && !cy) {
-            DEBUG_LOG("LP", "LP compaction converged after " << (i + 1) << " iterations");
-            break;
-        }
-    }
-    
-    DEBUG_LOG("LP", "LP compaction complete");
+    Options opts;
+    opts.mode = Mode::FullFinal;
+    opts.allowShrinkGrid = true;
+    opts.minGridSize = FixedOutlineGrid::MIN_DIMENSION;
+    (void)compact(nodes, nets, opts);
 }
