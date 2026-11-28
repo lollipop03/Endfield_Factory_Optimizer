@@ -37,21 +37,21 @@ public:
      * @return true if workers are active
      */
     [[nodiscard]] bool isRunning() const noexcept { 
-        return isParallelRunning.load(std::memory_order_acquire); 
+        return isParallelRunning_.load(std::memory_order_acquire); 
     }
     
     /**
      * @brief Requests all worker threads to stop gracefully.
      */
     void stop() noexcept { 
-        requestAbort.store(true, std::memory_order_release); 
+        requestAbort_.store(true, std::memory_order_release); 
     }
 
     /**
      * @brief Clears any pending abort flag before launching a new parallel run.
      */
     void clearAbort() noexcept {
-        requestAbort.store(false, std::memory_order_release);
+        requestAbort_.store(false, std::memory_order_release);
     }
     
     /**
@@ -59,13 +59,6 @@ public:
      * @note This is a blocking call. Use when you need to ensure MT-SA has fully stopped.
      */
     void stopAndWait();
-
-    /**
-     * @brief Thread-safe retrieval of best nodes from active workers.
-     * @param sa Main SA instance for fallback
-     * @param outNodes Output vector to receive node data
-     */
-    void getLatestNodes(const CompactorSA& sa, std::vector<FacilityNode>& outNodes) const;
 
 private:
     /**
@@ -77,19 +70,18 @@ private:
      */
     void parallelWorker(CompactorSA& sa, int seed, int stepsPerThread, CompactorSA::ThreadState& local);
 
-    std::atomic<bool> isParallelRunning{false};
-    std::atomic<bool> requestAbort{false};
-    int threadCount = 4;
+    std::atomic<bool> isParallelRunning_{false};
+    std::atomic<bool> requestAbort_{false};
+    int threadCount_ = 4;
 
     // Worker states: pre-allocated to avoid allocations during optimization
-    std::vector<std::unique_ptr<CompactorSA::ThreadState>> workerStates;
-    mutable std::mutex workerStatesMutex;  ///< Protects concurrent access to workerStates
-    
+    std::vector<std::unique_ptr<CompactorSA::ThreadState>> workerStates_;
+
     // Thread management
-    std::vector<std::thread> workerThreads;
-    std::mutex threadManagementMutex;
-    
+    std::vector<std::thread> workerThreads_;
+    std::mutex threadManagementMutex_;
+
     // Constants for tuning
-    static constexpr int SYNC_INTERVAL = 100;      ///< Steps between state synchronization
+    static constexpr int SYNC_INTERVAL = 100;        ///< Steps between state synchronization
     static constexpr size_t ROUTE_CACHE_SIZE = 2048; ///< Per-thread route cache size
 };

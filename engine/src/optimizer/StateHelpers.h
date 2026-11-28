@@ -88,13 +88,6 @@ struct FinishSummary {
 [[nodiscard]] BlueprintParser::LayoutStats makeStatsFromState(const CompactorSA::LayoutState& state);
 
 /**
- * @brief Calculates total overlap area between all facility nodes
- * @param nodes Vector of facility nodes to check for overlaps
- * @return Total overlapping area in grid cells
- */
-[[nodiscard]] int calcOverlapAreaForNodes(const std::vector<FacilityNode>& nodes);
-
-/**
  * @brief Attempts a single safe auto-shrink step on the grid (thread-safe with MT-SA).
  * @details Shrinks width or height by 1, validates the new state, and rolls back if invalid.
  *          Preference alternates by iteration to avoid biasing one axis.

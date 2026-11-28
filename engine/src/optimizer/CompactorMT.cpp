@@ -18,63 +18,63 @@ void CompactorMT::runParallel(CompactorSA& sa, int nthreads, int totalSteps) {
         return; // Invalid state, cannot run
     }
     
-    if (isParallelRunning.exchange(true, std::memory_order_acq_rel)) {
+    if (isParallelRunning_.exchange(true, std::memory_order_acq_rel)) {
         return; // Already running
     }
 
-    if (requestAbort.load(std::memory_order_acquire)) {
-        isParallelRunning.store(false, std::memory_order_release);
+    if (requestAbort_.load(std::memory_order_acquire)) {
+        isParallelRunning_.store(false, std::memory_order_release);
         return;
     }
 
     // hardware_concurrency() can return 0; ensure we have a valid upper bound
     const int maxThreads = std::max(1u, std::thread::hardware_concurrency());
-    threadCount = std::clamp(nthreads, 1, maxThreads);
+    threadCount_ = std::clamp(nthreads, 1, maxThreads);
 
-    // Initialize state, snapshot, and best states atomically under stateMutex
+    // Initialize state, snapshot, and best states atomically under stateMutex_
     sa.prepareParallelRun();
 
     // Pre-allocate worker states (avoids allocation during optimization)
-    workerStates.clear();
-    workerStates.reserve(threadCount);
-    for (int i = 0; i < threadCount; ++i) {
+    workerStates_.clear();
+    workerStates_.reserve(threadCount_);
+    for (int i = 0; i < threadCount_; ++i) {
         auto state = std::make_unique<CompactorSA::ThreadState>();
         float initT = 0.0f;
         sa.syncPull(*state, initT);
-        workerStates.push_back(std::move(state));
+        workerStates_.push_back(std::move(state));
     }
 
     // Spawn worker threads and store them for management
     {
-        std::lock_guard<std::mutex> lock(threadManagementMutex);
-        workerThreads.clear();
-        workerThreads.reserve(threadCount);
+        std::lock_guard<std::mutex> lock(threadManagementMutex_);
+        workerThreads_.clear();
+        workerThreads_.reserve(threadCount_);
         
         std::random_device rd;
-        const int stepsPerThread = std::max(1, (totalSteps + threadCount - 1) / threadCount);
+        const int stepsPerThread = std::max(1, (totalSteps + threadCount_ - 1) / threadCount_);
         
-        for (int i = 0; i < threadCount; ++i) {
+        for (int i = 0; i < threadCount_; ++i) {
             const int seed = static_cast<int>(rd()) + i; // Unique seed per thread
-            workerThreads.emplace_back(
+            workerThreads_.emplace_back(
                 &CompactorMT::parallelWorker,
                 this,
                 std::ref(sa),
                 seed,
                 stepsPerThread,
-                std::ref(*workerStates[i])
+                std::ref(*workerStates_[i])
             );
         }
     }
 
     // Wait for all workers to complete
     {
-        std::lock_guard<std::mutex> lock(threadManagementMutex);
-        for (auto& t : workerThreads) {
+        std::lock_guard<std::mutex> lock(threadManagementMutex_);
+        for (auto& t : workerThreads_) {
             if (t.joinable()) {
                 t.join();
             }
         }
-        workerThreads.clear();
+        workerThreads_.clear();
     }
     
     // Workers might have found better states after their last syncPush, 
@@ -91,29 +91,22 @@ void CompactorMT::runParallel(CompactorSA& sa, int nthreads, int totalSteps) {
     
     // Restore best state and grid dimensions atomically before signaling completion
     sa.stopAndRestoreBest();
-    requestAbort.store(false, std::memory_order_release);
-    isParallelRunning.store(false, std::memory_order_release);
+    requestAbort_.store(false, std::memory_order_release);
+    isParallelRunning_.store(false, std::memory_order_release);
 }
 
 void CompactorMT::stopAndWait() {
     // Request stop
-    requestAbort.store(true, std::memory_order_release);
+    requestAbort_.store(true, std::memory_order_release);
     
     // Wait for threads to finish
-    std::lock_guard<std::mutex> lock(threadManagementMutex);
-    for (auto& t : workerThreads) {
+    std::lock_guard<std::mutex> lock(threadManagementMutex_);
+    for (auto& t : workerThreads_) {
         if (t.joinable()) {
             t.join();
         }
     }
-    workerThreads.clear();
-}
-
-void CompactorMT::getLatestNodes(const CompactorSA& sa, std::vector<FacilityNode>& outNodes) const {
-    // Always read from the main SA state, which is properly synchronized via syncPush/syncPull
-    // Workers push their improvements to sa.currentState/bestState with proper locking
-    // We don't need to read workerStates directly - they're just thread-local workspace
-    sa.getLatestNodes(outNodes);
+    workerThreads_.clear();
 }
 
 void CompactorMT::parallelWorker(CompactorSA& sa, int seed, int stepsPerThread, CompactorSA::ThreadState& local) {
@@ -125,11 +118,11 @@ void CompactorMT::parallelWorker(CompactorSA& sa, int seed, int stepsPerThread, 
     sa.syncPull(local, localT);
 
     // Distributed cooling: N threads advance N total steps per per-thread step, so cool by r^N per step
-    const float kthread = std::pow(sa.config.coolingRate, static_cast<float>(threadCount));
+    const float kthread = std::pow(sa.config.coolingRate, static_cast<float>(threadCount_));
 
     int stepsCompleted = 0;
     
-    while (!requestAbort.load(std::memory_order_acquire) && stepsCompleted < stepsPerThread) {
+    while (!requestAbort_.load(std::memory_order_acquire) && stepsCompleted < stepsPerThread) {
         // Periodic synchronization with main SA state
         if (stepsCompleted % SYNC_INTERVAL == 0) {
             sa.syncPull(local, localT);
@@ -140,7 +133,7 @@ void CompactorMT::parallelWorker(CompactorSA& sa, int seed, int stepsPerThread, 
 
         // Inner optimization loop (batch of moves before next sync)
         int uncooledSteps = 0;
-        for (int r = 0; r < SYNC_INTERVAL && stepsCompleted < stepsPerThread && !requestAbort.load(std::memory_order_relaxed); ++r) {
+        for (int r = 0; r < SYNC_INTERVAL && stepsCompleted < stepsPerThread && !requestAbort_.load(std::memory_order_relaxed); ++r) {
             const int64_t preEnergy = local.energy;
             const bool wasValid = local.isValid();
             

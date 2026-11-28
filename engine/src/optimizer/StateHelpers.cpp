@@ -5,7 +5,6 @@
 
 #include "optimizer/StateHelpers.h"
 #include "optimizer/CompactorLP.h"
-#include "optimizer/ConstraintGeometry.h"
 #include "optimizer/Router.h"
 #include "core/Debug.h"
 #include "core/GameData.h"
@@ -56,10 +55,6 @@ BlueprintParser::LayoutStats makeStatsFromState(const CompactorSA::LayoutState& 
     stats.gridHeight = state.gridH;
     stats.isValid = state.isValid();
     return stats;
-}
-
-int calcOverlapAreaForNodes(const std::vector<FacilityNode>& nodes) {
-    return OptimizerGeometry::calcOverlapArea(nodes);
 }
 
 bool tryAutoShrinkStep(CompactorSA& sa,
