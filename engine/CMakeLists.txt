@@ -171,7 +171,7 @@ if(NOT EMSCRIPTEN)
 
     if(BUILD_TESTING)
         add_executable(endfield_compactor_lp_tests
-            ${CMAKE_SOURCE_DIR}/tests/optimizer/CompactorLPTests.cpp
+            ${CMAKE_SOURCE_DIR}/tests/engine/CompactorLPTests.cpp
         )
         target_link_libraries(endfield_compactor_lp_tests PRIVATE endfield_core)
         add_test(NAME CompactorLPTests

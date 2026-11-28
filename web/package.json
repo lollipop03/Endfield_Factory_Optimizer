@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test:wasm": "node ../tests/wasm/verify-wasm.mjs",
-    "benchmark": "node ../benchmarks/run-benchmarks.mjs"
+    "benchmark": "node ../tests/benchmarks/run-benchmarks.mjs"
   },
   "dependencies": {
     "react": "^19.0.0",
