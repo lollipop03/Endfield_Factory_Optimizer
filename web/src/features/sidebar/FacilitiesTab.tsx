@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
-import type { FacilityType } from '@/domain';
+import type { FacilityType, RegionMode } from '@/domain';
 import { getFacilityRgb, rgba } from '@/features/canvas/colors';
 
 export interface FacilitiesTabProps {
   facilities: FacilityType[];
+  region: RegionMode;
   disabled: boolean;
   onStartDrag: (typeId: string) => void;
   onEndDrag: () => void;
@@ -12,6 +13,7 @@ export interface FacilitiesTabProps {
 
 export function FacilitiesTab({
   facilities,
+  region,
   disabled,
   onStartDrag,
   onEndDrag,
@@ -33,13 +35,17 @@ export function FacilitiesTab({
         ft.conveyorOutputPorts.length > 0;
       if ((q === 'pipe' || q === 'water' || q === 'fluid') && hasPipe) return true;
       if ((q === 'belt' || q === 'conveyor') && hasBelt) return true;
+      if ((q === 'wolong' || q === 'wuling') && ft.wolongOnly) return true;
       return false;
     });
   }, [facilities, query]);
 
   return (
     <div className="tab-body">
-      <p className="hint-text">Drag onto grid or click + to place</p>
+      <p className="hint-text">
+        Drag onto grid or click + to place
+        {region === 'valley_iv' ? ' · Wolong facilities locked in Valley IV' : ''}
+      </p>
       <input
         type="search"
         className="text-input"
@@ -50,25 +56,36 @@ export function FacilitiesTab({
       <div className="facility-list">
         {filtered.map((ft) => {
           const rgb = getFacilityRgb(ft.id);
+          const blockedInRegion = region === 'valley_iv' && ft.wolongOnly;
+          const itemDisabled = disabled || blockedInRegion;
           return (
             <div
               key={ft.id}
-              className={`facility-item${disabled ? ' is-disabled' : ''}`}
-              draggable={!disabled}
+              className={`facility-item${itemDisabled ? ' is-disabled' : ''}`}
+              draggable={!itemDisabled}
               onDragStart={(e) => {
-                if (disabled) return;
+                if (itemDisabled) return;
                 e.dataTransfer.setData('text/plain', ft.id);
                 e.dataTransfer.effectAllowed = 'copy';
                 onStartDrag(ft.id);
               }}
               onDragEnd={onEndDrag}
-              title={`${ft.displayName} (${ft.gridW}x${ft.gridH})`}
+              title={
+                blockedInRegion
+                  ? `${ft.displayName} is only available in Wolong (Wuling) mode`
+                  : `${ft.displayName} (${ft.gridW}x${ft.gridH})`
+              }
             >
               <span
                 className="facility-swatch"
                 style={{ backgroundColor: rgba(rgb, 0.85), borderColor: rgba(rgb, 1) }}
               />
               <span className="facility-name">{ft.displayName}</span>
+              {ft.wolongOnly && (
+                <span className={`facility-badge${blockedInRegion ? ' is-locked' : ''}`}>
+                  Wolong
+                </span>
+              )}
               <span className="facility-meta">
                 {ft.gridW}&times;{ft.gridH}
                 {ft.powerConsumption > 0 ? ` · ${ft.powerConsumption}W` : ''}
@@ -79,9 +96,13 @@ export function FacilitiesTab({
               <button
                 type="button"
                 className="icon-btn"
-                disabled={disabled}
+                disabled={itemDisabled}
                 onClick={() => onQuickAdd(ft.id)}
-                title={`Place ${ft.displayName} near grid center`}
+                title={
+                  blockedInRegion
+                    ? 'Switch to Wolong mode in Region / IO tab'
+                    : `Place ${ft.displayName}`
+                }
               >
                 +
               </button>

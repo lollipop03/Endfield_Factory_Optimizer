@@ -240,6 +240,11 @@ def sync_all() -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[st
             "gridH": grid_h,
         }
 
+        place_domains = b.get("placeDomains", [])
+        recommend_domains = b.get("recommendDomains", [])
+        if place_domains == ["domain_2"] or recommend_domains == ["domain_2"]:
+            entry["wolongOnly"] = True
+
         pole = power_poles.get(bid)
         if pole and pole.get("defaultEnableDiffuser"):
             reach = int(pole.get("rangeExtend", {}).get("x", 0))
@@ -273,6 +278,7 @@ def sync_all() -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[st
             if out_ports:
                 entry["conveyorOutputPorts"] = out_ports
         else:
+            entry["wolongOnly"] = True
             if in_ports:
                 entry["waterPipeInputPorts"] = in_ports
             if out_ports:

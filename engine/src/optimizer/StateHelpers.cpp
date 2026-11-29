@@ -208,13 +208,24 @@ void OptimizerSession::applyLoadedLayout(BlueprintParser::Layout&& layout,
                                          int gridWidthOverride,
                                          int gridHeightOverride,
                                          int northIOOverride,
-                                         int westIOOverride) {
+                                         int westIOOverride,
+                                         int regionOverride,
+                                         const std::array<bool, 4>* waterSidesOverride) {
     stopAndJoin();
 
     nodes = std::move(layout.nodes);
     nets = std::move(layout.nets);
     ioLineConfig = std::move(layout.ioLines);
     ioLineConfig.enabled = true;
+
+    if (regionOverride == static_cast<int>(RegionMode::ValleyIV)) {
+        ioLineConfig.region = RegionMode::ValleyIV;
+    } else if (regionOverride == static_cast<int>(RegionMode::Wolong)) {
+        ioLineConfig.region = RegionMode::Wolong;
+    }
+    if (waterSidesOverride != nullptr) {
+        ioLineConfig.waterSides = *waterSidesOverride;
+    }
 
     if (northIOOverride >= 0) {
         ioLineConfig.lengths[IOLineConfig::DIR_N] = std::clamp(
@@ -269,13 +280,16 @@ bool OptimizerSession::loadLayout(const std::string& path,
                                   int gridWidthOverride,
                                   int gridHeightOverride,
                                   int northIOOverride,
-                                  int westIOOverride) {
+                                  int westIOOverride,
+                                  int regionOverride,
+                                  const std::array<bool, 4>* waterSidesOverride) {
     BlueprintParser::Layout layout;
     if (!BlueprintParser::loadLayout(layout, path)) {
         return false;
     }
 
-    applyLoadedLayout(std::move(layout), gridWidthOverride, gridHeightOverride, northIOOverride, westIOOverride);
+    applyLoadedLayout(std::move(layout), gridWidthOverride, gridHeightOverride,
+                      northIOOverride, westIOOverride, regionOverride, waterSidesOverride);
     return true;
 }
 
@@ -283,13 +297,16 @@ bool OptimizerSession::loadLayoutFromJson(const std::string& jsonText,
                                           int gridWidthOverride,
                                           int gridHeightOverride,
                                           int northIOOverride,
-                                          int westIOOverride) {
+                                          int westIOOverride,
+                                          int regionOverride,
+                                          const std::array<bool, 4>* waterSidesOverride) {
     BlueprintParser::Layout layout;
     if (!BlueprintParser::deserializeLayoutFromString(layout, jsonText)) {
         return false;
     }
 
-    applyLoadedLayout(std::move(layout), gridWidthOverride, gridHeightOverride, northIOOverride, westIOOverride);
+    applyLoadedLayout(std::move(layout), gridWidthOverride, gridHeightOverride,
+                      northIOOverride, westIOOverride, regionOverride, waterSidesOverride);
     return true;
 }
 
@@ -481,6 +498,71 @@ bool OptimizerSession::removeConnectionsOnPort(int nodeId, int portIdx, bool isO
     return true;
 }
 
+bool OptimizerSession::addConduitLink(int inletNodeId, int outletNodeId) {
+    if (inletNodeId == outletNodeId) return false;
+
+    FacilityNode* srcNode = nullptr;
+    FacilityNode* dstNode = nullptr;
+    for (auto& n : nodes) {
+        if (n.id == inletNodeId) srcNode = &n;
+        if (n.id == outletNodeId) dstNode = &n;
+    }
+    if (!srcNode || !dstNode) return false;
+    if (!canPairConduits(srcNode->typeId, dstNode->typeId)) return false;
+
+    for (const auto& net : nets) {
+        if (net.transport != TransportKind::UndergroundConduit) continue;
+        if (net.srcId == inletNodeId || net.dstId == inletNodeId ||
+            net.srcId == outletNodeId || net.dstId == outletNodeId) {
+            return false;
+        }
+    }
+
+    stopAndJoin();
+    LogicNet newNet;
+    newNet.srcId = inletNodeId;
+    newNet.dstId = outletNodeId;
+    newNet.srcPortIdx = -1;
+    newNet.dstPortIdx = -1;
+    newNet.transport = TransportKind::UndergroundConduit;
+    newNet.itemId = "underground_conduit";
+
+    nets.push_back(std::move(newNet));
+    srcNode->connectedNodeIds.push_back(outletNodeId);
+    dstNode->connectedNodeIds.push_back(inletNodeId);
+    refreshOptimizer(/*clearBestStates=*/true);
+    return true;
+}
+
+bool OptimizerSession::removeConduitLinksForNode(int nodeId) {
+    std::vector<LogicNet> toDelete;
+    auto it = std::remove_if(nets.begin(), nets.end(), [&](const LogicNet& net) {
+        const bool match = (net.transport == TransportKind::UndergroundConduit) &&
+                           (net.srcId == nodeId || net.dstId == nodeId);
+        if (match) toDelete.push_back(net);
+        return match;
+    });
+    if (it == nets.end()) return false;
+
+    stopAndJoin();
+    nets.erase(it, nets.end());
+    for (const auto& dnet : toDelete) {
+        for (auto& node : nodes) {
+            if (node.id == dnet.srcId) {
+                auto rit = std::find(node.connectedNodeIds.begin(), node.connectedNodeIds.end(), dnet.dstId);
+                if (rit != node.connectedNodeIds.end()) node.connectedNodeIds.erase(rit);
+            }
+            if (node.id == dnet.dstId) {
+                auto rit = std::find(node.connectedNodeIds.begin(), node.connectedNodeIds.end(), dnet.srcId);
+                if (rit != node.connectedNodeIds.end()) node.connectedNodeIds.erase(rit);
+            }
+        }
+    }
+
+    refreshOptimizer(/*clearBestStates=*/true);
+    return true;
+}
+
 void OptimizerSession::setIOLineConfig(int northLen, int westLen) {
     ioLineConfig.enabled = true;
     ioLineConfig.lengths[IOLineConfig::DIR_N] = std::clamp(northLen, Defaults::MIN_IO_LENGTH, Defaults::MAX_IO_LENGTH);
@@ -488,6 +570,26 @@ void OptimizerSession::setIOLineConfig(int northLen, int westLen) {
     if (!isOptimizing()) {
         sa.refreshState();
         routingDirty = true;
+    }
+}
+
+void OptimizerSession::setRegionMode(RegionMode mode) {
+    ioLineConfig.enabled = true;
+    ioLineConfig.region = mode;
+    if (!isOptimizing()) {
+        refreshOptimizer(/*clearBestStates=*/true);
+    }
+}
+
+void OptimizerSession::setWolongConfig(const std::array<bool, 4>& waterSides,
+                                       int maxBusPorts,
+                                       int maxBusSections) {
+    ioLineConfig.enabled = true;
+    ioLineConfig.waterSides = waterSides;
+    ioLineConfig.maxBusPorts = std::max(0, maxBusPorts);
+    ioLineConfig.maxBusSections = std::max(0, maxBusSections);
+    if (!isOptimizing()) {
+        refreshOptimizer(/*clearBestStates=*/true);
     }
 }
 
@@ -709,7 +811,7 @@ void OptimizerSession::applyLPAndFinalize(FinishSummary& summary) {
 
     if (enableLP) {
         const int overlap = sa.calcOverlapArea();
-        const int oob = grid.calcOutOfBoundsPenalty(nodes);
+        const int oob = grid.calcOutOfBoundsPenalty(nodes, &ioLineConfig);
         if (overlap == 0 && oob == 0) {
             preLPNodes = nodes;
 

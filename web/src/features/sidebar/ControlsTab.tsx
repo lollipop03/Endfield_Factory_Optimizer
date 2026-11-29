@@ -326,6 +326,10 @@ export function ControlsTab({
           <span>{liveStats.hasBest && liveStats.bestEnergy !== null ? liveStats.bestEnergy : 'N/A'}</span>
         </div>
         <div className="stat-row">
+          <span>Region</span>
+          <span>{session.ioLines.region === 'wolong' ? 'Wolong' : 'Valley IV'}</span>
+        </div>
+        <div className="stat-row">
           <span>Grid</span>
           <span>
             {liveGrid.width}&times;{liveGrid.height}
@@ -359,9 +363,33 @@ export function ControlsTab({
               <span>{liveStats.powerPenalty}</span>
             </div>
             <div className="stat-row stat-sub">
-              <span>IO Line Penalty</span>
+              <span>IO / Region Penalty</span>
               <span>{liveStats.ioLinePenalty}</span>
             </div>
+            {(liveStats.regionPenalty ?? 0) > 0 && (
+              <div className="stat-row stat-sub status-err">
+                <span>&nbsp;&nbsp;Illegal Region Fac.</span>
+                <span>{liveStats.regionPenalty}</span>
+              </div>
+            )}
+            {(liveStats.busPenalty ?? 0) > 0 && (
+              <div className="stat-row stat-sub status-err">
+                <span>&nbsp;&nbsp;Depot Bus Penalty</span>
+                <span>{liveStats.busPenalty}</span>
+              </div>
+            )}
+            {(liveStats.waterPenalty ?? 0) > 0 && (
+              <div className="stat-row stat-sub status-err">
+                <span>&nbsp;&nbsp;Water Entry Penalty</span>
+                <span>{liveStats.waterPenalty}</span>
+              </div>
+            )}
+            {(liveStats.conduitPenalty ?? 0) > 0 && (
+              <div className="stat-row stat-sub status-err">
+                <span>&nbsp;&nbsp;Conduit Penalty</span>
+                <span>{liveStats.conduitPenalty}</span>
+              </div>
+            )}
           </>
         )}
         <div className="stat-divider" />

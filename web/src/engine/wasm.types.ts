@@ -11,8 +11,12 @@ export interface WasmOptimizerHandle {
   removeFacility(nodeId: number): boolean;
   addConnection(srcNodeId: number, srcPortIdx: number, dstNodeId: number, dstPortIdx: number): boolean;
   removeConnectionsOnPort(nodeId: number, portIdx: number, isOutput: boolean): boolean;
+  addConduitLink(inletNodeId: number, outletNodeId: number): boolean;
+  removeConduitLinksForNode(nodeId: number): boolean;
   setGridDimensions(width: number, height: number, reheatIfRunning: boolean): void;
   setIOLineConfig(northLen: number, westLen: number): void;
+  setRegionMode(mode: string): void;
+  setWolongConfigJson(jsonText: string): boolean;
   setOptionsJson(jsonText: string): boolean;
   startSingleThread(): void;
   startParallel(threads: number, maxIter: number): void;

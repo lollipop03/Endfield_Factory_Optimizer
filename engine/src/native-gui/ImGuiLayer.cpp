@@ -47,69 +47,87 @@ void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const Fixe
             ImGui::Separator();
             
             for (const auto& ft : GameData::instance().getFacilityTypes()) {
-                ImGui::Selectable(ft.displayName.c_str());
-                if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID | ImGuiDragDropFlags_SourceNoPreviewTooltip)) {
+                const bool blocked = (!ioLineConfig.isWolong() && ft.wolongOnly);
+                if (blocked) ImGui::BeginDisabled();
+                std::string label = blocked ? (ft.displayName + " [Wolong]") : ft.displayName;
+                ImGui::Selectable(label.c_str());
+                if (!blocked && ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceAllowNullID | ImGuiDragDropFlags_SourceNoPreviewTooltip)) {
                     // Set payload to carry the id string
                     ImGui::SetDragDropPayload("FACILITY_DRAG", ft.id.c_str(), ft.id.length() + 1);
                     ImGui::EndDragDropSource();
                 }
+                if (blocked) ImGui::EndDisabled();
             }
             ImGui::EndTabItem();
         } // End of "Facilities" tab
 
-        if (ImGui::BeginTabItem("Valley IV Lines")) {
-            ImGui::SeparatorText("Direction Grid");
-            ImGui::Text("Active directions: North (N) and West (W)");
+        if (ImGui::BeginTabItem("Region / IO")) {
+            ImGui::SeparatorText("Region Mode");
+            int regionInt = static_cast<int>(ioLineConfig.region);
+            if (ImGui::RadioButton("Valley IV", &regionInt, static_cast<int>(RegionMode::ValleyIV))) {
+                ioLineConfig.region = RegionMode::ValleyIV;
+                ioLineConfigChanged = true;
+            }
+            ImGui::SameLine();
+            if (ImGui::RadioButton("Wolong (Wuling)", &regionInt, static_cast<int>(RegionMode::Wolong))) {
+                ioLineConfig.region = RegionMode::Wolong;
+                ioLineConfigChanged = true;
+            }
+
             ImGui::Spacing();
+            if (!ioLineConfig.isWolong()) {
+                ImGui::SeparatorText("Valley IV IO Lines");
+                ImGui::Text("Active directions: North (N) and West (W)");
+                ImGui::Spacing();
 
-            // --- 3x3 Direction Grid (Slash Head style) ---
-            // Row 0: NW(0), N(1), NE(2)
-            // Row 1: W(3),  C(4), E(5)
-            // Row 2: SW(6), S(7), SE(8)
-            const float btnSize = 36.0f;
-            const ImVec2 btnSz(btnSize, btnSize);
-            const char* labels[9] = {"NW", "N", "NE", "W", "·", "E", "SW", "S", "SE"};
-            // Only N(1) and W(3) are functional
-            const bool functional[9] = {false, true, false, true, false, false, false, false, false};
+                const float btnSize = 36.0f;
+                const ImVec2 btnSz(btnSize, btnSize);
+                const char* labels[9] = {"NW", "N", "NE", "W", "·", "E", "SW", "S", "SE"};
+                const bool functional[9] = {false, true, false, true, false, false, false, false, false};
 
-            for (int row = 0; row < 3; row++) {
-                for (int col = 0; col < 3; col++) {
-                    int idx = row * 3 + col;
-                    if (col > 0) ImGui::SameLine();
+                for (int row = 0; row < 3; row++) {
+                    for (int col = 0; col < 3; col++) {
+                        int idx = row * 3 + col;
+                        if (col > 0) ImGui::SameLine();
 
-                    if (!functional[idx]) {
-                        ImGui::BeginDisabled();
-                        ImGui::Button(labels[idx], btnSz);
-                        ImGui::EndDisabled();
-                    } else {
-                        // Highlight active directions in cyan
-                        bool active = (ioLineConfig.lengths[idx] > 0);
-                        if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.65f, 0.85f, 0.8f));
-                        ImGui::Button(labels[idx], btnSz);
-                        if (active) ImGui::PopStyleColor();
+                        if (!functional[idx]) {
+                            ImGui::BeginDisabled();
+                            ImGui::Button(labels[idx], btnSz);
+                            ImGui::EndDisabled();
+                        } else {
+                            bool active = (ioLineConfig.lengths[idx] > 0);
+                            if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.65f, 0.85f, 0.8f));
+                            ImGui::Button(labels[idx], btnSz);
+                            if (active) ImGui::PopStyleColor();
+                        }
                     }
                 }
-            }
 
-            ImGui::Spacing();
-            ImGui::SeparatorText("Line Lengths");
+                ImGui::Spacing();
+                ImGui::SeparatorText("Line Lengths");
 
-            // North slider (index 1)
-            if (ImGui::SliderInt("North Length", &ioLineConfig.lengths[IOLineConfig::DIR_N], MIN_IO_LENGTH, MAX_IO_LENGTH)) {
-                ioLineConfigChanged = true;
-            }
-            // West slider (index 3)
-            if (ImGui::SliderInt("West Length", &ioLineConfig.lengths[IOLineConfig::DIR_W], MIN_IO_LENGTH, MAX_IO_LENGTH)) {
-                ioLineConfigChanged = true;
-            }
+                if (ImGui::SliderInt("North Length", &ioLineConfig.lengths[IOLineConfig::DIR_N], MIN_IO_LENGTH, MAX_IO_LENGTH)) {
+                    ioLineConfigChanged = true;
+                }
+                if (ImGui::SliderInt("West Length", &ioLineConfig.lengths[IOLineConfig::DIR_W], MIN_IO_LENGTH, MAX_IO_LENGTH)) {
+                    ioLineConfigChanged = true;
+                }
 
-            ImGui::Spacing();
-            ImGui::TextColored(ImVec4(0.0f, 0.85f, 1.0f, 1.0f), 
-                "N: %d cells   W: %d cells",
-                ioLineConfig.northLength(), ioLineConfig.westLength());
+                ImGui::Spacing();
+                ImGui::TextColored(ImVec4(0.0f, 0.85f, 1.0f, 1.0f),
+                    "N: %d cells   W: %d cells",
+                    ioLineConfig.northLength(), ioLineConfig.westLength());
+            } else {
+                ImGui::SeparatorText("External Water Entry Sides");
+                if (ImGui::Checkbox("North (top)", &ioLineConfig.waterSides[IOLineConfig::WATER_N])) ioLineConfigChanged = true;
+                if (ImGui::Checkbox("East (right)", &ioLineConfig.waterSides[IOLineConfig::WATER_E])) ioLineConfigChanged = true;
+                if (ImGui::Checkbox("South (bottom)", &ioLineConfig.waterSides[IOLineConfig::WATER_S])) ioLineConfigChanged = true;
+                if (ImGui::Checkbox("West (left)", &ioLineConfig.waterSides[IOLineConfig::WATER_W])) ioLineConfigChanged = true;
+                ImGui::TextWrapped("External pumps dock outside enabled sides; Depot Bus Sections connect transitively to a Depot Bus Port.");
+            }
 
             ImGui::EndTabItem();
-        } // End of "Valley IV Lines" tab
+        } // End of "Region / IO" tab
 
         if (ImGui::BeginTabItem("Controls")) {
 

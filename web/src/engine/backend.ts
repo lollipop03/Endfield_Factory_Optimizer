@@ -3,7 +3,9 @@ import type {
   FinishSummary,
   LiveFrame,
   OptimizerOptions,
+  RegionMode,
   SessionState,
+  WolongConfigUpdate,
 } from '@/domain';
 
 /**
@@ -30,8 +32,12 @@ export interface OptimizerBackend {
     dstPortIdx: number,
   ): Promise<SessionState>;
   removeConnectionsOnPort(nodeId: number, portIdx: number, isOutput: boolean): Promise<SessionState>;
+  addConduitLink(inletNodeId: number, outletNodeId: number): Promise<SessionState>;
+  removeConduitLinksForNode(nodeId: number): Promise<SessionState>;
   setGridDimensions(width: number, height: number, reheatIfRunning: boolean): Promise<SessionState>;
   setIOLineConfig(northLen: number, westLen: number): Promise<SessionState>;
+  setRegionMode(region: RegionMode): Promise<SessionState>;
+  setWolongConfig(config: WolongConfigUpdate): Promise<SessionState>;
   setOptions(options: Partial<OptimizerOptions>): Promise<SessionState>;
   setStepsPerBatch(steps: number): Promise<void>;
   startSingleThread(): Promise<void>;

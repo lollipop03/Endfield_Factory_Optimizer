@@ -3,7 +3,9 @@ import type {
   Catalog,
   OptimizerOptions,
   OptimizerStats,
+  RegionMode,
   SessionState,
+  WolongConfigUpdate,
 } from '@/domain';
 import { FacilitiesTab } from './FacilitiesTab';
 import { IOLinesTab } from './IOLinesTab';
@@ -24,6 +26,8 @@ export interface SidebarProps {
   onEndFacilityDrag: () => void;
   onQuickAddFacility: (typeId: string) => void;
   onIOLinesChange: (patch: { northLen?: number; westLen?: number }) => void;
+  onRegionChange: (region: RegionMode) => void;
+  onWolongConfigChange: (config: WolongConfigUpdate) => void;
   onImportJson: (jsonText: string, filename: string) => void;
   onExportJson: () => void;
   onClearLayout: () => void;
@@ -42,12 +46,13 @@ export interface SidebarProps {
 export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar(props, ref) {
   const [activeTab, setActiveTab] = useState<TabId>('controls');
   const optimizing = props.liveStats.isOptimizing;
+  const isWolong = props.session.ioLines.region === 'wolong';
 
   return (
     <aside ref={ref} className="sidebar">
       <header className="sidebar-header">
         <span className="sidebar-title">Endfield Factory Optimizer</span>
-        <span className="sidebar-badge">WASM</span>
+        <span className="sidebar-badge">{isWolong ? 'WOLONG' : 'VALLEY IV'}</span>
       </header>
 
       <nav className="tab-bar" role="tablist">
@@ -67,7 +72,7 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar(pr
           className={`tab-btn${activeTab === 'io' ? ' is-active' : ''}`}
           onClick={() => setActiveTab('io')}
         >
-          Valley IV
+          Region / IO
         </button>
         <button
           type="button"
@@ -84,6 +89,7 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar(pr
         {activeTab === 'facilities' && (
           <FacilitiesTab
             facilities={props.catalog.facilities}
+            region={props.session.ioLines.region}
             disabled={optimizing}
             onStartDrag={props.onStartFacilityDrag}
             onEndDrag={props.onEndFacilityDrag}
@@ -94,8 +100,13 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar(pr
           <IOLinesTab
             ioLines={props.session.ioLines}
             defaults={props.catalog.defaults}
+            constants={props.catalog.constants}
+            nodes={props.session.nodes}
+            nets={props.session.nets}
             disabled={optimizing}
             onChange={props.onIOLinesChange}
+            onRegionChange={props.onRegionChange}
+            onWolongConfigChange={props.onWolongConfigChange}
           />
         )}
         {activeTab === 'controls' && (

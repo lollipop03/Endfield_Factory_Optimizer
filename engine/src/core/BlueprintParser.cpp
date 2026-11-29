@@ -10,16 +10,22 @@
 
 using json = nlohmann::json;
 
+NLOHMANN_JSON_SERIALIZE_ENUM(RegionMode, {
+    {RegionMode::ValleyIV, "valley_iv"},
+    {RegionMode::Wolong, "wolong"},
+})
+
 NLOHMANN_JSON_SERIALIZE_ENUM(TransportKind, {
     {TransportKind::Conveyor, "conveyor"},
     {TransportKind::Pipe, "pipe"},
+    {TransportKind::UndergroundConduit, "conduit"},
 })
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Port, x, y, dx, dy, kind)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(RoutedNet, netIdx, path, success, length, bends, intersections, srcPortIdx, dstPortIdx, transport)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(FacilityNode, id, typeId, baseW, baseH, x, y, rotation, recipeId, connectedNodeIds)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(LogicNet, srcId, dstId, itemId, srcPortIdx, dstPortIdx, transport)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(IOLineConfig, enabled, lengths)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(IOLineConfig, region, enabled, lengths, waterSides, maxBusPorts, maxBusSections)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(BlueprintParser::LayoutStats,
                                                 energy, wireLength, overlap, outOfBounds, unrouted, bends,
                                                 intersections, powerPenalty, ioLinePenalty, gridWidth, gridHeight, isValid)
@@ -68,6 +74,10 @@ void inferMissingNetTransports(BlueprintParser::Layout& layout, const json& root
             net.transport = TransportKind::Pipe;
             continue;
         }
+        if (src && dst && canPairConduits(src->typeId, dst->typeId)) {
+            net.transport = TransportKind::UndergroundConduit;
+            continue;
+        }
         if (src && dst) {
             const auto* srcFt = gd.getFacilityType(src->typeId);
             const auto* dstFt = gd.getFacilityType(dst->typeId);
@@ -76,6 +86,21 @@ void inferMissingNetTransports(BlueprintParser::Layout& layout, const json& root
                 !dstFt->waterPipeInputPorts.empty()) {
                 net.transport = TransportKind::Pipe;
             }
+        }
+    }
+}
+
+void inferMissingRegionConfig(BlueprintParser::Layout& layout, const json& root) {
+    const bool hasExplicitRegion = root.contains("ioLines") && root["ioLines"].is_object() &&
+                                   root["ioLines"].contains("region");
+    if (hasExplicitRegion) return;
+    if (layout.ioLines.northLength() > 0 || layout.ioLines.westLength() > 0) return;
+
+    const auto& gd = GameData::instance();
+    for (const auto& n : layout.nodes) {
+        if (!gd.isAllowedInRegion(n.typeId, RegionMode::ValleyIV)) {
+            layout.ioLines.region = RegionMode::Wolong;
+            return;
         }
     }
 }
@@ -108,6 +133,7 @@ bool BlueprintParser::deserializeLayoutFromString(Layout& layout, const std::str
         inferMissingNetTransports(layout, j);
         layout.ioLines = j.value("ioLines", IOLineConfig{});
         layout.ioLines.enabled = true;
+        inferMissingRegionConfig(layout, j);
         layout.optimizerState = j.value("optimizerState", BlueprintParser::OptimizerStateMetadata{});
         return true;
     } catch (const std::exception& e) {

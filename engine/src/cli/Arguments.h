@@ -48,10 +48,13 @@ struct Arguments {
     int threads = 0;  // 0 = single-SA in headless mode, >0 = MT-SA with N threads
     bool threadsSpecified = false;
     
-    // IO Line configuration (overrides JSON)
-    int ioOverride = -1; // -1: use JSON, 0: deprecated/ignored, 1: enable
-    int northIO = -1;    // -1: use JSON, >=0: length [0..80]
-    int westIO = -1;     // -1: use JSON, >=0: length [0..80]
+    // IO Line & Region configuration (overrides JSON)
+    int ioOverride = -1;     // -1: use JSON, 0: deprecated/ignored, 1: enable
+    int northIO = -1;        // -1: use JSON, >=0: length [0..80]
+    int westIO = -1;         // -1: use JSON, >=0: length [0..80]
+    int regionOverride = -1; // -1: use JSON, 0: valley_iv, 1: wolong
+    bool waterSidesSpecified = false;
+    std::array<bool, 4> waterSides = {false, false, false, false}; // [N, E, S, W]
     
     static constexpr int MIN_ITERATIONS = OptimizerHelpers::Defaults::MIN_EXPLICIT_ITERATIONS;
     static constexpr int MAX_ITERATIONS = OptimizerHelpers::Defaults::MAX_EXPLICIT_ITERATIONS;

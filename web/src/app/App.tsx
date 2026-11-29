@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createOptimizerBackend, type OptimizerBackend } from '@/engine';
 import { FactoryCanvas } from '@/features/canvas/FactoryCanvas';
+import { isExternalFluidExtractorType } from '@/features/canvas/viewportGeometry';
 import { Sidebar } from '@/features/sidebar/Sidebar';
 import type {
   Catalog,
   LiveFrame,
   OptimizerOptions,
   OptimizerStats,
+  RegionMode,
   SessionState,
+  WolongConfigUpdate,
 } from '@/domain';
 
 const STATS_UI_THROTTLE_MS = 100; // ~10 Hz React stats updates during SA to minimize UI overhead
@@ -130,8 +133,25 @@ export default function App() {
       const ft = catalog.facilities.find((f) => f.id === typeId);
       const w = ft ? ft.gridW : 3;
       const h = ft ? ft.gridH : 3;
-      const gx = Math.max(0, Math.floor((session.grid.width - w) / 2));
-      const gy = Math.max(0, Math.floor((session.grid.height - h) / 2));
+      let gx = Math.max(0, Math.floor((session.grid.width - w) / 2));
+      let gy = Math.max(0, Math.floor((session.grid.height - h) / 2));
+
+      // In Wolong mode, dock newly added external fluid extractors outside an enabled water edge
+      if (
+        session.ioLines.region === 'wolong' &&
+        isExternalFluidExtractorType(typeId, catalog.constants)
+      ) {
+        const sides = session.ioLines.waterSides ?? [false, false, false, false];
+        if (sides[3]) {
+          gx = -w;
+        } else if (sides[0]) {
+          gy = -h;
+        } else if (sides[1]) {
+          gx = session.grid.width;
+        } else if (sides[2]) {
+          gy = session.grid.height;
+        }
+      }
       handleAddFacility(typeId, gx, gy);
     },
     [catalog, handleAddFacility, session],
@@ -171,6 +191,60 @@ export default function App() {
     (nodeId: number, portIdx: number, isOutput: boolean) => {
       backendRef.current
         ?.removeConnectionsOnPort(nodeId, portIdx, isOutput)
+        .then((state) => applyFullState(state, true));
+    },
+    [applyFullState],
+  );
+
+  const handleAddConduitLink = useCallback(
+    (inletNodeId: number, outletNodeId: number) => {
+      backendRef.current
+        ?.addConduitLink(inletNodeId, outletNodeId)
+        .then((state) => applyFullState(state, true));
+    },
+    [applyFullState],
+  );
+
+  const handleRemoveConduitLinksForNode = useCallback(
+    (nodeId: number) => {
+      backendRef.current
+        ?.removeConduitLinksForNode(nodeId)
+        .then((state) => applyFullState(state, true));
+    },
+    [applyFullState],
+  );
+
+  const handleRegionChange = useCallback(
+    (region: RegionMode) => {
+      setSession((prev) =>
+        prev ? { ...prev, ioLines: { ...prev.ioLines, region } } : prev,
+      );
+      setIsStale(true);
+      backendRef.current
+        ?.setRegionMode(region)
+        .then((state) => applyFullState(state, true));
+    },
+    [applyFullState],
+  );
+
+  const handleWolongConfigChange = useCallback(
+    (config: WolongConfigUpdate) => {
+      setSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              ioLines: {
+                ...prev.ioLines,
+                waterSides: config.waterSides,
+                maxBusPorts: config.maxBusPorts ?? prev.ioLines.maxBusPorts,
+                maxBusSections: config.maxBusSections ?? prev.ioLines.maxBusSections,
+              },
+            }
+          : prev,
+      );
+      setIsStale(true);
+      backendRef.current
+        ?.setWolongConfig(config)
         .then((state) => applyFullState(state, true));
     },
     [applyFullState],
@@ -348,6 +422,8 @@ export default function App() {
         onEndFacilityDrag={() => setDraggingFacilityType(null)}
         onQuickAddFacility={handleQuickAddFacility}
         onIOLinesChange={handleIOLinesChange}
+        onRegionChange={handleRegionChange}
+        onWolongConfigChange={handleWolongConfigChange}
         onImportJson={handleImportJson}
         onExportJson={handleExportJson}
         onClearLayout={handleClearLayout}
@@ -376,6 +452,8 @@ export default function App() {
         onRemoveFacility={handleRemoveFacility}
         onAddConnection={handleAddConnection}
         onRemoveConnectionsOnPort={handleRemoveConnectionsOnPort}
+        onAddConduitLink={handleAddConduitLink}
+        onRemoveConduitLinksForNode={handleRemoveConduitLinksForNode}
         onClearPaletteDrag={() => setDraggingFacilityType(null)}
         isOverDeleteZone={isOverDeleteZone}
       />

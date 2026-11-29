@@ -100,10 +100,11 @@ async function main() {
 
       // Check 1: Validity (zero overlap/OOB/unrouted/unpowered/IO penalties + all routes succeeded + long-side Valley IO)
       const allRoutesOk = routedNets.every((r) => r.success);
+      const isWolong = finalState.ioLines?.region === 'wolong';
       const northLen = finalState.ioLines?.lengths?.[1] ?? 0;
       const westLen = finalState.ioLines?.lengths?.[3] ?? 0;
       let ioLongSideOk = true;
-      if (northLen > 0 || westLen > 0) {
+      if (!isWolong && (northLen > 0 || westLen > 0)) {
         for (const n of finalState.nodes) {
           if (n.typeId !== 'ITEM_PORT_LOADER_1' && n.typeId !== 'ITEM_PORT_UNLOADER_1') continue;
           const w = n.rotation === 90 || n.rotation === 270 ? n.baseH : n.baseW;

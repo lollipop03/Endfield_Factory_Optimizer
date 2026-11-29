@@ -103,6 +103,7 @@ void GameData::loadData() {
                 ft.tier = item.value("tier", 1);
                 ft.gridW = item.value("gridW", 3);
                 ft.gridH = item.value("gridH", 3);
+                ft.wolongOnly = item.value("wolongOnly", false);
 
                 ft.conveyorInputPorts = parsePortArray(item, "conveyorInputPorts", TransportKind::Conveyor);
                 ft.conveyorOutputPorts = parsePortArray(item, "conveyorOutputPorts", TransportKind::Conveyor);

@@ -146,6 +146,16 @@ async function handleCommand(cmd: WorkerCommand): Promise<unknown> {
       requireOptimizer().removeConnectionsOnPort(cmd.nodeId, cmd.portIdx, cmd.isOutput);
       return readFullState(true);
     }
+    case 'addConduitLink': {
+      stopLoop();
+      requireOptimizer().addConduitLink(cmd.inletNodeId, cmd.outletNodeId);
+      return readFullState(true);
+    }
+    case 'removeConduitLinksForNode': {
+      stopLoop();
+      requireOptimizer().removeConduitLinksForNode(cmd.nodeId);
+      return readFullState(true);
+    }
     case 'setGridDimensions': {
       requireOptimizer().setGridDimensions(cmd.width, cmd.height, cmd.reheatIfRunning);
       return readFullState(!loopActive);
@@ -153,6 +163,16 @@ async function handleCommand(cmd: WorkerCommand): Promise<unknown> {
     case 'setIOLineConfig': {
       requireOptimizer().setIOLineConfig(cmd.northLen, cmd.westLen);
       return readFullState(!loopActive);
+    }
+    case 'setRegionMode': {
+      stopLoop();
+      requireOptimizer().setRegionMode(cmd.region);
+      return readFullState(true);
+    }
+    case 'setWolongConfig': {
+      stopLoop();
+      requireOptimizer().setWolongConfigJson(JSON.stringify(cmd.config));
+      return readFullState(true);
     }
     case 'setOptions': {
       requireOptimizer().setOptionsJson(JSON.stringify(cmd.options));

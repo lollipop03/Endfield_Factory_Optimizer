@@ -341,6 +341,73 @@ body,
   color: var(--accent-cyan);
 }
 
+.compass-btn {
+  padding: 0;
+  cursor: pointer;
+}
+
+.compass-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--accent);
+}
+
+.compass-btn:disabled {
+  cursor: not-allowed;
+}
+
+.region-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.region-btn {
+  padding: 6px 8px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.region-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.region-btn.is-active {
+  background: rgba(74, 168, 255, 0.22);
+  border-color: var(--accent);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.region-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.facility-badge {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(167, 139, 250, 0.18);
+  color: #c4b5fd;
+  border: 1px solid rgba(167, 139, 250, 0.4);
+  flex-shrink: 0;
+}
+
+.facility-badge.is-locked {
+  background: rgba(255, 91, 91, 0.14);
+  color: #fca5a5;
+  border-color: rgba(255, 91, 91, 0.35);
+}
+
 .io-summary {
   color: var(--accent-cyan);
   font-size: 12px;

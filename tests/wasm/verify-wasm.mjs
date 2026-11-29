@@ -33,6 +33,13 @@ function assertRoutedPathsPhysicallyValid(state) {
     assert.ok(Array.isArray(r.path) && r.path.length >= 2, `Route ${r.netIdx} must have >=2 path points`);
     assert.equal(r.path.length, r.length, `Route ${r.netIdx} length metadata mismatch`);
 
+    if (r.transport === 'conduit') {
+      assert.equal(r.path.length, 2, `Conduit route ${r.netIdx} must have 2 endpoint markers`);
+      assert.equal(r.bends, 0, `Conduit route ${r.netIdx} must have 0 bends`);
+      assert.equal(r.intersections, 0, `Conduit route ${r.netIdx} must have 0 intersections`);
+      continue;
+    }
+
     const isPipe = r.transport === 'pipe';
     const bld = isPipe ? pipeBuilding : beltBuilding;
     const occ = isPipe ? occPipe : occBelt;
@@ -91,9 +98,14 @@ async function main() {
 
     const crucible = catalog.facilities.find((f) => f.id === 'ITEM_PORT_MIX_POOL_1');
     assert.ok(crucible, 'Reactor Crucible should exist');
+    assert.equal(crucible.wolongOnly, true, 'Reactor Crucible should be tagged wolongOnly');
     assert.equal(crucible.conveyorInputPorts.length, 2, 'Crucible should have 2 belt inputs');
     assert.equal(crucible.waterPipeInputPorts.length, 2, 'Crucible should have 2 pipe inputs');
     assert.equal(crucible.waterPipeOutputPorts.length, 2, 'Crucible should have 2 pipe outputs');
+
+    const wolongOnlyCount = catalog.facilities.filter((f) => f.wolongOnly).length;
+    assert.equal(wolongOnlyCount, 29, 'Expected exactly 29 wolongOnly facilities');
+    assert.equal(catalog.constants.udPipeMaxDistance, 300, 'Expected udPipeMaxDistance=300');
 
     const pipeSplitter = catalog.facilities.find((f) => f.id === 'ITEM_LOG_PIPE_SPLITTER');
     assert.ok(pipeSplitter, 'Pipe Splitter should exist');
@@ -119,17 +131,26 @@ async function main() {
     assert.equal(opt.rotateFacility(id1), true, 'Rotate should succeed');
     assert.equal(opt.moveFacility(id2, 5, 6), true, 'Move should succeed');
 
-    // 2b. Verify water-pipe connection & serialization round-trip
+    // 2b. Verify Valley IV blocks fluid facilities, while Wolong allows them + water-pipe routing
     const pumpId = opt.addFacility('ITEM_PORT_PUMP_1', 1, 10);
     const crucibleId = opt.addFacility('ITEM_PORT_MIX_POOL_1', 8, 9);
+    const valleyBlockedState = JSON.parse(opt.getStateJson(false));
+    assert.equal(valleyBlockedState.ioLines.region, 'valley_iv');
+    assert.ok(valleyBlockedState.stats.regionPenalty > 0, 'Valley IV must penalize fluid facilities');
+    assert.equal(valleyBlockedState.stats.isValid, false, 'Valley IV with fluid facilities must be invalid');
+
+    opt.setRegionMode('wolong');
     assert.equal(opt.addConnection(pumpId, 0, crucibleId, 0), false, 'Pipe->belt on Crucible must fail');
     assert.equal(opt.addConnection(pumpId, 0, crucibleId, 2), true, 'Pipe->pipe on Crucible should succeed');
     const pipeState = JSON.parse(opt.getStateJson(true));
+    assert.equal(pipeState.ioLines.region, 'wolong');
+    assert.equal(pipeState.stats.regionPenalty, 0, 'Wolong allows fluid facilities');
     assert.equal(pipeState.nets.length, 2);
     assert.equal(pipeState.nets[1].transport, 'pipe', 'Pipe connection should serialize transport=pipe');
     assert.equal(pipeState.routedNets[1].transport, 'pipe', 'Routed pipe net should carry transport=pipe');
     assert.equal(opt.removeFacility(pumpId), true);
     assert.equal(opt.removeFacility(crucibleId), true);
+    opt.setRegionMode('valley_iv');
 
     // 3. Verify ST-SA optimization + compact live frame + export/reload round-trip
     assert.equal(
@@ -166,17 +187,32 @@ async function main() {
     assert.equal(reloaded.grid.height, finalState.grid.height);
     assertRoutedPathsPhysicallyValid(reloaded);
 
-    // 4. Multi-facility dual-layer (conveyor + water pipe) incremental SA optimization + physical path verification
-    opt.initEmpty(22, 18);
-    const fPump = opt.addFacility('ITEM_PORT_PUMP_1', 1, 8);
-    const fFurn = opt.addFacility('ITEM_PORT_FURNANCE_1', 8, 1);
-    const fCruc = opt.addFacility('ITEM_PORT_MIX_POOL_1', 7, 7);
-    const fClean = opt.addFacility('ITEM_PORT_LIQUID_CLEANER_1', 15, 8);
-    opt.addFacility('ITEM_PORT_POWER_DIFFUSER_2', 11, 4);
-    opt.addFacility('ITEM_PORT_POWER_DIFFUSER_2', 4, 4);
-    assert.equal(opt.addConnection(fPump, 0, fCruc, 2), true);
+    // 4. Multi-facility Wolong dual-layer (conveyor + water pipe + exterior pump + underground conduit + Depot Bus)
+    opt.initEmpty(24, 18);
+    opt.setRegionMode('wolong');
+    assert.equal(
+      opt.setWolongConfigJson(JSON.stringify({ waterSides: [false, false, false, true], maxBusPorts: 1, maxBusSections: 12 })),
+      true,
+    );
+    const fPump = opt.addFacility('ITEM_PORT_PUMP_1', -3, 8);
+    const fInlet = opt.addFacility('ITEM_PORT_UDPIPE_LOADER_1', 1, 8);
+    const fOutlet = opt.addFacility('ITEM_PORT_UDPIPE_UNLOADER_2', 6, 7);
+    const fCruc = opt.addFacility('ITEM_PORT_MIX_POOL_1', 11, 7);
+    const fClean = opt.addFacility('ITEM_PORT_LIQUID_CLEANER_1', 18, 8);
+    const fBusPort = opt.addFacility('ITEM_PORT_LOG_HONGS_BUS_SOURCE', 1, 1);
+    const fBusSec = opt.addFacility('ITEM_PORT_LOG_HONGS_BUS', 5, 1);
+    opt.rotateFacility(fBusSec); // 8x4 horizontal bus section touching port
+    const fUnloader = opt.addFacility('ITEM_PORT_UNLOADER_1', 6, 5); // bottom edge of bus section, facing South
+    opt.addFacility('ITEM_PORT_POWER_DIFFUSER_2', 13, 3);
+    opt.addFacility('ITEM_PORT_POWER_DIFFUSER_2', 16, 13);
+
+    assert.equal(opt.addConnection(fPump, 0, fInlet, 0), true);
+    assert.equal(opt.addConduitLink(fInlet, fOutlet), true, 'Cross-tier Single Inlet -> Manifold Outlet must succeed');
+    assert.equal(opt.addConduitLink(fInlet, fOutlet), false, 'Duplicate 1-to-1 conduit link must fail');
+    assert.equal(opt.addConnection(fOutlet, 0, fCruc, 2), true);
     assert.equal(opt.addConnection(fCruc, 2, fClean, 0), true);
-    assert.equal(opt.addConnection(fFurn, 0, fCruc, 0), true);
+    assert.equal(opt.addConnection(fUnloader, 0, fCruc, 0), true);
+
     assert.equal(
       opt.setOptionsJson(JSON.stringify({ maxIterations: 3000, autoShrink: true, enableLP: true, enableDynamicPorts: true })),
       true,
@@ -188,13 +224,31 @@ async function main() {
       multiFinished = step.finished || !step.isOptimizing;
     }
     const multiState = JSON.parse(opt.getStateJson(true));
-    assert.equal(multiState.stats.isValid, true, `Multi-facility dual-layer layout must be valid: ${JSON.stringify(multiState.stats)}`);
-    assert.equal(multiState.routedNets.length, 3);
-    assert.ok(multiState.routedNets.every((r) => r.success), 'All 3 dual-layer nets must succeed');
+    assert.equal(multiState.stats.isValid, true, `Wolong multi-facility layout must be valid: ${JSON.stringify(multiState.stats)}`);
+    assert.equal(multiState.stats.oob, 0, 'Exterior pump must be OOB-exempt');
+    assert.equal(multiState.stats.waterPenalty, 0, 'Exterior pump must satisfy West water side');
+    assert.equal(multiState.stats.busPenalty, 0, 'Depot Bus Port + Section + Unloader must be valid');
+    assert.equal(multiState.stats.conduitPenalty, 0, 'Underground conduit link must be valid');
+    assert.equal(multiState.routedNets.length, 5);
+    assert.ok(multiState.routedNets.every((r) => r.success), 'All 5 Wolong nets (belt + pipe + conduit) must succeed');
     assertRoutedPathsPhysicallyValid(multiState);
 
+    // Export/reload round-trip for Wolong region, waterSides, and conduit transport
+    const wolongExport = opt.exportLayoutJson();
+    assert.equal(opt.loadLayoutJson(wolongExport), true);
+    const wolongReloaded = JSON.parse(opt.getStateJson(true));
+    assert.equal(wolongReloaded.ioLines.region, 'wolong');
+    assert.deepEqual(wolongReloaded.ioLines.waterSides, [false, false, false, true]);
+    assert.equal(wolongReloaded.stats.isValid, true);
+    assert.equal(wolongReloaded.nets.filter((n) => n.transport === 'conduit').length, 1);
+
+    // Unlink conduit check
+    assert.equal(opt.removeConduitLinksForNode(fInlet), true);
+    const afterUnlink = JSON.parse(opt.getStateJson(false));
+    assert.equal(afterUnlink.nets.filter((n) => n.transport === 'conduit').length, 0);
+
     console.log(
-      `WASM smoke test PASSED: valid=${finalState.stats.isValid}, grid=${finalState.grid.width}x${finalState.grid.height}, energy=${finalState.stats.energy}, multiGrid=${multiState.grid.width}x${multiState.grid.height}`,
+      `WASM smoke test PASSED: valid=${finalState.stats.isValid}, grid=${finalState.grid.width}x${finalState.grid.height}, energy=${finalState.stats.energy}, wolongGrid=${multiState.grid.width}x${multiState.grid.height}`,
     );
   } finally {
     opt.delete();

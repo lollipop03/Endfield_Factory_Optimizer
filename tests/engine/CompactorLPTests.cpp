@@ -63,13 +63,15 @@ void verifyLayoutValid(const std::vector<FacilityNode>& nodes,
                        bool enableDynamicPorts = true) {
     CHECK(calcOverlapArea(nodes) == 0);
     for (const auto& n : nodes) {
+        if (OptimizerGeometry::isExteriorWaterExtractor(n, ioCfg)) continue;
         CHECK(n.x >= 0 && n.y >= 0);
         CHECK(n.x + n.getW() <= gridW && n.y + n.getH() <= gridH);
     }
-    CHECK(calcPowerPenalty(nodes) == 0);
-    CHECK(calcIOLinePenalty(nodes, ioCfg) == 0);
+    CHECK(calcPowerPenalty(nodes, ioCfg) == 0);
+    CHECK(calcIOLinePenalty(nodes, ioCfg, &nets, gridW, gridH) == 0);
     auto routes = Router::routeAll(nodes, nets, gridW, gridH, 10.0f, enableDynamicPorts, nullptr);
     CHECK(areAllRoutesValid(routes, nets.size()));
+    CHECK(Router::verifyRouting(nodes, nets, routes, gridW, gridH, enableDynamicPorts).valid);
 }
 
 void testBasicCompaction() {
@@ -210,6 +212,7 @@ void testValleyIOConstraints() {
 void testWolongDepotBusCoupling() {
     IOLineConfig io;
     io.enabled = true;
+    io.region = RegionMode::Wolong;
 
     // Bus Port (4x4) directly above Bus Section (4x8); Unloader (1x3, rot=270 => East output)
     // flush on right side of Bus Section, feeding Refining Unit with Pylon power.
@@ -224,8 +227,8 @@ void testWolongDepotBusCoupling() {
         {2, 3, "manual_link", 0, 0},
     };
 
-    CHECK(calcIOLinePenalty(nodes, &io) == 0);
-    CHECK(calcPowerPenalty(nodes) == 0);
+    CHECK(calcIOLinePenalty(nodes, &io, &nets, 24, 20) == 0);
+    CHECK(calcPowerPenalty(nodes, &io) == 0);
     auto initRoutes = Router::routeAll(nodes, nets, 24, 20, 10.0f, true, nullptr);
     CHECK(areAllRoutesValid(initRoutes, nets.size()));
 
@@ -242,7 +245,7 @@ void testWolongDepotBusCoupling() {
     CHECK(res.valid);
     CHECK(res.improved);
     CHECK(res.gridW * res.gridH < 24 * 20);
-    CHECK(calcIOLinePenalty(nodes, &io) == 0);
+    CHECK(calcIOLinePenalty(nodes, &io, &nets, res.gridW, res.gridH) == 0);
     verifyLayoutValid(nodes, nets, res.gridW, res.gridH, &io);
     std::cout << "[PASS] testWolongDepotBusCoupling (" << res.gridW << "x" << res.gridH << ")\n";
 }
@@ -475,6 +478,230 @@ void testMixedBeltAndPipeLPCompaction() {
     std::cout << "[PASS] testMixedBeltAndPipeLPCompaction (" << res.gridW << "x" << res.gridH << ")\n";
 }
 
+void testWolongMultiHopBusChainAndOrientation() {
+    IOLineConfig io;
+    io.enabled = true;
+    io.region = RegionMode::Wolong;
+    io.lengths[IOLineConfig::DIR_N] = 20; // Must be ignored in Wolong mode
+    io.lengths[IOLineConfig::DIR_W] = 20;
+
+    // 1. Standalone Depot Bus Port with outward Unloader is valid in Wolong mode.
+    std::vector<FacilityNode> standalone = {
+        makeFacilityNode(0, DEPOT_BUS_PORT_ID, 8, 6, 0),
+        makeFacilityNode(1, UNLOADER_ID, 12, 6, 270), // right of Port, port facing East (+1,0)
+    };
+    CHECK(calcIOLinePenalty(standalone, &io, nullptr, 24, 20) == 0);
+
+    // Inward-facing Unloader (rot=90 -> port faces West into Bus Port) must fail!
+    standalone[1].rotation = 90;
+    standalone[1].invalidatePortCache();
+    CHECK(calcIOLinePenalty(standalone, &io, nullptr, 24, 20) > 0);
+
+    // 2. Multi-hop chain with partial (>=1 tile) orthogonal edge touch:
+    // Port (4x4 at 4,2) -> Section 1 (4x8 at 7,6; 1-tile overlap x=7) -> Section 2 (8x4 rot=90 at 11,13; 1-tile overlap y=13)
+    // Unloader attached to Section 2 bottom edge (rot=0 -> port faces South dy=+1) feeding Refining Unit.
+    std::vector<FacilityNode> chain = {
+        makeFacilityNode(0, DEPOT_BUS_PORT_ID, 4, 2, 0),
+        makeFacilityNode(1, DEPOT_BUS_SECTION_ID, 7, 6, 0),
+        makeFacilityNode(2, DEPOT_BUS_SECTION_ID, 11, 13, 90),
+        makeFacilityNode(3, UNLOADER_ID, 12, 17, 0),
+        makeFacilityNode(4, "ITEM_PORT_FURNANCE_1", 12, 20, 0),
+        makeFacilityNode(5, XIRANITE_PYLON_ID, 16, 19, 0),
+    };
+    std::vector<LogicNet> nets = {
+        {3, 4, "manual_link", 0, 0, TransportKind::Conveyor},
+    };
+    CHECK(calcIOLinePenalty(chain, &io, &nets, 28, 26) == 0);
+    CHECK(calcPowerPenalty(chain, &io) == 0);
+
+    // Detached Section 2 (moved right by 1) must fail.
+    chain[2].x += 1;
+    CHECK(calcIOLinePenalty(chain, &io, &nets, 28, 26) > 0);
+    chain[2].x -= 1;
+
+    // Exceeding maxBusPorts=1 must fail, unlimited (0) allows 2 ports.
+    auto twoPorts = chain;
+    twoPorts.push_back(makeFacilityNode(6, DEPOT_BUS_PORT_ID, 0, 20, 0));
+    CHECK(calcIOLinePenalty(twoPorts, &io, &nets, 28, 26) > 0);
+    io.maxBusPorts = 0;
+    CHECK(calcIOLinePenalty(twoPorts, &io, &nets, 28, 26) == 0);
+    io.maxBusPorts = 1;
+
+    // LP compaction must preserve multi-hop bus chain and shrink box cleanly.
+    auto initRoutes = Router::routeAll(chain, nets, 28, 26, 10.0f, true, nullptr);
+    CHECK(areAllRoutesValid(initRoutes, nets.size()));
+    CompactorLP::Options opts;
+    opts.initialRoutes = &initRoutes;
+    opts.ioLineConfig = &io;
+    opts.gridW = 28;
+    opts.gridH = 26;
+    opts.minGridSize = 5;
+    opts.allowShrinkGrid = true;
+    opts.mode = CompactorLP::Mode::FullFinal;
+    const auto res = CompactorLP::compact(chain, nets, opts);
+    CHECK(res.valid);
+    CHECK(res.improved);
+    CHECK(res.gridW * res.gridH < 28 * 26);
+    verifyLayoutValid(chain, nets, res.gridW, res.gridH, &io);
+    std::cout << "[PASS] testWolongMultiHopBusChainAndOrientation (" << res.gridW << "x" << res.gridH << ")\n";
+}
+
+void testWolongExteriorWaterDockingAndLP() {
+    IOLineConfig io;
+    io.enabled = true;
+    io.region = RegionMode::Wolong;
+    io.waterSides = {false, true, false, true}; // East and West enabled
+
+    // West pump at x=-3 (rot=0 -> East +X), East Acid Pump at x=22 (rot=180 -> West -X).
+    // Pylon covers ONLY Reactor Crucible (does NOT reach exterior pumps -> tests power exemption).
+    std::vector<FacilityNode> nodes = {
+        makeFacilityNode(0, PUMP_1_ID, -3, 6, 0),
+        makeFacilityNode(1, PUMP_2_ID, 22, 6, 180),
+        makeFacilityNode(2, "ITEM_PORT_MIX_POOL_1", 9, 5, 0),
+        makeFacilityNode(3, XIRANITE_PYLON_ID, 11, 11, 0),
+    };
+    std::vector<LogicNet> nets = {
+        {0, 2, "ITEM_LIQUID_WATER", 0, 2, TransportKind::Pipe},
+        {1, 2, "ITEM_LIQUID_WATER", 0, 3, TransportKind::Pipe},
+    };
+
+    FixedOutlineGrid grid(22, 16);
+    CHECK(grid.calcOutOfBoundsPenalty(nodes, &io) == 0);
+    CHECK(calcPowerPenalty(nodes, &io) == 0);
+    CHECK(calcIOLinePenalty(nodes, &io, &nets, 22, 16) == 0);
+
+    // Disabling water sides must trigger water entry penalty.
+    IOLineConfig noWater = io;
+    noWater.waterSides = {false, false, false, false};
+    CHECK(OptimizerGeometry::calcWaterEntryPenalty(nodes, 22, 16, &noWater) > 0);
+
+    auto initRoutes = Router::routeAll(nodes, nets, 22, 16, 10.0f, true, nullptr);
+    CHECK(areAllRoutesValid(initRoutes, nets.size()));
+    CHECK(Router::verifyRouting(nodes, nets, initRoutes, 22, 16, true).valid);
+
+    CompactorLP::Options opts;
+    opts.initialRoutes = &initRoutes;
+    opts.ioLineConfig = &io;
+    opts.gridW = 22;
+    opts.gridH = 16;
+    opts.minGridSize = 5;
+    opts.allowShrinkGrid = true;
+    opts.mode = CompactorLP::Mode::FullFinal;
+
+    const auto res = CompactorLP::compact(nodes, nets, opts);
+    CHECK(res.valid);
+    CHECK(res.improved);
+    CHECK(res.gridW < 22 || res.gridH < 16);
+    // West pump remains at x=-3 and East pump redocks flush at x=res.gridW.
+    CHECK(nodes[0].x == -3);
+    CHECK(nodes[1].x == res.gridW);
+    CHECK(OptimizerGeometry::isValidExteriorWaterDock(nodes[0], res.gridW, res.gridH, io));
+    CHECK(OptimizerGeometry::isValidExteriorWaterDock(nodes[1], res.gridW, res.gridH, io));
+    verifyLayoutValid(nodes, nets, res.gridW, res.gridH, &io);
+    std::cout << "[PASS] testWolongExteriorWaterDockingAndLP (" << res.gridW << "x" << res.gridH << ")\n";
+}
+
+void testWolongUndergroundConduitFreeWithConstraints() {
+    IOLineConfig io;
+    io.enabled = true;
+    io.region = RegionMode::Wolong;
+
+    // Solid vertical wall of Refining Units across x=6..8 blocks all surface routes from left to right.
+    // Two cross-tier Underground Conduit pairs (Single Inlet -> Manifold Outlet, Manifold Inlet -> Single Outlet)
+    // must route freely underneath with 0 bends, 0 intersections, and 0 surface occupancy!
+    std::vector<FacilityNode> nodes = {
+        makeFacilityNode(0, PIPE_LOADER_1_ID, 1, 1, 0),    // 3x3 Inlet
+        makeFacilityNode(1, PIPE_UNLOADER_2_ID, 12, 1, 0), // 3x5 Outlet Manifold
+        makeFacilityNode(2, PIPE_LOADER_2_ID, 1, 7, 0),    // 3x5 Inlet Manifold
+        makeFacilityNode(3, PIPE_UNLOADER_1_ID, 12, 8, 0), // 3x3 Outlet
+        makeFacilityNode(4, "ITEM_PORT_FURNANCE_1", 6, 0, 0),
+        makeFacilityNode(5, "ITEM_PORT_FURNANCE_1", 6, 3, 0),
+        makeFacilityNode(6, "ITEM_PORT_FURNANCE_1", 6, 6, 0),
+        makeFacilityNode(7, "ITEM_PORT_FURNANCE_1", 6, 9, 0),
+        makeFacilityNode(8, "ITEM_PORT_FURNANCE_1", 6, 12, 0),
+    };
+    std::vector<LogicNet> nets = {
+        {0, 1, "underground_conduit", -1, -1, TransportKind::UndergroundConduit},
+        {2, 3, "underground_conduit", -1, -1, TransportKind::UndergroundConduit},
+    };
+    CHECK(OptimizerGeometry::calcConduitPenalty(nodes, &nets, &io) == 0);
+    auto routes = Router::routeAll(nodes, nets, 18, 15, 10.0f, true, nullptr);
+    CHECK(areAllRoutesValid(routes, 2));
+    CHECK(routes[0].length == 2 && routes[0].bends == 0 && routes[0].intersections == 0);
+    CHECK(routes[1].length == 2 && routes[1].bends == 0 && routes[1].intersections == 0);
+    CHECK(Router::verifyRouting(nodes, nets, routes, 18, 15, true).valid);
+
+    // Constraint 1: Duplicate 1-to-1 link fails both penalty & router.
+    std::vector<LogicNet> dupNets = nets;
+    dupNets.push_back({0, 3, "underground_conduit", -1, -1, TransportKind::UndergroundConduit});
+    CHECK(OptimizerGeometry::calcConduitPenalty(nodes, &dupNets, &io) > 0);
+    auto dupRoutes = Router::routeAll(nodes, dupNets, 18, 15, 10.0f, true, nullptr);
+    CHECK(!dupRoutes[0].success && !dupRoutes[2].success);
+
+    // Constraint 2: Inlet -> Inlet fails.
+    std::vector<LogicNet> badTypeNets = {
+        {0, 2, "underground_conduit", -1, -1, TransportKind::UndergroundConduit},
+    };
+    CHECK(OptimizerGeometry::calcConduitPenalty(nodes, &badTypeNets, &io) > 0);
+    auto badTypeRoutes = Router::routeAll(nodes, badTypeNets, 18, 15, 10.0f, true, nullptr);
+    CHECK(!badTypeRoutes[0].success);
+
+    // Constraint 3: Distance > UDPIPE_MAX_DISTANCE (300) fails.
+    std::vector<FacilityNode> farNodes = {
+        makeFacilityNode(0, PIPE_LOADER_1_ID, 0, 0, 0),
+        makeFacilityNode(1, PIPE_UNLOADER_1_ID, 305, 0, 0),
+    };
+    std::vector<LogicNet> farNets = {
+        {0, 1, "underground_conduit", -1, -1, TransportKind::UndergroundConduit},
+    };
+    CHECK(OptimizerGeometry::calcConduitPenalty(farNodes, &farNets, &io) > 0);
+    auto farRoutes = Router::routeAll(farNodes, farNets, 320, 10, 10.0f, true, nullptr);
+    CHECK(!farRoutes[0].success);
+
+    std::cout << "[PASS] testWolongUndergroundConduitFreeWithConstraints\n";
+}
+
+void testValleyIVBlocksWolongAndFluidFacilities() {
+    const auto& gd = GameData::instance();
+    int wolongOnlyCount = 0;
+    int valleyAllowedCount = 0;
+    for (const auto& ft : gd.getFacilityTypes()) {
+        if (ft.wolongOnly) {
+            ++wolongOnlyCount;
+            CHECK(!gd.isAllowedInRegion(ft.id, RegionMode::ValleyIV));
+        } else {
+            ++valleyAllowedCount;
+            CHECK(gd.isAllowedInRegion(ft.id, RegionMode::ValleyIV));
+        }
+        CHECK(gd.isAllowedInRegion(ft.id, RegionMode::Wolong));
+    }
+    CHECK(wolongOnlyCount == 29);
+    CHECK(valleyAllowedCount == 21);
+
+    // Fluid facilities, pipe logistics, Depot Bus, and Conduits must all be blocked in Valley IV.
+    CHECK(!gd.isAllowedInRegion("ITEM_PORT_MIX_POOL_1", RegionMode::ValleyIV));
+    CHECK(!gd.isAllowedInRegion(PUMP_1_ID, RegionMode::ValleyIV));
+    CHECK(!gd.isAllowedInRegion(DEPOT_BUS_PORT_ID, RegionMode::ValleyIV));
+    CHECK(!gd.isAllowedInRegion(PIPE_LOADER_1_ID, RegionMode::ValleyIV));
+    CHECK(!gd.isAllowedInRegion(LOG_PIPE_SPLITTER_ID, RegionMode::ValleyIV));
+    CHECK(gd.isAllowedInRegion("ITEM_PORT_FURNANCE_1", RegionMode::ValleyIV));
+    CHECK(gd.isAllowedInRegion(PYLON_ID, RegionMode::ValleyIV));
+
+    IOLineConfig valleyIO;
+    valleyIO.region = RegionMode::ValleyIV;
+    IOLineConfig wolongIO;
+    wolongIO.region = RegionMode::Wolong;
+
+    std::vector<FacilityNode> fluidNodes = {
+        makeFacilityNode(0, "ITEM_PORT_MIX_POOL_1", 2, 2, 0),
+        makeFacilityNode(1, "ITEM_PORT_FURNANCE_1", 10, 2, 0),
+    };
+    CHECK(OptimizerGeometry::calcRegionFacilityPenalty(fluidNodes, &valleyIO) > 0);
+    CHECK(calcIOLinePenalty(fluidNodes, &valleyIO, nullptr, 20, 20) > 0);
+    CHECK(OptimizerGeometry::calcRegionFacilityPenalty(fluidNodes, &wolongIO) == 0);
+    std::cout << "[PASS] testValleyIVBlocksWolongAndFluidFacilities (29 wolongOnly, 21 valleyAllowed)\n";
+}
+
 } // namespace
 
 int main() {
@@ -497,6 +724,10 @@ int main() {
     testTransportIsolationAndConnectionValidation();
     testPipeOverBeltDualLayerRouting();
     testMixedBeltAndPipeLPCompaction();
+    testWolongMultiHopBusChainAndOrientation();
+    testWolongExteriorWaterDockingAndLP();
+    testWolongUndergroundConduitFreeWithConstraints();
+    testValleyIVBlocksWolongAndFluidFacilities();
 
     std::cout << "All CompactorLP unit tests PASSED!\n";
     return 0;

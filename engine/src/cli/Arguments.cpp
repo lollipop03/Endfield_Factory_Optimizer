@@ -4,7 +4,9 @@
  */
 
 #include "cli/Arguments.h"
+#include <cctype>
 #include <iostream>
+#include <sstream>
 #include <string>
 
 namespace CLI {
@@ -122,6 +124,35 @@ Arguments parseArguments(int argc, char* argv[]) {
                 args.westIO = -1;
             }
         }
+        else if (arg == "--region" && i + 1 < argc) {
+            std::string val = argv[++i];
+            std::transform(val.begin(), val.end(), val.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            if (val == "valley" || val == "valley_iv" || val == "valley4" || val == "domain_1") {
+                args.regionOverride = static_cast<int>(RegionMode::ValleyIV);
+            } else if (val == "wolong" || val == "wuling" || val == "domain_2") {
+                args.regionOverride = static_cast<int>(RegionMode::Wolong);
+            } else {
+                std::cerr << "WARNING: Invalid region value '" << val << "', expected valley_iv or wolong\n";
+            }
+        }
+        else if (arg == "--water-sides" && i + 1 < argc) {
+            std::string val = argv[++i];
+            args.waterSides = {false, false, false, false};
+            args.waterSidesSpecified = true;
+            std::stringstream ss(val);
+            std::string token;
+            while (std::getline(ss, token, ',')) {
+                std::transform(token.begin(), token.end(), token.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (token == "n" || token == "north") args.waterSides[IOLineConfig::WATER_N] = true;
+                else if (token == "e" || token == "east") args.waterSides[IOLineConfig::WATER_E] = true;
+                else if (token == "s" || token == "south") args.waterSides[IOLineConfig::WATER_S] = true;
+                else if (token == "w" || token == "west") args.waterSides[IOLineConfig::WATER_W] = true;
+                else if (token == "none" || token == "off" || token.empty()) { /* keep false */ }
+                else std::cerr << "WARNING: Unknown water side token '" << token << "' (use N,E,S,W)\n";
+            }
+        }
         else {
             std::cerr << "WARNING: Unknown argument: " << arg << "\n";
         }
@@ -164,6 +195,8 @@ void printHelp() {
               << "] (overrides JSON)\n";
     std::cout << "  --west-io N               Set West IO line length [" << MIN_IO_LENGTH << ".." << MAX_IO_LENGTH
               << "] (overrides JSON)\n";
+    std::cout << "  --region MODE             Region mode: valley_iv or wolong (overrides JSON)\n";
+    std::cout << "  --water-sides SIDES       Wolong exterior water sides, comma-separated N,E,S,W or none\n";
     std::cout << "  --debug-output, --debug   Enable DEBUG_OUTPUT logs to stderr\n";
     std::cout << "  --help, -h                Show this help message\n\n";
     std::cout << "Examples:\n";

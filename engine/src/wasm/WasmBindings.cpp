@@ -10,6 +10,7 @@
 
 #include "core/GameData.h"
 #include "core/BlueprintParser.h"
+#include "optimizer/ConstraintGeometry.h"
 #include "optimizer/StateHelpers.h"
 
 #include <emscripten/bind.h>
@@ -42,7 +43,14 @@ json portsToJson(const std::vector<Port>& ports) {
 }
 
 json statsToJson(const CompactorSA::StatsSnapshot& snap,
-                 const OptimizerSession& session) {
+                 const OptimizerSession& session,
+                 const std::vector<FacilityNode>& nodesForBreakdown) {
+    const int activeW = snap.gridW > 0 ? snap.gridW : session.grid.width;
+    const int activeH = snap.gridH > 0 ? snap.gridH : session.grid.height;
+    const int regionPenalty = OptimizerGeometry::calcRegionFacilityPenalty(nodesForBreakdown, &session.ioLineConfig);
+    const int busPenalty = OptimizerGeometry::calcWolongBusPenalty(nodesForBreakdown, &session.ioLineConfig);
+    const int waterPenalty = OptimizerGeometry::calcWaterEntryPenalty(nodesForBreakdown, activeW, activeH, &session.ioLineConfig);
+    const int conduitPenalty = OptimizerGeometry::calcConduitPenalty(nodesForBreakdown, &session.nets, &session.ioLineConfig);
     return json{
         {"temperature", snap.temperature},
         {"iteration", session.sa.iterationCount.load()},
@@ -52,8 +60,8 @@ json statsToJson(const CompactorSA::StatsSnapshot& snap,
         {"hasBestValid", snap.hasBestValid},
         {"bestValidGridW", snap.bestValidGridW},
         {"bestValidGridH", snap.bestValidGridH},
-        {"gridW", snap.gridW > 0 ? snap.gridW : session.grid.width},
-        {"gridH", snap.gridH > 0 ? snap.gridH : session.grid.height},
+        {"gridW", activeW},
+        {"gridH", activeH},
         {"isValid", snap.isValid},
         {"wireLen", snap.wireLen},
         {"overlap", snap.overlap},
@@ -62,6 +70,11 @@ json statsToJson(const CompactorSA::StatsSnapshot& snap,
         {"bends", snap.bends},
         {"powerPenalty", snap.powerPenalty},
         {"ioLinePenalty", snap.ioLinePenalty},
+        {"regionPenalty", regionPenalty},
+        {"busPenalty", busPenalty},
+        {"waterPenalty", waterPenalty},
+        {"conduitPenalty", conduitPenalty},
+        {"region", regionModeToString(session.ioLineConfig.region)},
         {"isSingleThreadRunning", session.isSingleThreadRunning()},
         {"isParallelRunning", session.isParallelRunning()},
         {"isOptimizing", session.isOptimizing()},
@@ -91,6 +104,7 @@ public:
                 {"tier", ft.tier},
                 {"gridW", ft.gridW},
                 {"gridH", ft.gridH},
+                {"wolongOnly", ft.wolongOnly},
                 {"inputPorts", portsToJson(ft.inputPorts)},
                 {"outputPorts", portsToJson(ft.outputPorts)},
                 {"conveyorInputPorts", portsToJson(ft.conveyorInputPorts)},
@@ -117,7 +131,15 @@ public:
                 {"loaderId", LOADER_ID},
                 {"unloaderId", UNLOADER_ID},
                 {"depotBusPortId", DEPOT_BUS_PORT_ID},
-                {"depotBusSectionId", DEPOT_BUS_SECTION_ID}
+                {"depotBusSectionId", DEPOT_BUS_SECTION_ID},
+                {"pump1Id", PUMP_1_ID},
+                {"pump2Id", PUMP_2_ID},
+                {"gasPump1Id", GAS_PUMP_1_ID},
+                {"pipeLoader1Id", PIPE_LOADER_1_ID},
+                {"pipeLoader2Id", PIPE_LOADER_2_ID},
+                {"pipeUnloader1Id", PIPE_UNLOADER_1_ID},
+                {"pipeUnloader2Id", PIPE_UNLOADER_2_ID},
+                {"udPipeMaxDistance", UDPIPE_MAX_DISTANCE}
             }},
             {"defaults", {
                 {"gridWidth", Defaults::GRID_WIDTH},
@@ -210,7 +232,11 @@ public:
             {"grid", {{"width", session_.grid.width}, {"height", session_.grid.height}}},
             {"ioLines", {
                 {"enabled", session_.ioLineConfig.enabled},
-                {"lengths", session_.ioLineConfig.lengths}
+                {"region", regionModeToString(session_.ioLineConfig.region)},
+                {"lengths", session_.ioLineConfig.lengths},
+                {"waterSides", session_.ioLineConfig.waterSides},
+                {"maxBusPorts", session_.ioLineConfig.maxBusPorts},
+                {"maxBusSections", session_.ioLineConfig.maxBusSections}
             }},
             {"nodes", std::move(nodesJson)},
             {"nets", std::move(netsJson)},
@@ -223,7 +249,7 @@ public:
                 {"enableDynamicPorts", saConfig_.enableDynamicPorts},
                 {"maxIterations", session_.maxIterations}
             }},
-            {"stats", statsToJson(snap, session_)}
+            {"stats", statsToJson(snap, session_, session_.nodes)}
         };
         return out.dump();
     }
@@ -243,7 +269,7 @@ public:
         json out = {
             {"grid", {{"width", session_.grid.width}, {"height", session_.grid.height}}},
             {"poses", std::move(poses)},
-            {"stats", statsToJson(snap, session_)}
+            {"stats", statsToJson(snap, session_, liveNodesBuf_)}
         };
         return out.dump();
     }
@@ -294,12 +320,46 @@ public:
         return session_.removeConnectionsOnPort(nodeId, portIdx, isOutput);
     }
 
+    bool addConduitLink(int inletNodeId, int outletNodeId) {
+        return session_.addConduitLink(inletNodeId, outletNodeId);
+    }
+
+    bool removeConduitLinksForNode(int nodeId) {
+        return session_.removeConduitLinksForNode(nodeId);
+    }
+
     void setGridDimensions(int width, int height, bool reheatIfRunning) {
         session_.setGridDimensions(width, height, reheatIfRunning);
     }
 
     void setIOLineConfig(int northLen, int westLen) {
         session_.setIOLineConfig(northLen, westLen);
+    }
+
+    void setRegionMode(const std::string& modeStr) {
+        session_.setRegionMode(regionModeFromString(modeStr));
+    }
+
+    bool setWolongConfigJson(const std::string& jsonText) {
+        try {
+            const json j = json::parse(jsonText);
+            std::array<bool, 4> sides = session_.ioLineConfig.waterSides;
+            if (j.contains("waterSides") && j["waterSides"].is_array() && j["waterSides"].size() == 4) {
+                for (size_t i = 0; i < 4; ++i) {
+                    sides[i] = j["waterSides"][i].get<bool>();
+                }
+            }
+            const int maxPorts = j.contains("maxBusPorts")
+                ? j["maxBusPorts"].get<int>()
+                : session_.ioLineConfig.maxBusPorts;
+            const int maxSections = j.contains("maxBusSections")
+                ? j["maxBusSections"].get<int>()
+                : session_.ioLineConfig.maxBusSections;
+            session_.setWolongConfig(sides, maxPorts, maxSections);
+            return true;
+        } catch (...) {
+            return false;
+        }
     }
 
     bool setOptionsJson(const std::string& jsonText) {
@@ -419,8 +479,12 @@ EMSCRIPTEN_BINDINGS(endfield_wasm) {
         .function("removeFacility", &WasmOptimizer::removeFacility)
         .function("addConnection", &WasmOptimizer::addConnection)
         .function("removeConnectionsOnPort", &WasmOptimizer::removeConnectionsOnPort)
+        .function("addConduitLink", &WasmOptimizer::addConduitLink)
+        .function("removeConduitLinksForNode", &WasmOptimizer::removeConduitLinksForNode)
         .function("setGridDimensions", &WasmOptimizer::setGridDimensions)
         .function("setIOLineConfig", &WasmOptimizer::setIOLineConfig)
+        .function("setRegionMode", &WasmOptimizer::setRegionMode)
+        .function("setWolongConfigJson", &WasmOptimizer::setWolongConfigJson)
         .function("setOptionsJson", &WasmOptimizer::setOptionsJson)
         .function("startSingleThread", &WasmOptimizer::startSingleThread)
         .function("startParallel", &WasmOptimizer::startParallel)

@@ -596,6 +596,75 @@ void testNetOrderingModesAndAdaptiveFailFirst() {
               << "/2, adaptive=" << countOk(rAdaptive) << "/2)\n";
 }
 
+void testWolongExteriorPumpAndConduitIncrementalRouting() {
+    IOLineConfig io;
+    io.enabled = true;
+    io.region = RegionMode::Wolong;
+    io.waterSides = {false, false, false, true}; // West water entry
+
+    // West exterior Fluid Pump -> Conduit Inlet (3x3) ==[underground]==> Conduit Outlet Manifold (3x5) -> Reactor Crucible
+    // Plus Depot Bus Port + Bus Section + Unloader -> Reactor Crucible, powered by Xiranite Pylon.
+    std::vector<FacilityNode> nodes = {
+        makeNode(0, PUMP_1_ID, -3, 2, 0),
+        makeNode(1, PIPE_LOADER_1_ID, 2, 2, 0),
+        makeNode(2, PIPE_UNLOADER_2_ID, 12, 1, 0),
+        makeNode(3, "ITEM_PORT_MIX_POOL_1", 17, 2, 0),
+        makeNode(4, DEPOT_BUS_PORT_ID, 2, 9, 0),
+        makeNode(5, DEPOT_BUS_SECTION_ID, 6, 9, 90),
+        makeNode(6, UNLOADER_ID, 10, 8, 180), // Top of horizontal bus section -> port faces North (0,-1)
+        makeNode(7, XIRANITE_PYLON_ID, 15, 9, 0),
+    };
+    std::vector<LogicNet> nets = {
+        {0, 1, "ITEM_LIQUID_WATER", 0, 0, TransportKind::Pipe},
+        {1, 2, "underground_conduit", -1, -1, TransportKind::UndergroundConduit},
+        {2, 3, "ITEM_LIQUID_WATER", 0, 2, TransportKind::Pipe},
+        {6, 3, "manual_link", 0, 0, TransportKind::Conveyor},
+    };
+
+    RouterWorkspace ws;
+    auto routes = Router::routeAll(nodes, nets, 24, 16, 10.0f, true, nullptr, &ws);
+    CHECK(routes.size() == 4);
+    for (const auto& r : routes) CHECK(r.success);
+    CHECK(routes[1].transport == TransportKind::UndergroundConduit);
+    CHECK(routes[1].bends == 0 && routes[1].length == 2);
+    CHECK(Router::verifyRouting(nodes, nets, routes, 24, 16, true).valid);
+
+    // Incremental move + rollback on Conduit Outlet & exterior Fluid Pump
+    IncrementalRoutingState inc;
+    RouterOptions opts;
+    opts.bendWeight = 10.0f;
+    opts.enableDynamicPorts = true;
+    inc.syncFromRoutes(nodes, nets, routes, 24, 16, opts);
+
+    // Move Conduit Outlet beyond 300 cells -> conduit net must fail; rollback must restore success!
+    FacilityNode oldOutlet = nodes[2];
+    nodes[2].x = 320;
+    nodes[2].invalidatePortCache();
+    int ci[1] = {2};
+    auto movedRes = inc.evaluateMove(nodes, nets, ci, &oldOutlet, 1, false, ws);
+    CHECK(movedRes.unrouted >= 1);
+    nodes[2] = oldOutlet;
+    inc.rollbackPendingMove(nodes, nets);
+    CHECK(inc.unroutedCount() == 0);
+    CHECK(Router::verifyRouting(nodes, nets, inc.routes(), 24, 16, true).valid);
+
+    // Verify CompactorSA differential invariants (including 0 conduit wirelength & exterior pump exemption)
+    FixedOutlineGrid grid(24, 16);
+    CompactorSA sa;
+    sa.config.useSimplifiedWireLength = true;
+    sa.init(nodes, nets, grid, &io);
+    CHECK(sa.currentState.validateState(sa));
+    CHECK(sa.currentState.isValid());
+    sa.start();
+    for (int b = 0; b < 5; ++b) {
+        sa.runBatch(20);
+        CHECK(sa.currentState.validateState(sa));
+    }
+    sa.stopAndRestoreBest();
+    CHECK(sa.currentState.validateState(sa));
+    std::cout << "[PASS] testWolongExteriorPumpAndConduitIncrementalRouting\n";
+}
+
 } // namespace
 
 int main() {
@@ -610,6 +679,7 @@ int main() {
     testMultiSourceTargetOptimalityAndCapBypass();
     testIncrementalRoutingStagesAndRollback();
     testNetOrderingModesAndAdaptiveFailFirst();
+    testWolongExteriorPumpAndConduitIncrementalRouting();
     std::cout << "All RouterTests passed.\n";
     return 0;
 }

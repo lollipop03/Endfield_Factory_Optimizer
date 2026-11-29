@@ -3,7 +3,9 @@ import type {
   FinishSummary,
   LiveFrame,
   OptimizerOptions,
+  RegionMode,
   SessionState,
+  WolongConfigUpdate,
 } from '@/domain';
 import type { OptimizerBackend } from './backend';
 import type {
@@ -135,12 +137,28 @@ export class WorkerWasmBackend implements OptimizerBackend {
     return this.call({ type: 'removeConnectionsOnPort', nodeId, portIdx, isOutput });
   }
 
+  addConduitLink(inletNodeId: number, outletNodeId: number): Promise<SessionState> {
+    return this.call({ type: 'addConduitLink', inletNodeId, outletNodeId });
+  }
+
+  removeConduitLinksForNode(nodeId: number): Promise<SessionState> {
+    return this.call({ type: 'removeConduitLinksForNode', nodeId });
+  }
+
   setGridDimensions(width: number, height: number, reheatIfRunning: boolean): Promise<SessionState> {
     return this.call({ type: 'setGridDimensions', width, height, reheatIfRunning });
   }
 
   setIOLineConfig(northLen: number, westLen: number): Promise<SessionState> {
     return this.call({ type: 'setIOLineConfig', northLen, westLen });
+  }
+
+  setRegionMode(region: RegionMode): Promise<SessionState> {
+    return this.call({ type: 'setRegionMode', region });
+  }
+
+  setWolongConfig(config: WolongConfigUpdate): Promise<SessionState> {
+    return this.call({ type: 'setWolongConfig', config });
   }
 
   setOptions(options: Partial<OptimizerOptions>): Promise<SessionState> {

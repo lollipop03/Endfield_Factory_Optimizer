@@ -50,6 +50,17 @@ int run(const CLI::Arguments& args) {
     session.sa.config = gui.saConfig;
     session.sa.temperature = gui.saConfig.initialTemp;
 
+    if (args.regionOverride == static_cast<int>(RegionMode::ValleyIV)) {
+        gui.ioLineConfig.region = RegionMode::ValleyIV;
+        session.ioLineConfig.region = RegionMode::ValleyIV;
+    } else if (args.regionOverride == static_cast<int>(RegionMode::Wolong)) {
+        gui.ioLineConfig.region = RegionMode::Wolong;
+        session.ioLineConfig.region = RegionMode::Wolong;
+    }
+    if (args.waterSidesSpecified) {
+        gui.ioLineConfig.waterSides = args.waterSides;
+        session.ioLineConfig.waterSides = args.waterSides;
+    }
     if (args.northIO >= 0) {
         gui.ioLineConfig.lengths[IOLineConfig::DIR_N] = args.northIO;
         session.ioLineConfig.lengths[IOLineConfig::DIR_N] = args.northIO;
@@ -62,7 +73,9 @@ int run(const CLI::Arguments& args) {
     if (args.inputFileSpecified) {
         const int widthOverride = args.gridWidthSpecified ? args.gridWidth : -1;
         const int heightOverride = args.gridHeightSpecified ? args.gridHeight : -1;
-        if (session.loadLayout(args.inputFile, widthOverride, heightOverride, args.northIO, args.westIO)) {
+        const std::array<bool, 4>* waterSidesOverride = args.waterSidesSpecified ? &args.waterSides : nullptr;
+        if (session.loadLayout(args.inputFile, widthOverride, heightOverride,
+                               args.northIO, args.westIO, args.regionOverride, waterSidesOverride)) {
             gui.gridWidth = session.grid.width;
             gui.gridHeight = session.grid.height;
             gui.ioLineConfig = session.ioLineConfig;

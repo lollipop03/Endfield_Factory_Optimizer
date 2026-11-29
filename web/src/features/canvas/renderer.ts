@@ -4,15 +4,19 @@ import {
   type Catalog,
   type FacilityNode,
   type FacilityType,
+  type IOLineConfig,
   type SessionState,
 } from '@/domain';
 import { getFacilityRgb, rgba } from './colors';
 import {
   CELL_SIZE,
+  getConduitSocketCenter,
   getPortCenter,
   getPortGuiSizeCells,
   getWorldInputsForNode,
   getWorldOutputsForNode,
+  isConduitInletType,
+  isConduitOutletType,
   type Camera2D,
   type PortHit,
 } from './viewportGeometry';
@@ -49,7 +53,7 @@ export function renderFactoryCanvas(
   ctx.translate(-camera.targetX, -camera.targetY);
 
   drawGrid(ctx, state.grid.width, state.grid.height);
-  drawIOLines(ctx, state.ioLines.lengths, state.grid.width, state.grid.height);
+  drawIOLines(ctx, state.ioLines, state.grid.width, state.grid.height);
 
   // Apply temporary drag coordinate override without mutating state
   const nodes = overlay.dragOverride
@@ -68,7 +72,7 @@ export function renderFactoryCanvas(
   if (showRoutes) {
     drawRoutes(ctx, state);
   }
-  drawFacilities(ctx, nodes, catalog, facilityMap, overlay);
+  drawFacilities(ctx, nodes, state.ioLines, catalog, facilityMap, overlay);
 
   if (overlay.dragPreview) {
     drawDragPreview(ctx, overlay.dragPreview, facilityMap);
@@ -104,10 +108,50 @@ function drawGrid(ctx: CanvasRenderingContext2D, gridW: number, gridH: number): 
 
 function drawIOLines(
   ctx: CanvasRenderingContext2D,
-  lengths: number[],
+  ioLines: IOLineConfig,
   gridW: number,
   gridH: number,
 ): void {
+  if (ioLines.region === 'wolong') {
+    const sides = ioLines.waterSides ?? [false, false, false, false];
+    const bandCells = 3;
+    const drawWaterBand = (
+      xCells: number,
+      yCells: number,
+      wCells: number,
+      hCells: number,
+      label: string,
+    ) => {
+      const px = xCells * CELL_SIZE;
+      const py = yCells * CELL_SIZE;
+      const pw = wCells * CELL_SIZE;
+      const ph = hCells * CELL_SIZE;
+
+      ctx.fillStyle = 'rgba(14, 165, 233, 0.14)';
+      ctx.fillRect(px, py, pw, ph);
+
+      ctx.save();
+      ctx.setLineDash([6, 4]);
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.78)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(px, py, pw, ph);
+      ctx.restore();
+
+      ctx.fillStyle = 'rgba(125, 211, 252, 0.9)';
+      ctx.font = '600 10px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, px + pw / 2, py + ph / 2);
+    };
+
+    if (sides[0]) drawWaterBand(0, -bandCells, gridW, bandCells, 'WATER IN (N)');
+    if (sides[1]) drawWaterBand(gridW, 0, bandCells, gridH, 'WATER (E)');
+    if (sides[2]) drawWaterBand(0, gridH, gridW, bandCells, 'WATER IN (S)');
+    if (sides[3]) drawWaterBand(-bandCells, 0, bandCells, gridH, 'WATER (W)');
+    return;
+  }
+
+  const lengths = ioLines.lengths;
   const northLen = Math.min(lengths[DIR_N] ?? 0, gridW);
   const westLen = Math.min(lengths[DIR_W] ?? 0, gridH);
   if (northLen <= 0 && westLen <= 0) return;
@@ -178,14 +222,60 @@ function drawIOLines(
   }
 }
 
+function computeActiveWolongBusIds(
+  nodes: FacilityNode[],
+  constants: Catalog['constants'],
+): Set<number> {
+  const ports: FacilityNode[] = [];
+  const sections: FacilityNode[] = [];
+  for (const n of nodes) {
+    if (n.typeId === constants.depotBusPortId) ports.push(n);
+    else if (n.typeId === constants.depotBusSectionId) sections.push(n);
+  }
+  const active = new Set<number>();
+  const queue: FacilityNode[] = [];
+  for (const p of ports) {
+    active.add(p.id);
+    queue.push(p);
+  }
+  const touchesOrthogonally = (a: FacilityNode, b: FacilityNode) => {
+    const ax1 = a.x;
+    const ay1 = a.y;
+    const ax2 = a.x + getNodeWidth(a);
+    const ay2 = a.y + getNodeHeight(a);
+    const bx1 = b.x;
+    const by1 = b.y;
+    const bx2 = b.x + getNodeWidth(b);
+    const by2 = b.y + getNodeHeight(b);
+    const hOv = Math.min(ax2, bx2) - Math.max(ax1, bx1);
+    const vOv = Math.min(ay2, by2) - Math.max(ay1, by1);
+    if (hOv > 0 && vOv > 0) return false; // overlapping
+    return ((by2 === ay1 || ay2 === by1) && hOv >= 1) || ((bx2 === ax1 || ax2 === bx1) && vOv >= 1);
+  };
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    for (const sec of sections) {
+      if (active.has(sec.id)) continue;
+      if (touchesOrthogonally(cur, sec)) {
+        active.add(sec.id);
+        queue.push(sec);
+      }
+    }
+  }
+  return active;
+}
+
 function drawFacilities(
   ctx: CanvasRenderingContext2D,
   nodes: FacilityNode[],
+  ioLines: IOLineConfig,
   catalog: Catalog,
   facilityMap: Map<string, FacilityType>,
   overlay: RenderOverlayState,
 ): void {
   const { constants } = catalog;
+  const activeBusIds =
+    ioLines.region === 'wolong' ? computeActiveWolongBusIds(nodes, constants) : null;
 
   // Draw pylon supply ranges underneath facility bodies so labels remain legible
   for (const n of nodes) {
@@ -222,6 +312,20 @@ function drawFacilities(
     ctx.strokeStyle = selected ? '#ffffff' : rgba(rgb, 1);
     ctx.lineWidth = selected ? 2.5 : 1.5;
     ctx.strokeRect(px, py, w, h);
+
+    // Depot Bus connectivity indicator in Wolong mode
+    if (
+      activeBusIds &&
+      (n.typeId === constants.depotBusPortId || n.typeId === constants.depotBusSectionId)
+    ) {
+      const isBusActive = activeBusIds.has(n.id);
+      ctx.save();
+      if (!isBusActive) ctx.setLineDash([5, 3]);
+      ctx.strokeStyle = isBusActive ? 'rgba(52, 211, 153, 0.92)' : 'rgba(251, 191, 36, 0.92)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(px + 2, py + 2, w - 4, h - 4);
+      ctx.restore();
+    }
 
     // Ports: square markers for conveyor belts, circular markers for water/fluid pipes
     const portSizeCells = getPortGuiSizeCells(n, constants);
@@ -290,6 +394,47 @@ function drawFacilities(
       drawPortMarker(cx, cy, true, p.kind === 'pipe', hovered, dimmed);
     }
 
+    // Underground Conduit diamond socket at center (drag Inlet -> Outlet to link)
+    const isConduitIn = isConduitInletType(n.typeId, constants);
+    const isConduitOut = isConduitOutletType(n.typeId, constants);
+    if (isConduitIn || isConduitOut) {
+      const { cx, cy } = getConduitSocketCenter(n);
+      const sx = cx * CELL_SIZE;
+      const sy = cy * CELL_SIZE;
+      const r = CELL_SIZE * 0.38;
+      const hovered =
+        overlay.hoveredPort?.nodeId === n.id && overlay.hoveredPort.kind === 'conduit';
+      const dimmed = Boolean(
+        connecting && (connecting.kind !== 'conduit' || connecting.isOutput === isConduitIn),
+      );
+      const alphaFill = dimmed ? 0.16 : hovered ? 0.92 : 0.62;
+      const alphaStroke = dimmed ? 0.3 : 1;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - r);
+      ctx.lineTo(sx + r, sy);
+      ctx.lineTo(sx, sy + r);
+      ctx.lineTo(sx - r, sy);
+      ctx.closePath();
+      ctx.fillStyle = isConduitIn
+        ? `rgba(167, 139, 250, ${alphaFill})`
+        : `rgba(56, 189, 248, ${alphaFill})`;
+      ctx.strokeStyle = isConduitIn
+        ? `rgba(196, 181, 253, ${alphaStroke})`
+        : `rgba(125, 211, 252, ${alphaStroke})`;
+      ctx.lineWidth = hovered ? 2.2 : 1.5;
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = `rgba(255, 255, 255, ${dimmed ? 0.35 : 0.95})`;
+      ctx.font = '700 8px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('UG', sx, sy + 0.5);
+      ctx.restore();
+    }
+
     // Label (skip verbose labels on tiny 1x1 logistics blocks)
     const ft = facilityMap.get(n.typeId);
     const label = ft ? ft.displayName : n.typeId;
@@ -298,7 +443,8 @@ function drawFacilities(
       ctx.font = '600 10px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(label, px + w / 2, py + h / 2, w - 6);
+      const labelY = isConduitIn || isConduitOut ? py + Math.min(11, h * 0.22) : py + h / 2;
+      ctx.fillText(label, px + w / 2, labelY, w - 6);
     }
   }
 }
@@ -354,6 +500,41 @@ function drawConnections(
       }
     }
 
+    if (net.transport === 'conduit') {
+      const dxCells = b.x + getNodeWidth(b) / 2 - (a.x + getNodeWidth(a) / 2);
+      const dyCells = b.y + getNodeHeight(b) / 2 - (a.y + getNodeHeight(a) / 2);
+      const dist = Math.hypot(dxCells, dyCells);
+      const validLink = success && dist <= constants.udPipeMaxDistance + 1e-6;
+
+      ctx.save();
+      ctx.setLineDash([7, 5]);
+      ctx.strokeStyle = validLink ? 'rgba(167, 139, 250, 0.92)' : 'rgba(255, 70, 70, 0.92)';
+      ctx.lineWidth = validLink ? 2.4 : 3;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+      ctx.restore();
+
+      const mx = (sx + ex) / 2;
+      const my = (sy + ey) / 2;
+      const badgeText = `UG ${Math.round(dist)}m`;
+      ctx.save();
+      ctx.font = '600 9px system-ui, sans-serif';
+      const tw = ctx.measureText(badgeText).width + 8;
+      ctx.fillStyle = validLink ? 'rgba(28, 25, 45, 0.9)' : 'rgba(65, 18, 22, 0.92)';
+      ctx.strokeStyle = validLink ? 'rgba(167, 139, 250, 0.85)' : 'rgba(255, 80, 80, 0.9)';
+      ctx.lineWidth = 1;
+      ctx.fillRect(mx - tw / 2, my - 7, tw, 14);
+      ctx.strokeRect(mx - tw / 2, my - 7, tw, 14);
+      ctx.fillStyle = validLink ? '#ddd6fe' : '#fecaca';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(badgeText, mx, my + 0.5);
+      ctx.restore();
+      continue;
+    }
+
     if (success) {
       ctx.strokeStyle =
         net.transport === 'pipe' ? 'rgba(56, 200, 255, 0.34)' : 'rgba(255, 255, 110, 0.28)';
@@ -379,25 +560,38 @@ function drawConnections(
     }
   }
 
-  // Live wire preview while dragging from a port
+  // Live wire preview while dragging from a port or underground conduit socket
   if (overlay.connectingFrom && overlay.pointerGrid) {
     const srcNode = nodeById.get(overlay.connectingFrom.nodeId);
     if (srcNode) {
-      const ports = overlay.connectingFrom.isOutput
-        ? getWorldOutputsForNode(srcNode, facilityMap)
-        : getWorldInputsForNode(srcNode, facilityMap);
-      const port = ports[overlay.connectingFrom.portIdx];
-      if (port) {
-        const c = getPortCenter(srcNode, port, constants);
-        ctx.strokeStyle =
-          overlay.connectingFrom.kind === 'pipe'
-            ? 'rgba(40, 210, 255, 0.92)'
-            : 'rgba(170, 255, 110, 0.88)';
-        ctx.lineWidth = 2;
+      if (overlay.connectingFrom.kind === 'conduit') {
+        const c = getConduitSocketCenter(srcNode);
+        ctx.save();
+        ctx.setLineDash([6, 4]);
+        ctx.strokeStyle = 'rgba(196, 181, 253, 0.95)';
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
         ctx.moveTo(c.cx * CELL_SIZE, c.cy * CELL_SIZE);
         ctx.lineTo(overlay.pointerGrid.gx * CELL_SIZE, overlay.pointerGrid.gy * CELL_SIZE);
         ctx.stroke();
+        ctx.restore();
+      } else {
+        const ports = overlay.connectingFrom.isOutput
+          ? getWorldOutputsForNode(srcNode, facilityMap)
+          : getWorldInputsForNode(srcNode, facilityMap);
+        const port = ports[overlay.connectingFrom.portIdx];
+        if (port) {
+          const c = getPortCenter(srcNode, port, constants);
+          ctx.strokeStyle =
+            overlay.connectingFrom.kind === 'pipe'
+              ? 'rgba(40, 210, 255, 0.92)'
+              : 'rgba(170, 255, 110, 0.88)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(c.cx * CELL_SIZE, c.cy * CELL_SIZE);
+          ctx.lineTo(overlay.pointerGrid.gx * CELL_SIZE, overlay.pointerGrid.gy * CELL_SIZE);
+          ctx.stroke();
+        }
       }
     }
   }
@@ -415,7 +609,7 @@ function drawRoutes(ctx: CanvasRenderingContext2D, state: SessionState): void {
     const jointRadius = isPipeLayer ? 2.1 : 3.2;
 
     for (const rNet of state.routedNets) {
-      if (!rNet.success || rNet.path.length < 2) continue;
+      if (!rNet.success || rNet.transport === 'conduit' || rNet.path.length < 2) continue;
       if ((rNet.transport === 'pipe') !== isPipeLayer) continue;
 
       ctx.beginPath();

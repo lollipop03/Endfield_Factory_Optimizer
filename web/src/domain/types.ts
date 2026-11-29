@@ -1,4 +1,6 @@
-export type TransportKind = 'conveyor' | 'pipe';
+export type TransportKind = 'conveyor' | 'pipe' | 'conduit';
+
+export type RegionMode = 'valley_iv' | 'wolong';
 
 export interface Port {
   x: number;
@@ -16,6 +18,7 @@ export interface FacilityType {
   tier: number;
   gridW: number;
   gridH: number;
+  wolongOnly: boolean;
   inputPorts: Port[];
   outputPorts: Port[];
   conveyorInputPorts: Port[];
@@ -40,6 +43,14 @@ export interface CatalogConstants {
   unloaderId: string;
   depotBusPortId: string;
   depotBusSectionId: string;
+  pump1Id: string;
+  pump2Id: string;
+  gasPump1Id: string;
+  pipeLoader1Id: string;
+  pipeLoader2Id: string;
+  pipeUnloader1Id: string;
+  pipeUnloader2Id: string;
+  udPipeMaxDistance: number;
 }
 
 export interface OptimizerDefaults {
@@ -112,7 +123,17 @@ export interface RoutedNet {
 
 export interface IOLineConfig {
   enabled: boolean;
+  region: RegionMode;
   lengths: number[];
+  waterSides: [boolean, boolean, boolean, boolean]; // [N, E, S, W]
+  maxBusPorts: number;
+  maxBusSections: number;
+}
+
+export interface WolongConfigUpdate {
+  waterSides: [boolean, boolean, boolean, boolean];
+  maxBusPorts?: number;
+  maxBusSections?: number;
 }
 
 export interface OptimizerOptions {
@@ -143,6 +164,11 @@ export interface OptimizerStats {
   bends: number;
   powerPenalty: number;
   ioLinePenalty: number;
+  regionPenalty?: number;
+  busPenalty?: number;
+  waterPenalty?: number;
+  conduitPenalty?: number;
+  region?: RegionMode;
   isSingleThreadRunning: boolean;
   isParallelRunning: boolean;
   isOptimizing: boolean;

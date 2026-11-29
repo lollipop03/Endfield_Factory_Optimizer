@@ -130,6 +130,51 @@ export function hitTestPort(
   return -1;
 }
 
+export function isConduitInletType(typeId: string, constants: CatalogConstants): boolean {
+  return typeId === constants.pipeLoader1Id || typeId === constants.pipeLoader2Id;
+}
+
+export function isConduitOutletType(typeId: string, constants: CatalogConstants): boolean {
+  return typeId === constants.pipeUnloader1Id || typeId === constants.pipeUnloader2Id;
+}
+
+export function isExternalFluidExtractorType(typeId: string, constants: CatalogConstants): boolean {
+  return (
+    typeId === constants.pump1Id ||
+    typeId === constants.pump2Id ||
+    typeId === constants.gasPump1Id
+  );
+}
+
+export function getConduitSocketCenter(node: FacilityNode): { cx: number; cy: number } {
+  return {
+    cx: node.x + getNodeWidth(node) / 2,
+    cy: node.y + getNodeHeight(node) / 2,
+  };
+}
+
+export function hitTestConduitSocket(
+  node: FacilityNode,
+  gx: number,
+  gy: number,
+  constants: CatalogConstants,
+  requiredOutput?: boolean,
+): PortHit | null {
+  const isInlet = isConduitInletType(node.typeId, constants);
+  const isOutlet = isConduitOutletType(node.typeId, constants);
+  if (!isInlet && !isOutlet) return null;
+  const isOutput = isInlet; // Conduit Inlet sends underground -> Conduit Outlet receives
+  if (requiredOutput !== undefined && isOutput !== requiredOutput) return null;
+
+  const { cx, cy } = getConduitSocketCenter(node);
+  const dx = gx - cx;
+  const dy = gy - cy;
+  if (dx * dx + dy * dy < 0.48 * 0.48) {
+    return { nodeId: node.id, portIdx: -1, isOutput, kind: 'conduit' };
+  }
+  return null;
+}
+
 export function hitTestTopmost(
   nodes: FacilityNode[],
   gx: number,
@@ -139,6 +184,10 @@ export function hitTestTopmost(
 ): { port: PortHit | null; nodeId: number | null } {
   for (let i = nodes.length - 1; i >= 0; i--) {
     const node = nodes[i];
+    const conduitHit = hitTestConduitSocket(node, gx, gy, constants);
+    if (conduitHit) {
+      return { port: conduitHit, nodeId: node.id };
+    }
     const outIdx = hitTestPort(node, gx, gy, true, facilityMap, constants);
     if (outIdx !== -1) {
       const outs = getWorldOutputsForNode(node, facilityMap);

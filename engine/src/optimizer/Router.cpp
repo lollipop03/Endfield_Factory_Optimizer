@@ -245,6 +245,72 @@ inline bool tryDirectAttachment(const std::vector<PortT>& srcs,
     return outSrcPos >= 0;
 }
 
+inline bool isSourcePortInBounds(const FacilityNode& src,
+                                 const Port& po,
+                                 int maxW,
+                                 int maxH) noexcept {
+    if (po.x >= 0 && po.y >= 0 && po.x < maxW && po.y < maxH) {
+        return true;
+    }
+    if (po.kind == TransportKind::Pipe && isExternalFluidExtractorType(src.typeId)) {
+        const int exitX = po.x + po.dx;
+        const int exitY = po.y + po.dy;
+        return exitX >= 0 && exitY >= 0 && exitX < maxW && exitY < maxH;
+    }
+    return false;
+}
+
+inline bool evaluateUndergroundConduitNet(const std::vector<LogicNet>& nets,
+                                          int netIdx,
+                                          const FacilityNode& src,
+                                          const FacilityNode& dst,
+                                          RoutedNet& outRoute) {
+    outRoute.netIdx = netIdx;
+    outRoute.transport = TransportKind::UndergroundConduit;
+    outRoute.success = false;
+    outRoute.path.clear();
+    outRoute.length = 0;
+    outRoute.bends = 0;
+    outRoute.intersections = 0;
+    outRoute.srcPortIdx = -1;
+    outRoute.dstPortIdx = -1;
+
+    if (src.id == dst.id || !canPairConduits(src.typeId, dst.typeId)) {
+        return false;
+    }
+
+    int srcCount = 0;
+    int dstCount = 0;
+    for (const auto& n : nets) {
+        if (n.transport != TransportKind::UndergroundConduit) continue;
+        if (n.srcId == src.id || n.dstId == src.id) ++srcCount;
+        if (n.srcId == dst.id || n.dstId == dst.id) ++dstCount;
+    }
+    if (srcCount != 1 || dstCount != 1) {
+        return false;
+    }
+
+    const float dx = src.centerX() - dst.centerX();
+    const float dy = src.centerY() - dst.centerY();
+    const float maxDist = static_cast<float>(UDPIPE_MAX_DISTANCE);
+    if (dx * dx + dy * dy > maxDist * maxDist + 1e-3f) {
+        return false;
+    }
+
+    const Port pSrc{static_cast<int>(std::floor(src.centerX())),
+                    static_cast<int>(std::floor(src.centerY())),
+                    0, 0, TransportKind::UndergroundConduit};
+    const Port pDst{static_cast<int>(std::floor(dst.centerX())),
+                    static_cast<int>(std::floor(dst.centerY())),
+                    0, 0, TransportKind::UndergroundConduit};
+    outRoute.path = {pSrc, pDst};
+    outRoute.length = 2;
+    outRoute.bends = 0;
+    outRoute.intersections = 0;
+    outRoute.success = true;
+    return true;
+}
+
 template <typename PortT>
 bool runMultiSourceTargetAStar(RouterWorkspace& ws,
                                const std::vector<CellState>& gridMap,
@@ -663,6 +729,11 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         currentRoute.success = false;
         currentRoute.transport = netKind;
 
+        if (netKind == TransportKind::UndergroundConduit) {
+            evaluateUndergroundConduitNet(nets, netIdx, *src, *dst, currentRoute);
+            continue;
+        }
+
         if (options.portSearchMode == PortSearchMode::MultiSourceTarget) {
             validSrcs.clear();
             validDsts.clear();
@@ -673,7 +744,7 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                 auto itSrc = srcPortItem.find({net.srcId, (int)i});
                 if (itSrc != srcPortItem.end() && itSrc->second != net.itemId) continue;
                 if (isPortUsed(srcNodeIdx, net.srcId, (int)i, true)) continue;
-                if (po.x < 0 || po.y < 0 || po.x >= maxW || po.y >= maxH) continue;
+                if (!isSourcePortInBounds(*src, po, maxW, maxH)) continue;
                 validSrcs.push_back({po, (int)i, po.x + po.dx, po.y + po.dy,
                                      dirFromDelta(po.dx, po.dy), net.srcPortIdx == (int)i});
             }
@@ -909,8 +980,8 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                 }
             }
 
-            if (bestSrc.x < 0 || bestSrc.y < 0 || bestDst.x < 0 || bestDst.y < 0 ||
-                bestSrc.x >= maxW || bestSrc.y >= maxH || bestDst.x >= maxW || bestDst.y >= maxH) {
+            if (!isSourcePortInBounds(*src, bestSrc, maxW, maxH) ||
+                bestDst.x < 0 || bestDst.y < 0 || bestDst.x >= maxW || bestDst.y >= maxH) {
                 continue;
             }
 
@@ -1224,6 +1295,19 @@ RouteVerificationResult Router::verifyRouting(const std::vector<FacilityNode>& n
         }
         const FacilityNode* src = itSrc->second;
         const FacilityNode* dst = itDst->second;
+        if (net.transport == TransportKind::UndergroundConduit) {
+            RoutedNet expected;
+            if (!evaluateUndergroundConduitNet(nets, static_cast<int>(i), *src, *dst, expected)) {
+                return fail("Invalid underground conduit link at net " + std::to_string(i));
+            }
+            if (r.srcPortIdx != -1 || r.dstPortIdx != -1 || r.path.size() != 2 ||
+                r.length != 2 || r.bends != 0 || r.intersections != 0 ||
+                !(r.path[0] == expected.path[0]) || !(r.path[1] == expected.path[1])) {
+                return fail("Malformed underground conduit route at net " + std::to_string(i));
+            }
+            res.verifiedSuccessCount++;
+            continue;
+        }
         const auto& srcOuts = src->getWorldOutputs();
         const auto& dstIns = dst->getWorldInputs();
 
@@ -1266,7 +1350,7 @@ RouteVerificationResult Router::verifyRouting(const std::vector<FacilityNode>& n
         if (!(r.path.front() == po) || !(r.path.back() == pi)) {
             return fail("Path endpoints do not match selected ports at net " + std::to_string(i));
         }
-        if (po.x < 0 || po.x >= gridW || po.y < 0 || po.y >= gridH ||
+        if (!isSourcePortInBounds(*src, po, gridW, gridH) ||
             pi.x < 0 || pi.x >= gridW || pi.y < 0 || pi.y >= gridH) {
             return fail("Endpoint port out of grid bounds at net " + std::to_string(i));
         }
@@ -1544,17 +1628,21 @@ void IncrementalRoutingState::commitRouteToGrid(int netIdx) {
     const bool isPipe = (kind == TransportKind::Pipe);
 
     if (!r.path.empty()) {
-        meta.minX = meta.maxX = r.path.front().x;
-        meta.minY = meta.maxY = r.path.front().y;
-        for (const auto& pt : r.path) {
-            if (pt.x < meta.minX) meta.minX = pt.x;
-            if (pt.x > meta.maxX) meta.maxX = pt.x;
-            if (pt.y < meta.minY) meta.minY = pt.y;
-            if (pt.y > meta.maxY) meta.maxY = pt.y;
+        if (kind == TransportKind::UndergroundConduit) {
+            meta.isDetoured = false;
+        } else {
+            meta.minX = meta.maxX = r.path.front().x;
+            meta.minY = meta.maxY = r.path.front().y;
+            for (const auto& pt : r.path) {
+                if (pt.x < meta.minX) meta.minX = pt.x;
+                if (pt.x > meta.maxX) meta.maxX = pt.x;
+                if (pt.y < meta.minY) meta.minY = pt.y;
+                if (pt.y > meta.maxY) meta.maxY = pt.y;
+            }
+            const int manhattan = std::abs(r.path.front().x - r.path.back().x) +
+                                  std::abs(r.path.front().y - r.path.back().y);
+            meta.isDetoured = (r.bends > 1) || (r.length > manhattan + 3);
         }
-        const int manhattan = std::abs(r.path.front().x - r.path.back().x) +
-                              std::abs(r.path.front().y - r.path.back().y);
-        meta.isDetoured = (r.bends > 1) || (r.length > manhattan + 3);
     }
 
     if (r.path.size() > 2) {
@@ -1721,6 +1809,13 @@ bool IncrementalRoutingState::routeSingleNet(int netIdx,
     const FacilityNode& src = nodes[srcNodeIdx];
     const FacilityNode& dst = nodes[dstNodeIdx];
     const TransportKind netKind = net.transport;
+    if (netKind == TransportKind::UndergroundConduit) {
+        if (evaluateUndergroundConduitNet(nets, netIdx, src, dst, r)) {
+            commitRouteToGrid(netIdx);
+            return true;
+        }
+        return false;
+    }
     const auto& srcOuts = src.getWorldOutputs();
     const auto& dstIns = dst.getWorldInputs();
 
@@ -1738,7 +1833,7 @@ bool IncrementalRoutingState::routeSingleNet(int netIdx,
             if (!item.empty() && item != net.itemId) continue;
             if ((usedOutMask_[srcNodeIdx] & (1u << i)) != 0u) continue;
         }
-        if (po.x < 0 || po.y < 0 || po.x >= gridW_ || po.y >= gridH_) continue;
+        if (!isSourcePortInBounds(src, po, gridW_, gridH_)) continue;
         validSrcs.push_back({po, (int)i, po.x + po.dx, po.y + po.dy,
                              dirFromDelta(po.dx, po.dy), net.srcPortIdx == (int)i});
     }
