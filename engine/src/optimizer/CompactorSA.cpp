@@ -414,12 +414,15 @@ int CompactorSA::calcIOLinePenalty(const std::vector<FacilityNode>& nodes) const
     return OptimizerGeometry::calcIOLinePenalty(nodes, ioLineConfig);
 }
 
-std::vector<RoutedNet> CompactorSA::evaluateRoutes(const std::vector<FacilityNode>& nodesToRoute) const {
+std::vector<RoutedNet> CompactorSA::evaluateRoutes(const std::vector<FacilityNode>& nodesToRoute,
+                                                   RouterWorkspace* workspace) const {
     std::lock_guard<std::mutex> lock(routeCacheMutex_);
+    RouterWorkspace* ws = workspace ? workspace : &sharedRouterWorkspace_;
     return Router::routeAll(nodesToRoute, *nets, grid->width, grid->height,
                             static_cast<float>(config.zeta),
                             config.enableDynamicPorts,
-                            &routeCache_);
+                            &routeCache_,
+                            ws);
 }
 
 void CompactorSA::recalculateNetMetrics(int& outUnrouted, int& outBends) const {
@@ -463,6 +466,7 @@ void CompactorSA::syncState(const std::vector<FacilityNode>& externalNodes, cons
                           (int64_t)config.zeta * currentState.curBends + 
                           (int64_t)config.theta * currentState.curPowerPenalty +
                           (int64_t)config.iota * currentState.curIOLinePenalty;
+    stWorkerSynced_ = false;
 }
 
 void CompactorSA::setGridDimensionsThreadSafe(int width, int height, bool reheatIfValid) {
@@ -472,6 +476,7 @@ void CompactorSA::setGridDimensionsThreadSafe(int width, int height, bool reheat
     grid->height = height;
     currentState.gridW = grid->width;
     currentState.gridH = grid->height;
+    stWorkerSynced_ = false;
     if (reheatIfValid && currentState.isValid()) {
         temperature = std::max(temperature * 2.0f, config.initialTemp);
     }
@@ -657,10 +662,12 @@ bool CompactorSA::tryLPCompactionStep(bool allowShrinkGrid, int minGridSize, int
     }
 
     updateBestStatesUnlocked(currentState);
+    stWorkerSynced_ = false;
     return true;
 }
 
 void CompactorSA::refreshStateUnlocked() {
+    stWorkerSynced_ = false;
     portCache_.clear();
     currentState.curWireLen = calcActiveWireLength(currentState.nodes);
     currentState.curOverlap = calcOverlapArea();
@@ -749,25 +756,26 @@ void CompactorSA::stopAndRestoreBest() {
         DEBUG_LOG("SA", "WARNING: No best state found during optimization - keeping current state");
     }
     isRunning = false;
+    stWorkerSynced_ = false;
 }
 
 void CompactorSA::perturbRandom() {
-    ThreadState ts;
-    {
+    if (!stWorkerSynced_) {
         std::shared_lock<std::shared_mutex> lock(stateMutex_);
-        static_cast<LayoutState&>(ts) = currentState;
+        stWorkerState_.copyFrom(currentState);
+        stWorkerState_.portCache.clear();
+        stWorkerSynced_ = true;
     }
 
-    perturbLocal(ts, temperature, rng_);
-
-    {
+    const bool accepted = perturbLocal(stWorkerState_, temperature, rng_);
+    if (accepted) {
         std::unique_lock<std::shared_mutex> lock(stateMutex_);
-        currentState = ts;
+        currentState.copyFrom(stWorkerState_);
         updateBestStatesUnlocked(currentState);
     }
 }
 
-void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localRng, RouteCache* routeCacheOverride) {
+bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localRng, RouteCache* routeCacheOverride) {
     int gridW = -1;
     int gridH = -1;
     {
@@ -781,7 +789,7 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
     FixedOutlineGrid localGrid = hasGrid ? FixedOutlineGrid(gridW, gridH) : FixedOutlineGrid();
 
     int n = (int)state.nodes.size();
-    if (n == 0) return;
+    if (n == 0) return false;
 
     std::uniform_int_distribution<int> nodeDist(0, n - 1);
     std::uniform_int_distribution<int> actionDist(0, 2);
@@ -819,7 +827,7 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
                 std::swap(state.nodes[idxA].y, state.nodes[idxB].y);
                 state.nodes[idxA].invalidatePortCache();
                 state.nodes[idxB].invalidatePortCache();
-            } else return;
+            } else return false;
             break;
         }
         case 1: {
@@ -960,9 +968,11 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
         routes = Router::routeAll(state.nodes, *nets, localGrid.width, localGrid.height,
                                   static_cast<float>(config.zeta),
                                   config.enableDynamicPorts,
-                                  routeCacheOverride);
+                                  routeCacheOverride,
+                                  &state.routerWorkspace);
     } else {
-        routes = evaluateRoutesIncremental(state.nodes, localGrid.width, localGrid.height, changedNodeIndices);
+        routes = evaluateRoutesIncremental(state.nodes, localGrid.width, localGrid.height,
+                                           changedNodeIndices, &state.routerWorkspace);
     }
     
     int nextUnrouted = 0;
@@ -1007,6 +1017,7 @@ void CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
         DEBUG_LOG("SA", "Iter " << iterationCount.load() << " | Action: " << actionName 
                   << " | ΔE: " << deltaE << " | REJECTED | T: " << T);
     }
+    return accepted;
 }
 
 void CompactorSA::syncPull(ThreadState& local, float& outT) {
@@ -1043,7 +1054,8 @@ void CompactorSA::syncPush(const ThreadState& local, int completedSteps) {
 
 std::vector<RoutedNet> CompactorSA::evaluateRoutesIncremental(const std::vector<FacilityNode>& nodesToRoute,
                                                               int gridW, int gridH,
-                                                              const std::vector<int>& changedNodeIndices) const {
+                                                              const std::vector<int>& changedNodeIndices,
+                                                              RouterWorkspace* workspace) const {
     std::lock_guard<std::mutex> lock(routeCacheMutex_);
     for (int nodeIdx : changedNodeIndices) {
         if (nodeIdx >= 0 && nodeIdx < static_cast<int>(nodeIdxToNets_.size())) {
@@ -1053,10 +1065,12 @@ std::vector<RoutedNet> CompactorSA::evaluateRoutesIncremental(const std::vector<
         }
     }
 
+    RouterWorkspace* ws = workspace ? workspace : &sharedRouterWorkspace_;
     return Router::routeAll(nodesToRoute, *nets, gridW, gridH,
                             static_cast<float>(config.zeta),
                             config.enableDynamicPorts,
-                            &routeCache_);
+                            &routeCache_,
+                            ws);
 }
 
 bool CompactorSA::LayoutState::validateState(const CompactorSA& optimizer) const {

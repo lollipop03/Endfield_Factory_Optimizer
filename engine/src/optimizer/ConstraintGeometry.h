@@ -120,8 +120,8 @@ struct WolongAttachmentAnalysis {
 }
 
 [[nodiscard]] inline bool isLoaderPortFacingDir(const FacilityNode& node, int wantDx, int wantDy) {
-    const auto outs = node.getWorldOutputs();
-    const auto ins = node.getWorldInputs();
+    const auto& outs = node.getWorldOutputs();
+    const auto& ins = node.getWorldInputs();
     if (outs.empty() && ins.empty()) return true;
     for (const auto& p : outs) {
         if (p.dx != wantDx || p.dy != wantDy) return false;

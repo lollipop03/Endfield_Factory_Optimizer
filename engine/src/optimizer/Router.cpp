@@ -1,7 +1,6 @@
 /** @file Router.cpp - Dual-layer A* pathfinding for orthogonal conveyor belts and overhead water pipes. */
 #include "optimizer/Router.h"
 #include "core/Debug.h"
-#include <queue>
 #include <algorithm>
 #include <cmath>
 #include <numeric>
@@ -9,46 +8,16 @@
 #include <unordered_set>
 #include <limits>
 
-struct CellState {
-    uint16_t flags = 0;
-    static constexpr uint16_t BELT_BUILDING = 1u << 0;
-    static constexpr uint16_t PIPE_BUILDING = 1u << 1;
-    static constexpr uint16_t HORZ_BELT     = 1u << 2;
-    static constexpr uint16_t VERT_BELT     = 1u << 3;
-    static constexpr uint16_t TURN_BELT     = 1u << 4;
-    static constexpr uint16_t HORZ_PIPE     = 1u << 5;
-    static constexpr uint16_t VERT_PIPE     = 1u << 6;
-    static constexpr uint16_t TURN_PIPE     = 1u << 7;
-
-    bool hasBuilding(TransportKind kind) const {
-        return (flags & (kind == TransportKind::Pipe ? PIPE_BUILDING : BELT_BUILDING)) != 0;
-    }
-    bool hasHorz(TransportKind kind) const {
-        return (flags & (kind == TransportKind::Pipe ? HORZ_PIPE : HORZ_BELT)) != 0;
-    }
-    bool hasVert(TransportKind kind) const {
-        return (flags & (kind == TransportKind::Pipe ? VERT_PIPE : VERT_BELT)) != 0;
-    }
-    bool hasTurn(TransportKind kind) const {
-        return (flags & (kind == TransportKind::Pipe ? TURN_PIPE : TURN_BELT)) != 0;
-    }
-    void setBeltBuilding() { flags |= BELT_BUILDING; }
-    void setPipeBuilding() { flags |= PIPE_BUILDING; }
-    void setHorz(TransportKind kind) { flags |= (kind == TransportKind::Pipe ? HORZ_PIPE : HORZ_BELT); }
-    void setVert(TransportKind kind) { flags |= (kind == TransportKind::Pipe ? VERT_PIPE : VERT_BELT); }
-    void setTurn(TransportKind kind) { flags |= (kind == TransportKind::Pipe ? TURN_PIPE : TURN_BELT); }
-};
-
-struct AState {
-    int x, y;
-    int dir; // 0=East(+1,0), 1=West(-1,0), 2=South(0,+1), 3=North(0,-1)
-    float g, f;
-    bool operator>(const AState& o) const { return f > o.f; }
-};
-
 namespace {
 constexpr int kDirDx[4] = {1, -1, 0, 0};
 constexpr int kDirDy[4] = {0, 0, 1, -1};
+constexpr int kDenseIdLimit = 4096;
+
+struct OpenNodeGreater {
+    bool operator()(const AStarOpenNode& a, const AStarOpenNode& b) const noexcept {
+        return a.f > b.f;
+    }
+};
 
 inline int dirFromDelta(int dx, int dy) noexcept {
     if (dx > 0) return 0;
@@ -67,6 +36,37 @@ inline int oppositeDir(int dir) noexcept {
 
 inline bool hasSameAxisLine(const CellState& cell, TransportKind kind, int dir) noexcept {
     return (axisOfDir(dir) == 0) ? cell.hasHorz(kind) : cell.hasVert(kind);
+}
+
+/**
+ * @brief Exact minimum number of 90-degree bends required from (x, y, dir)
+ *        to reach (endX, endY) and enter destination along enterDstDir.
+ *        Provably admissible and consistent (monotonic) for 4-direction A*.
+ */
+inline int calcMinRemainingBends(int x, int y, int dir,
+                                 int endX, int endY, int enterDstDir) noexcept {
+    const int dx = endX - x;
+    const int dy = endY - y;
+    if (dir == enterDstDir) {
+        const int proj = dx * kDirDx[dir] + dy * kDirDy[dir];
+        const int perp = dx * kDirDy[dir] - dy * kDirDx[dir];
+        return (perp == 0 && proj >= 0) ? 0 : 2;
+    }
+    if (dir == oppositeDir(enterDstDir)) {
+        return 2;
+    }
+    const int projCur = dx * kDirDx[dir] + dy * kDirDy[dir];
+    const int projDst = dx * kDirDx[enterDstDir] + dy * kDirDy[enterDstDir];
+    return (projCur >= 0 && projDst >= 0) ? 1 : 3;
+}
+
+inline float calcBendHeuristic(int x, int y, int dir,
+                               int endX, int endY, int enterDstDir,
+                               float bendWeight) noexcept {
+    const float manhattan = static_cast<float>(std::abs(endX - x) + std::abs(endY - y));
+    if (bendWeight <= 0.0f) return manhattan;
+    return manhattan +
+           static_cast<float>(calcMinRemainingBends(x, y, dir, endX, endY, enterDstDir)) * bendWeight;
 }
 
 inline int commitPathToGrid(std::vector<CellState>& gridMap,
@@ -131,61 +131,108 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                                         int gridW, int gridH,
                                         float bendWeight,
                                         bool enableDynamicPorts,
-                                        RouteCache* cache) {
+                                        RouteCache* cache,
+                                        RouterWorkspace* workspace) {
     DEBUG_LOG("ROUTER", "Starting routing for " << nets.size() << " nets on " << gridW << "x" << gridH << " grid");
+
+    std::vector<RoutedNet> results(nets.size());
+    for (size_t i = 0; i < nets.size(); i++) {
+        results[i].netIdx = static_cast<int>(i);
+        results[i].success = false;
+        results[i].transport = nets[i].transport;
+    }
+    if (gridW <= 0 || gridH <= 0 || nets.empty()) {
+        if (workspace) workspace->lastExpandedNodes = 0;
+        return results;
+    }
+
+    RouterWorkspace localWorkspace;
+    RouterWorkspace& ws = (workspace != nullptr) ? *workspace : localWorkspace;
+    ws.ensureCapacity(gridW, gridH);
+    ws.lastExpandedNodes = 0;
 
     const int maxW = gridW;
     const int maxH = gridH;
-    const int stateCount = maxW * maxH * 4;
+    const size_t cellCount = static_cast<size_t>(maxW) * static_cast<size_t>(maxH);
     const int bendWeightFixed = static_cast<int>(std::lround(bendWeight * 100.0f));
 
-    auto cellIdx = [maxW](int x, int y) { return y * maxW + x; };
-    auto stateIdx = [maxW](int x, int y, int dir) { return ((y * maxW + x) << 2) | dir; };
+    auto cellIdx = [maxW](int x, int y) noexcept { return y * maxW + x; };
+    auto stateIdx = [maxW](int x, int y, int dir) noexcept { return ((y * maxW + x) << 2) | dir; };
 
-    std::vector<RoutedNet> results(nets.size());
-    std::vector<CellState> gridMap(maxW * maxH);
+    auto& gridMap = ws.gridMap;
+    std::fill_n(gridMap.data(), cellCount, CellState{});
 
-    std::unordered_map<int, const FacilityNode*> nodeById;
-    nodeById.reserve(nodes.size());
+    // Dense ID-to-index lookup (avoids per-call hash map allocation for typical node IDs).
+    int maxDenseId = -1;
+    bool hasFallbackIds = false;
     for (const auto& n : nodes) {
-        nodeById[n.id] = &n;
+        if (n.id >= 0 && n.id < kDenseIdLimit) {
+            if (n.id > maxDenseId) maxDenseId = n.id;
+        } else {
+            hasFallbackIds = true;
+        }
+    }
+    if (maxDenseId >= 0) {
+        ws.idToNodeIdx.assign(static_cast<size_t>(maxDenseId) + 1, -1);
+    } else {
+        ws.idToNodeIdx.clear();
+    }
+    std::unordered_map<int, int> fallbackIdToIdx;
+    if (hasFallbackIds) fallbackIdToIdx.reserve(nodes.size());
+
+    for (size_t idx = 0; idx < nodes.size(); ++idx) {
+        const auto& n = nodes[idx];
+        if (n.id >= 0 && n.id < kDenseIdLimit) {
+            ws.idToNodeIdx[n.id] = static_cast<int>(idx);
+        } else {
+            fallbackIdToIdx[n.id] = static_cast<int>(idx);
+        }
         const bool blocksBelt = !isBeltBridgeType(n.typeId);
         const bool blocksPipe = !isPipeBridgeType(n.typeId);
         if (blocksBelt || blocksPipe) {
-            for (int y = n.y; y < n.y + n.getH(); y++) {
-                for (int x = n.x; x < n.x + n.getW(); x++) {
-                    if (y >= 0 && y < maxH && x >= 0 && x < maxW) {
-                        auto& cell = gridMap[cellIdx(x, y)];
-                        if (blocksBelt) cell.setBeltBuilding();
-                        if (blocksPipe) cell.setPipeBuilding();
-                    }
+            const int y0 = std::max(0, n.y);
+            const int y1 = std::min(maxH, n.y + n.getH());
+            const int x0 = std::max(0, n.x);
+            const int x1 = std::min(maxW, n.x + n.getW());
+            for (int y = y0; y < y1; y++) {
+                const int rowBase = y * maxW;
+                for (int x = x0; x < x1; x++) {
+                    auto& cell = gridMap[rowBase + x];
+                    if (blocksBelt) cell.setBeltBuilding();
+                    if (blocksPipe) cell.setPipeBuilding();
                 }
             }
         }
     }
 
-    std::vector<int> netOrder(nets.size());
+    auto findNodeIdx = [&](int nodeId) noexcept -> int {
+        if (nodeId >= 0 && nodeId < static_cast<int>(ws.idToNodeIdx.size())) {
+            return ws.idToNodeIdx[nodeId];
+        }
+        if (hasFallbackIds) {
+            auto it = fallbackIdToIdx.find(nodeId);
+            if (it != fallbackIdToIdx.end()) return it->second;
+        }
+        return -1;
+    };
+
+    auto& netOrder = ws.netOrder;
+    netOrder.resize(nets.size());
     std::iota(netOrder.begin(), netOrder.end(), 0);
-    std::sort(netOrder.begin(), netOrder.end(), [&nets, &nodeById](int a, int b) {
-        auto itAS = nodeById.find(nets[a].srcId);
-        auto itAD = nodeById.find(nets[a].dstId);
-        auto itBS = nodeById.find(nets[b].srcId);
-        auto itBD = nodeById.find(nets[b].dstId);
-        const FacilityNode* aSrc = (itAS != nodeById.end()) ? itAS->second : nullptr;
-        const FacilityNode* aDst = (itAD != nodeById.end()) ? itAD->second : nullptr;
-        const FacilityNode* bSrc = (itBS != nodeById.end()) ? itBS->second : nullptr;
-        const FacilityNode* bDst = (itBD != nodeById.end()) ? itBD->second : nullptr;
-        float distA = (aSrc && aDst) ? std::abs(aSrc->centerX() - aDst->centerX()) + std::abs(aSrc->centerY() - aDst->centerY()) : 0.0f;
-        float distB = (bSrc && bDst) ? std::abs(bSrc->centerX() - bDst->centerX()) + std::abs(bSrc->centerY() - bDst->centerY()) : 0.0f;
+    std::sort(netOrder.begin(), netOrder.end(), [&](int a, int b) {
+        const int aSrcIdx = findNodeIdx(nets[a].srcId);
+        const int aDstIdx = findNodeIdx(nets[a].dstId);
+        const int bSrcIdx = findNodeIdx(nets[b].srcId);
+        const int bDstIdx = findNodeIdx(nets[b].dstId);
+        const FacilityNode* aSrc = (aSrcIdx >= 0) ? &nodes[aSrcIdx] : nullptr;
+        const FacilityNode* aDst = (aDstIdx >= 0) ? &nodes[aDstIdx] : nullptr;
+        const FacilityNode* bSrc = (bSrcIdx >= 0) ? &nodes[bSrcIdx] : nullptr;
+        const FacilityNode* bDst = (bDstIdx >= 0) ? &nodes[bDstIdx] : nullptr;
+        const float distA = (aSrc && aDst) ? std::abs(aSrc->centerX() - aDst->centerX()) + std::abs(aSrc->centerY() - aDst->centerY()) : 0.0f;
+        const float distB = (bSrc && bDst) ? std::abs(bSrc->centerX() - bDst->centerX()) + std::abs(bSrc->centerY() - bDst->centerY()) : 0.0f;
         if (distA == distB) return a < b;
         return distA < distB; // Shortest manhattan distance first, deterministic tie-break
     });
-
-    for (size_t i = 0; i < nets.size(); i++) {
-        results[i].netIdx = (int)i;
-        results[i].success = false;
-        results[i].transport = nets[i].transport;
-    }
 
     std::unordered_map<std::pair<int, int>, std::string, PairHash> srcPortItem;
     std::unordered_map<std::pair<int, int>, std::string, PairHash> dstPortItem;
@@ -197,48 +244,67 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         if (n.dstPortIdx != -1) dstPortItem[{n.dstId, n.dstPortIdx}] = n.itemId;
     }
 
-    std::unordered_set<PortUseKey, PortUseKeyHash> usedPorts;
-    usedPorts.reserve(nets.size() * 4 + 1);
+    ws.usedOutMask.assign(nodes.size(), 0u);
+    ws.usedInMask.assign(nodes.size(), 0u);
+    std::unordered_set<PortUseKey, PortUseKeyHash> usedPortsOverflow;
+
+    auto isPortUsed = [&](int nodeIdx, int nodeId, int portIdx, bool isOutput) -> bool {
+        if (portIdx >= 0 && portIdx < 32) {
+            const uint32_t mask = isOutput ? ws.usedOutMask[nodeIdx] : ws.usedInMask[nodeIdx];
+            return (mask & (1u << portIdx)) != 0u;
+        }
+        return usedPortsOverflow.count(PortUseKey{nodeId, portIdx, isOutput}) != 0;
+    };
+    auto markPortUsed = [&](int nodeIdx, int nodeId, int portIdx, bool isOutput) {
+        if (portIdx >= 0 && portIdx < 32) {
+            if (isOutput) ws.usedOutMask[nodeIdx] |= (1u << portIdx);
+            else ws.usedInMask[nodeIdx] |= (1u << portIdx);
+        } else {
+            usedPortsOverflow.insert(PortUseKey{nodeId, portIdx, isOutput});
+        }
+    };
+
+    struct PortCandidate {
+        Port src;
+        Port dst;
+        int srcIdx;
+        int dstIdx;
+        float score;
+    };
+    std::vector<PortCandidate> candidates;
 
     for (int netIdx : netOrder) {
         const auto& net = nets[netIdx];
         const TransportKind netKind = net.transport;
-        auto itSrcNode = nodeById.find(net.srcId);
-        auto itDstNode = nodeById.find(net.dstId);
-        if (itSrcNode == nodeById.end() || itDstNode == nodeById.end()) continue;
-        const FacilityNode* src = itSrcNode->second;
-        const FacilityNode* dst = itDstNode->second;
+        const int srcNodeIdx = findNodeIdx(net.srcId);
+        const int dstNodeIdx = findNodeIdx(net.dstId);
+        if (srcNodeIdx < 0 || dstNodeIdx < 0) continue;
+        const FacilityNode* src = &nodes[srcNodeIdx];
+        const FacilityNode* dst = &nodes[dstNodeIdx];
 
         const auto& srcOuts = src->getWorldOutputs();
         const auto& dstIns = dst->getWorldInputs();
-        struct PortCandidate {
-            Port src;
-            Port dst;
-            int srcIdx;
-            int dstIdx;
-            float score;
-        };
 
-        std::vector<PortCandidate> candidates;
+        candidates.clear();
         candidates.reserve(srcOuts.size() * dstIns.size());
 
         for (size_t i = 0; i < srcOuts.size(); i++) {
-            const auto po = srcOuts[i];
+            const auto& po = srcOuts[i];
             if (po.kind != netKind) continue;
             if (!enableDynamicPorts && net.srcPortIdx != -1 && net.srcPortIdx != (int)i) continue;
             auto itSrc = srcPortItem.find({net.srcId, (int)i});
             if (itSrc != srcPortItem.end() && itSrc->second != net.itemId) continue;
-            if (usedPorts.count(PortUseKey{net.srcId, (int)i, true})) continue;
+            if (isPortUsed(srcNodeIdx, net.srcId, (int)i, true)) continue;
 
             for (size_t j = 0; j < dstIns.size(); j++) {
-                const auto pi = dstIns[j];
+                const auto& pi = dstIns[j];
                 if (pi.kind != netKind) continue;
                 if (!enableDynamicPorts && net.dstPortIdx != -1 && net.dstPortIdx != (int)j) continue;
                 auto itDst = dstPortItem.find({net.dstId, (int)j});
                 if (itDst != dstPortItem.end() && itDst->second != net.itemId) continue;
-                if (usedPorts.count(PortUseKey{net.dstId, (int)j, false})) continue;
+                if (isPortUsed(dstNodeIdx, net.dstId, (int)j, false)) continue;
 
-                float score = (float)(std::abs(po.x - pi.x) + std::abs(po.y - pi.y));
+                float score = static_cast<float>(std::abs(po.x - pi.x) + std::abs(po.y - pi.y));
                 if (net.srcPortIdx == (int)i) score -= 0.1f;
                 if (net.dstPortIdx == (int)j) score -= 0.1f;
 
@@ -281,8 +347,8 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
             currentRoute.dstPortIdx = bestDstIdx;
 
             auto reserveSelectedPorts = [&]() {
-                usedPorts.insert(PortUseKey{net.srcId, bestSrcIdx, true});
-                usedPorts.insert(PortUseKey{net.dstId, bestDstIdx, false});
+                markPortUsed(srcNodeIdx, net.srcId, bestSrcIdx, true);
+                markPortUsed(dstNodeIdx, net.dstId, bestDstIdx, false);
             };
 
             const RouteCacheKey key{netIdx, src->x, src->y, src->rotation,
@@ -404,15 +470,19 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                 continue;
             }
 
-            std::priority_queue<AState, std::vector<AState>, std::greater<AState>> open;
-            std::vector<float> costSoFar(stateCount, std::numeric_limits<float>::infinity());
-            std::vector<int> parentState(stateCount, -1);
+            const uint32_t gen = ws.nextSearchGen();
+            auto& openHeap = ws.openHeap;
+            openHeap.clear();
+            auto& visitGen = ws.visitGen;
+            auto& costSoFar = ws.costSoFar;
+            auto& parentState = ws.parentState;
 
-            const float minD = static_cast<float>(std::abs(startX - endX) + std::abs(startY - endY));
             const int startState = stateIdx(startX, startY, startDir);
-            open.push({startX, startY, startDir, 0.0f, minD});
+            const float startH = calcBendHeuristic(startX, startY, startDir, endX, endY, enterDstDir, bendWeight);
+            visitGen[startState] = gen;
             costSoFar[startState] = 0.0f;
             parentState[startState] = -2; // Root sentinel
+            openHeap.push_back({startX, startY, startDir, 0.0f, startH});
 
             const auto& endCell = gridMap[cellIdx(endX, endY)];
             const bool endCellAllowsTurn = !endCell.hasHorz(netKind) && !endCell.hasVert(netKind);
@@ -420,10 +490,12 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
             bool found = false;
             int bestEndState = -1;
             float bestGoalCost = std::numeric_limits<float>::infinity();
+            constexpr OpenNodeGreater heapCmp{};
 
-            while (!open.empty()) {
-                AState current = open.top();
-                open.pop();
+            while (!openHeap.empty()) {
+                std::pop_heap(openHeap.begin(), openHeap.end(), heapCmp);
+                const AStarOpenNode current = openHeap.back();
+                openHeap.pop_back();
 
                 // Admissible lower bound: no remaining state can beat bestGoalCost.
                 if (current.f >= bestGoalCost) {
@@ -431,7 +503,8 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                 }
 
                 const int curState = stateIdx(current.x, current.y, current.dir);
-                if (current.g > costSoFar[curState]) continue;
+                if (visitGen[curState] == gen && current.g > costSoFar[curState]) continue;
+                ws.lastExpandedNodes++;
 
                 if (current.x == endX && current.y == endY) {
                     if (current.dir == enterDstDir) {
@@ -474,11 +547,16 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                     const float addedCost = isTurn ? (1.0f + bendWeight) : 1.0f;
                     const float newCost = current.g + addedCost;
                     const int nextState = stateIdx(nx, ny, nextDir);
-                    if (newCost < costSoFar[nextState]) {
+                    if (visitGen[nextState] != gen || newCost < costSoFar[nextState]) {
+                        visitGen[nextState] = gen;
                         costSoFar[nextState] = newCost;
-                        const float h = static_cast<float>(std::abs(nx - endX) + std::abs(ny - endY));
-                        open.push({nx, ny, nextDir, newCost, newCost + h});
                         parentState[nextState] = curState;
+                        const float h = calcBendHeuristic(nx, ny, nextDir, endX, endY, enterDstDir, bendWeight);
+                        const float nextF = newCost + h;
+                        if (nextF < bestGoalCost) {
+                            openHeap.push_back({nx, ny, nextDir, newCost, nextF});
+                            std::push_heap(openHeap.begin(), openHeap.end(), heapCmp);
+                        }
                     }
                 }
             }

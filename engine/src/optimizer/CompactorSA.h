@@ -109,11 +109,12 @@ public:
 
     /** @brief Thread-local state for parallel SA worker threads. */
     struct ThreadState : public LayoutState {
-        PortPairCache portCache;  // Thread-local port cache to avoid data races
+        PortPairCache portCache;         // Thread-local port cache to avoid data races
+        RouterWorkspace routerWorkspace; // Thread-local reusable A* workspace
 
         void copyFrom(const LayoutState& other) {
             LayoutState::copyFrom(other);
-            // Don't copy portCache - each thread maintains its own
+            // Don't copy portCache or routerWorkspace - each thread maintains its own
         }
     };
 
@@ -210,8 +211,9 @@ public:
      * @param T Current annealing temperature.
      * @param localRng Per-thread random generator.
      * @param routeCacheOverride Optional cache for MT workers. If null, shared SA route cache is used.
+     * @return true if the perturbation was accepted, false if rejected or skipped.
      */
-    void perturbLocal(ThreadState& state, float T, std::mt19937& localRng, RouteCache* routeCacheOverride = nullptr);
+    bool perturbLocal(ThreadState& state, float T, std::mt19937& localRng, RouteCache* routeCacheOverride = nullptr);
 
     // --- Energy Components ---
     /** @brief Recomputes all energy components fully and refreshes tracked state. */
@@ -235,10 +237,12 @@ public:
 private:
     [[nodiscard]] int calcSimplifiedWireLength(const std::vector<FacilityNode>& nodes) const;
     void recalculateNetMetrics(int& outUnrouted, int& outBends) const;
-    [[nodiscard]] std::vector<RoutedNet> evaluateRoutes(const std::vector<FacilityNode>& nodesToRoute) const;
+    [[nodiscard]] std::vector<RoutedNet> evaluateRoutes(const std::vector<FacilityNode>& nodesToRoute,
+                                                        RouterWorkspace* workspace = nullptr) const;
     [[nodiscard]] std::vector<RoutedNet> evaluateRoutesIncremental(const std::vector<FacilityNode>& nodesToRoute,
                                                                    int gridW, int gridH,
-                                                                   const std::vector<int>& changedNodeIndices) const;
+                                                                   const std::vector<int>& changedNodeIndices,
+                                                                   RouterWorkspace* workspace = nullptr) const;
 
     void refreshStateUnlocked();
     void updateBestStatesUnlocked(const LayoutState& candidate);
@@ -252,8 +256,12 @@ private:
 
     mutable PortPairCache portCache_;
     mutable RouteCache routeCache_;
+    mutable RouterWorkspace sharedRouterWorkspace_;
     mutable std::mutex routeCacheMutex_;
     mutable std::shared_mutex stateMutex_;
+
+    ThreadState stWorkerState_;
+    bool stWorkerSynced_ = false;
 
     int lastLPAttemptIter_ = -1000000;
     uint64_t lastLPAttemptSignature_ = 0;

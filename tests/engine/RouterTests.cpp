@@ -305,6 +305,55 @@ void testHighPortPairRoutingValidity() {
     std::cout << "[PASS] testHighPortPairRoutingValidity\n";
 }
 
+void testWorkspaceReuseAndBendHeuristicOptimality() {
+    // Reusing one RouterWorkspace across multiple layouts & grid sizes must match fresh routeAll.
+    std::vector<FacilityNode> nodes = {
+        makeNode(0, "ITEM_PORT_FURNANCE_1", 1, 1, 0),
+        makeNode(1, "ITEM_PORT_GRINDER_1", 14, 12, 0),
+        makeNode(2, "ITEM_PORT_STORAGER_1", 6, 5, 0),
+        makeNode(3, "ITEM_PORT_STORAGER_1", 9, 8, 0),
+    };
+    std::vector<LogicNet> nets = {
+        {0, 1, "manual_link", 0, 0, TransportKind::Conveyor},
+        {0, 1, "manual_link", 1, 1, TransportKind::Conveyor},
+        {0, 1, "manual_link", 2, 2, TransportKind::Conveyor},
+    };
+
+    RouterWorkspace ws;
+    for (int trial = 0; trial < 5; ++trial) {
+        const int gw = 20 + (trial % 3) * 4;
+        const int gh = 18 + (trial % 2) * 4;
+        auto fresh = Router::routeAll(nodes, nets, gw, gh, 10.0f, true, nullptr, nullptr);
+        auto reused = Router::routeAll(nodes, nets, gw, gh, 10.0f, true, nullptr, &ws);
+        CHECK(fresh.size() == reused.size());
+        CHECK(ws.lastExpandedNodes > 0);
+        for (size_t i = 0; i < fresh.size(); ++i) {
+            CHECK(fresh[i].success == reused[i].success);
+            CHECK(fresh[i].length == reused[i].length);
+            CHECK(fresh[i].bends == reused[i].bends);
+            CHECK(fresh[i].path == reused[i].path);
+        }
+        CHECK(Router::verifyRouting(nodes, nets, reused, gw, gh, true).valid);
+    }
+
+    // Verify bend-aware heuristic finds exact 0-bend straight line with minimal expansions.
+    std::vector<FacilityNode> straightNodes = {
+        makeNode(0, "ITEM_PORT_FURNANCE_1", 1, 5, 270), // East out at (3,6)
+        makeNode(1, "ITEM_PORT_GRINDER_1", 21, 5, 270), // West in at (21,6)
+    };
+    std::vector<LogicNet> straightNets = {
+        {0, 1, "manual_link", 1, 1, TransportKind::Conveyor},
+    };
+    auto straightRoutes = Router::routeAll(straightNodes, straightNets, 30, 14, 10.0f, false, nullptr, &ws);
+    CHECK(straightRoutes[0].success);
+    CHECK(straightRoutes[0].bends == 0);
+    // Exact straight path of 17 belt cells should expand only ~17 states (no lateral exploration).
+    CHECK(ws.lastExpandedNodes <= 20);
+
+    std::cout << "[PASS] testWorkspaceReuseAndBendHeuristicOptimality (straightExpanded="
+              << ws.lastExpandedNodes << ")\n";
+}
+
 } // namespace
 
 int main() {
@@ -315,6 +364,7 @@ int main() {
     testCompactorSAMetricInvariants(true);
     testCompactorSAMetricInvariants(false);
     testHighPortPairRoutingValidity();
+    testWorkspaceReuseAndBendHeuristicOptimality();
     std::cout << "All RouterTests passed.\n";
     return 0;
 }

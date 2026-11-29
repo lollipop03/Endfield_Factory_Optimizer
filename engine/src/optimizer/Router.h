@@ -181,6 +181,103 @@ public:
     }
 };
 
+/** @brief Per-cell occupancy flags for dual-layer belt and pipe routing.
+ *  Pure physical occupancy state (intentionally decoupled from future converger/splitter flow topology). */
+struct CellState {
+    uint16_t flags = 0;
+    static constexpr uint16_t BELT_BUILDING = 1u << 0;
+    static constexpr uint16_t PIPE_BUILDING = 1u << 1;
+    static constexpr uint16_t HORZ_BELT     = 1u << 2;
+    static constexpr uint16_t VERT_BELT     = 1u << 3;
+    static constexpr uint16_t TURN_BELT     = 1u << 4;
+    static constexpr uint16_t HORZ_PIPE     = 1u << 5;
+    static constexpr uint16_t VERT_PIPE     = 1u << 6;
+    static constexpr uint16_t TURN_PIPE     = 1u << 7;
+
+    bool hasBuilding(TransportKind kind) const noexcept {
+        return (flags & (kind == TransportKind::Pipe ? PIPE_BUILDING : BELT_BUILDING)) != 0;
+    }
+    bool hasHorz(TransportKind kind) const noexcept {
+        return (flags & (kind == TransportKind::Pipe ? HORZ_PIPE : HORZ_BELT)) != 0;
+    }
+    bool hasVert(TransportKind kind) const noexcept {
+        return (flags & (kind == TransportKind::Pipe ? VERT_PIPE : VERT_BELT)) != 0;
+    }
+    bool hasTurn(TransportKind kind) const noexcept {
+        return (flags & (kind == TransportKind::Pipe ? TURN_PIPE : TURN_BELT)) != 0;
+    }
+    void setBeltBuilding() noexcept { flags |= BELT_BUILDING; }
+    void setPipeBuilding() noexcept { flags |= PIPE_BUILDING; }
+    void setHorz(TransportKind kind) noexcept { flags |= (kind == TransportKind::Pipe ? HORZ_PIPE : HORZ_BELT); }
+    void setVert(TransportKind kind) noexcept { flags |= (kind == TransportKind::Pipe ? VERT_PIPE : VERT_BELT); }
+    void setTurn(TransportKind kind) noexcept { flags |= (kind == TransportKind::Pipe ? TURN_PIPE : TURN_BELT); }
+};
+
+/** @brief Open-set priority queue node for 4-direction orthogonal A*. */
+struct AStarOpenNode {
+    int x = 0;
+    int y = 0;
+    int dir = 0; // 0=East(+1,0), 1=West(-1,0), 2=South(0,+1), 3=North(0,-1)
+    float g = 0.0f;
+    float f = 0.0f;
+};
+
+/** @brief Thread-local reusable workspace eliminating per-search heap allocations in A*. */
+struct RouterWorkspace {
+    int allocatedW = 0;
+    int allocatedH = 0;
+    uint32_t searchGen = 0;
+    uint32_t goalGen = 0;
+
+    std::vector<uint32_t> visitGen;     ///< Generation stamp per (x,y,dir) state
+    std::vector<float> costSoFar;       ///< Best g-cost per state for current searchGen
+    std::vector<int> parentState;       ///< Predecessor state (>=0) or root sentinel (<-1)
+    std::vector<CellState> gridMap;     ///< Reusable per-cell occupancy grid
+    std::vector<uint32_t> goalStamp;    ///< Generation stamp for O(1) multi-target cell lookup
+    std::vector<uint16_t> goalMask;     ///< Bitmask of target port indices at each goal cell
+    std::vector<AStarOpenNode> openHeap;
+    std::vector<int> netOrder;
+    std::vector<int> idToNodeIdx;       ///< Dense lookup for node IDs in [0, 4096)
+    std::vector<uint32_t> usedOutMask;  ///< Per-node bitmask for output ports [0, 32)
+    std::vector<uint32_t> usedInMask;   ///< Per-node bitmask for input ports [0, 32)
+
+    uint64_t lastExpandedNodes = 0;     ///< Telemetry: A* states expanded in last routeAll call
+
+    void ensureCapacity(int gridW, int gridH) {
+        if (gridW <= 0 || gridH <= 0) return;
+        const size_t cells = static_cast<size_t>(gridW) * static_cast<size_t>(gridH);
+        const size_t states = cells * 4;
+        if (allocatedW != gridW || allocatedH != gridH || visitGen.size() < states) {
+            allocatedW = gridW;
+            allocatedH = gridH;
+            visitGen.assign(states, 0);
+            costSoFar.resize(states);
+            parentState.resize(states);
+            gridMap.resize(cells);
+            goalStamp.assign(cells, 0);
+            goalMask.resize(cells);
+            searchGen = 0;
+            goalGen = 0;
+        }
+    }
+
+    uint32_t nextSearchGen() {
+        if (++searchGen == 0) {
+            std::fill(visitGen.begin(), visitGen.end(), 0);
+            searchGen = 1;
+        }
+        return searchGen;
+    }
+
+    uint32_t nextGoalGen() {
+        if (++goalGen == 0) {
+            std::fill(goalStamp.begin(), goalStamp.end(), 0);
+            goalGen = 1;
+        }
+        return goalGen;
+    }
+};
+
 /** @brief Physical-validity verification result for a routed layout. */
 struct RouteVerificationResult {
     bool valid = true;
@@ -202,6 +299,7 @@ public:
      * @param bendWeight Penalty weight for path bends (default: 10.0)
      * @param enableDynamicPorts Allow dynamic port selection optimization (default: true)
      * @param cache Optional route cache for performance (default: nullptr)
+     * @param workspace Optional reusable A* workspace to avoid repeated heap allocations
      * @return Vector of routed nets with success status and path details
      */
     [[nodiscard]] static std::vector<RoutedNet> routeAll(const std::vector<FacilityNode>& nodes, 
@@ -209,7 +307,8 @@ public:
                                            int gridW, int gridH,
                                            float bendWeight = 10.0f,
                                            bool enableDynamicPorts = true,
-                                           RouteCache* cache = nullptr);
+                                           RouteCache* cache = nullptr,
+                                           RouterWorkspace* workspace = nullptr);
 
     /**
      * @brief Verifies physical validity and metric consistency of a routed net set.
