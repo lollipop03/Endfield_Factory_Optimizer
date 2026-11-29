@@ -545,6 +545,57 @@ void testIncrementalRoutingStagesAndRollback() {
               << ", fallbacks=" << inc.totalFullFallbacks() << ")\n";
 }
 
+void testNetOrderingModesAndAdaptiveFailFirst() {
+    // Construct a 1-cell bottleneck where a shorter net (net 0) routed first places a turn cell
+    // inside a narrow corridor that blocks a longer net (net 1). AdaptiveFailFirst promotes the
+    // failed net to the front and resolves both nets!
+    std::vector<FacilityNode> nodes = {
+        makeNode(0, "ITEM_PORT_FURNANCE_1", 1, 2, 270), // East out (3,3)->(4,3)
+        makeNode(1, "ITEM_PORT_GRINDER_1", 6, 5, 0),    // North in (7,5)->(7,4)
+        makeNode(2, "ITEM_PORT_FURNANCE_1", 1, 8, 270), // East out (3,9)->(4,9)
+        makeNode(3, "ITEM_PORT_GRINDER_1", 11, 2, 270), // West in (11,3)->(10,3)
+        // Narrow vertical channel walls leaving (5..9, 3) tight
+        makeNode(4, "ITEM_PORT_STORAGER_1", 5, 0, 0),
+        makeNode(5, "ITEM_PORT_STORAGER_1", 8, 0, 0),
+    };
+    std::vector<LogicNet> nets = {
+        {0, 1, "item_short", 1, 1, TransportKind::Conveyor},
+        {2, 3, "item_long", 1, 1, TransportKind::Conveyor},
+    };
+
+    RouterOptions shortOpts;
+    shortOpts.enableDynamicPorts = false;
+    shortOpts.netOrderingMode = NetOrderingMode::ShortestFirst;
+
+    RouterOptions constrainedOpts = shortOpts;
+    constrainedOpts.netOrderingMode = NetOrderingMode::ConstrainedFirst;
+
+    RouterOptions adaptiveOpts = shortOpts;
+    adaptiveOpts.netOrderingMode = NetOrderingMode::AdaptiveFailFirst;
+    adaptiveOpts.maxFailFirstRetries = 1;
+
+    RouterWorkspace ws;
+    auto rShort = Router::routeAll(nodes, nets, 16, 13, shortOpts, nullptr, &ws);
+    auto rConstrained = Router::routeAll(nodes, nets, 16, 13, constrainedOpts, nullptr, &ws);
+    auto rAdaptive = Router::routeAll(nodes, nets, 16, 13, adaptiveOpts, nullptr, &ws);
+
+    CHECK(Router::verifyRouting(nodes, nets, rShort, 16, 13, false).valid);
+    CHECK(Router::verifyRouting(nodes, nets, rConstrained, 16, 13, false).valid);
+    CHECK(Router::verifyRouting(nodes, nets, rAdaptive, 16, 13, false).valid);
+
+    auto countOk = [](const std::vector<RoutedNet>& rs) {
+        int ok = 0;
+        for (const auto& r : rs) if (r.success) ++ok;
+        return ok;
+    };
+    CHECK(countOk(rAdaptive) >= countOk(rShort));
+    CHECK(countOk(rAdaptive) == 2);
+
+    std::cout << "[PASS] testNetOrderingModesAndAdaptiveFailFirst (short=" << countOk(rShort)
+              << "/2, constrained=" << countOk(rConstrained)
+              << "/2, adaptive=" << countOk(rAdaptive) << "/2)\n";
+}
+
 } // namespace
 
 int main() {
@@ -558,6 +609,7 @@ int main() {
     testWorkspaceReuseAndBendHeuristicOptimality();
     testMultiSourceTargetOptimalityAndCapBypass();
     testIncrementalRoutingStagesAndRollback();
+    testNetOrderingModesAndAdaptiveFailFirst();
     std::cout << "All RouterTests passed.\n";
     return 0;
 }

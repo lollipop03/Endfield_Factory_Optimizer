@@ -380,6 +380,7 @@ public:
     void rollbackPendingMove(const std::vector<FacilityNode>& restoredNodes,
                              const std::vector<LogicNet>& nets);
 
+    [[nodiscard]] bool isInitialized() const noexcept { return initialized_; }
     [[nodiscard]] const std::vector<RoutedNet>& routes() const noexcept { return routes_; }
     [[nodiscard]] int unroutedCount() const noexcept { return unroutedCount_; }
     [[nodiscard]] int totalBends() const noexcept { return totalBends_; }
@@ -415,7 +416,17 @@ private:
     bool routeSingleNet(int netIdx,
                         const std::vector<FacilityNode>& nodes,
                         const std::vector<LogicNet>& nets,
-                        RouterWorkspace& workspace);
+                        RouterWorkspace& workspace,
+                        bool* outBlockedByRouteOnly = nullptr);
+
+    struct ScratchActivePort {
+        Port port;
+        int portIdx = -1;
+        int exitX = 0;
+        int exitY = 0;
+        int dir = 0;
+        bool preferred = false;
+    };
 
     bool initialized_ = false;
     int gridW_ = 0;
@@ -456,6 +467,10 @@ private:
     bool pendingActive_ = false;
     bool pendingUsedFullFallback_ = false;
     std::vector<RoutedNet> fallbackBackupRoutes_;
+    std::vector<ScratchActivePort> scratchValidSrcs_;
+    std::vector<ScratchActivePort> scratchValidDsts_;
+    std::vector<ScratchActivePort> scratchRoutableSrcs_;
+    std::vector<ScratchActivePort> scratchRoutableDsts_;
 
     uint64_t totalIncrementalSteps_ = 0;
     uint64_t totalAffectedNetsRerouted_ = 0;

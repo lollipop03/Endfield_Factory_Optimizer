@@ -216,8 +216,9 @@ inline bool isCachedPathSafe(const std::vector<CellState>& gridMap,
     return true;
 }
 
-inline bool tryDirectAttachment(const std::vector<ActivePort>& srcs,
-                                const std::vector<ActivePort>& dsts,
+template <typename PortT>
+inline bool tryDirectAttachment(const std::vector<PortT>& srcs,
+                                const std::vector<PortT>& dsts,
                                 const FacilityNode& src,
                                 const FacilityNode& dst,
                                 int& outSrcPos,
@@ -244,13 +245,14 @@ inline bool tryDirectAttachment(const std::vector<ActivePort>& srcs,
     return outSrcPos >= 0;
 }
 
+template <typename PortT>
 bool runMultiSourceTargetAStar(RouterWorkspace& ws,
                                const std::vector<CellState>& gridMap,
                                int maxW, int maxH,
                                TransportKind netKind,
                                float bendWeight,
-                               const std::vector<ActivePort>& routableSrcs,
-                               const std::vector<ActivePort>& routableDsts,
+                               const std::vector<PortT>& routableSrcs,
+                               const std::vector<PortT>& routableDsts,
                                RoutedNet& outRoute) {
     if (routableSrcs.empty() || routableDsts.empty()) return false;
 
@@ -530,20 +532,53 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
     auto& netOrder = ws.netOrder;
     netOrder.resize(nets.size());
     std::iota(netOrder.begin(), netOrder.end(), 0);
-    std::sort(netOrder.begin(), netOrder.end(), [&](int a, int b) {
-        const int aSrcIdx = findNodeIdx(nets[a].srcId);
-        const int aDstIdx = findNodeIdx(nets[a].dstId);
-        const int bSrcIdx = findNodeIdx(nets[b].srcId);
-        const int bDstIdx = findNodeIdx(nets[b].dstId);
-        const FacilityNode* aSrc = (aSrcIdx >= 0) ? &nodes[aSrcIdx] : nullptr;
-        const FacilityNode* aDst = (aDstIdx >= 0) ? &nodes[aDstIdx] : nullptr;
-        const FacilityNode* bSrc = (bSrcIdx >= 0) ? &nodes[bSrcIdx] : nullptr;
-        const FacilityNode* bDst = (bDstIdx >= 0) ? &nodes[bDstIdx] : nullptr;
-        const float distA = (aSrc && aDst) ? std::abs(aSrc->centerX() - aDst->centerX()) + std::abs(aSrc->centerY() - aDst->centerY()) : 0.0f;
-        const float distB = (bSrc && bDst) ? std::abs(bSrc->centerX() - bDst->centerX()) + std::abs(bSrc->centerY() - bDst->centerY()) : 0.0f;
-        if (distA == distB) return a < b;
-        return distA < distB; // Shortest manhattan distance first, deterministic tie-break
-    });
+
+    auto calcNetCenterDist = [&](int idx) noexcept -> float {
+        const int sIdx = findNodeIdx(nets[idx].srcId);
+        const int dIdx = findNodeIdx(nets[idx].dstId);
+        if (sIdx < 0 || dIdx < 0) return 0.0f;
+        return std::abs(nodes[sIdx].centerX() - nodes[dIdx].centerX()) +
+               std::abs(nodes[sIdx].centerY() - nodes[dIdx].centerY());
+    };
+
+    if (options.netOrderingMode == NetOrderingMode::ConstrainedFirst) {
+        std::vector<int> availPortScore(nets.size(), 0);
+        for (size_t i = 0; i < nets.size(); ++i) {
+            const int sIdx = findNodeIdx(nets[i].srcId);
+            const int dIdx = findNodeIdx(nets[i].dstId);
+            if (sIdx < 0 || dIdx < 0) continue;
+            int sCount = 0, dCount = 0;
+            if (!enableDynamicPorts && nets[i].srcPortIdx != -1) {
+                sCount = 1;
+            } else {
+                for (const auto& po : nodes[sIdx].getWorldOutputs()) {
+                    if (po.kind == nets[i].transport) ++sCount;
+                }
+            }
+            if (!enableDynamicPorts && nets[i].dstPortIdx != -1) {
+                dCount = 1;
+            } else {
+                for (const auto& pi : nodes[dIdx].getWorldInputs()) {
+                    if (pi.kind == nets[i].transport) ++dCount;
+                }
+            }
+            availPortScore[i] = sCount + dCount;
+        }
+        std::sort(netOrder.begin(), netOrder.end(), [&](int a, int b) {
+            if (availPortScore[a] != availPortScore[b]) return availPortScore[a] < availPortScore[b];
+            const float distA = calcNetCenterDist(a);
+            const float distB = calcNetCenterDist(b);
+            if (distA == distB) return a < b;
+            return distA < distB;
+        });
+    } else {
+        std::sort(netOrder.begin(), netOrder.end(), [&](int a, int b) {
+            const float distA = calcNetCenterDist(a);
+            const float distB = calcNetCenterDist(b);
+            if (distA == distB) return a < b;
+            return distA < distB; // Shortest manhattan distance first, deterministic tie-break
+        });
+    }
 
     std::unordered_map<std::pair<int, int>, std::string, PairHash> srcPortItem;
     std::unordered_map<std::pair<int, int>, std::string, PairHash> dstPortItem;
@@ -555,8 +590,6 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         if (n.dstPortIdx != -1) dstPortItem[{n.dstId, n.dstPortIdx}] = n.itemId;
     }
 
-    ws.usedOutMask.assign(nodes.size(), 0u);
-    ws.usedInMask.assign(nodes.size(), 0u);
     std::unordered_set<PortUseKey, PortUseKeyHash> usedPortsOverflow;
 
     auto isPortUsed = [&](int nodeIdx, int nodeId, int portIdx, bool isOutput) -> bool {
@@ -587,6 +620,32 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
     std::vector<ActivePort> validDsts;
     std::vector<ActivePort> routableSrcs;
     std::vector<ActivePort> routableDsts;
+
+    const int maxPasses = (options.netOrderingMode == NetOrderingMode::AdaptiveFailFirst)
+        ? (1 + std::max(0, options.maxFailFirstRetries))
+        : 1;
+    std::vector<CellState> buildingOnlyGrid;
+    if (maxPasses > 1) {
+        buildingOnlyGrid.assign(gridMap.begin(), gridMap.begin() + static_cast<ptrdiff_t>(cellCount));
+    }
+
+    std::vector<RoutedNet> bestResults;
+    int bestFailed = static_cast<int>(nets.size()) + 1;
+    int bestBends = std::numeric_limits<int>::max();
+
+    for (int pass = 0; pass < maxPasses; ++pass) {
+        if (pass > 0) {
+            std::copy(buildingOnlyGrid.begin(), buildingOnlyGrid.end(), gridMap.begin());
+            for (size_t i = 0; i < nets.size(); ++i) {
+                results[i] = RoutedNet{};
+                results[i].netIdx = static_cast<int>(i);
+                results[i].success = false;
+                results[i].transport = nets[i].transport;
+            }
+        }
+        ws.usedOutMask.assign(nodes.size(), 0u);
+        ws.usedInMask.assign(nodes.size(), 0u);
+        usedPortsOverflow.clear();
 
     for (int netIdx : netOrder) {
         const auto& net = nets[netIdx];
@@ -1056,6 +1115,32 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
             DEBUG_LOG("ROUTER", "Net " << netIdx << " (" << transportKindToString(netKind)
                       << ") FAILED | No path found after " << maxPortAttempts << " candidate port attempts");
         }
+    }
+
+        int passFailed = 0;
+        int passBends = 0;
+        for (const auto& r : results) {
+            if (r.success) passBends += r.bends;
+            else ++passFailed;
+        }
+        if (passFailed < bestFailed || (passFailed == bestFailed && passBends < bestBends)) {
+            bestFailed = passFailed;
+            bestBends = passBends;
+            if (maxPasses > 1) {
+                bestResults = results;
+            }
+        }
+        if (passFailed == 0 || pass + 1 >= maxPasses) {
+            break;
+        }
+        // Promote failed nets to front while preserving relative order for next retry pass.
+        std::stable_partition(netOrder.begin(), netOrder.end(), [&](int idx) {
+            return !results[idx].success;
+        });
+    } // end ordering pass loop
+
+    if (maxPasses > 1 && !bestResults.empty()) {
+        results = std::move(bestResults);
     }
 
     // Summary
@@ -1616,14 +1701,21 @@ void IncrementalRoutingState::uncommitRouteFromGrid(int netIdx) {
 bool IncrementalRoutingState::routeSingleNet(int netIdx,
                                              const std::vector<FacilityNode>& nodes,
                                              const std::vector<LogicNet>& nets,
-                                             RouterWorkspace& workspace) {
+                                             RouterWorkspace& workspace,
+                                             bool* outBlockedByRouteOnly) {
+    if (outBlockedByRouteOnly) *outBlockedByRouteOnly = false;
     const auto& net = nets[netIdx];
     const auto [srcNodeIdx, dstNodeIdx] = netNodeIndices_[netIdx];
     auto& r = routes_[netIdx];
-    r = RoutedNet{};
     r.netIdx = netIdx;
     r.transport = net.transport;
     r.success = false;
+    r.path.clear();
+    r.length = 0;
+    r.bends = 0;
+    r.intersections = 0;
+    r.srcPortIdx = -1;
+    r.dstPortIdx = -1;
 
     if (srcNodeIdx < 0 || dstNodeIdx < 0 || gridW_ <= 0 || gridH_ <= 0) return false;
     const FacilityNode& src = nodes[srcNodeIdx];
@@ -1632,10 +1724,10 @@ bool IncrementalRoutingState::routeSingleNet(int netIdx,
     const auto& srcOuts = src.getWorldOutputs();
     const auto& dstIns = dst.getWorldInputs();
 
-    std::vector<ActivePort> validSrcs;
-    std::vector<ActivePort> validDsts;
-    validSrcs.reserve(srcOuts.size());
-    validDsts.reserve(dstIns.size());
+    auto& validSrcs = scratchValidSrcs_;
+    auto& validDsts = scratchValidDsts_;
+    validSrcs.clear();
+    validDsts.clear();
 
     for (size_t i = 0; i < srcOuts.size(); ++i) {
         const auto& po = srcOuts[i];
@@ -1665,8 +1757,10 @@ bool IncrementalRoutingState::routeSingleNet(int netIdx,
     }
     if (validSrcs.empty() || validDsts.empty()) return false;
 
-    std::stable_partition(validSrcs.begin(), validSrcs.end(), [](const ActivePort& p) { return p.preferred; });
-    std::stable_partition(validDsts.begin(), validDsts.end(), [](const ActivePort& p) { return p.preferred; });
+    std::stable_partition(validSrcs.begin(), validSrcs.end(),
+                          [](const ScratchActivePort& p) { return p.preferred; });
+    std::stable_partition(validDsts.begin(), validDsts.end(),
+                          [](const ScratchActivePort& p) { return p.preferred; });
     r.srcPortIdx = validSrcs.front().portIdx;
     r.dstPortIdx = validDsts.front().portIdx;
 
@@ -1677,7 +1771,8 @@ bool IncrementalRoutingState::routeSingleNet(int netIdx,
         r.success = true;
         r.srcPortIdx = ds.portIdx;
         r.dstPortIdx = dd.portIdx;
-        r.path = {ds.port, dd.port};
+        r.path.push_back(ds.port);
+        r.path.push_back(dd.port);
         r.length = 2;
         r.bends = 0;
         r.intersections = 0;
@@ -1685,26 +1780,36 @@ bool IncrementalRoutingState::routeSingleNet(int netIdx,
         return true;
     }
 
-    std::vector<ActivePort> routableSrcs;
-    std::vector<ActivePort> routableDsts;
-    routableSrcs.reserve(validSrcs.size());
-    routableDsts.reserve(validDsts.size());
+    auto& routableSrcs = scratchRoutableSrcs_;
+    auto& routableDsts = scratchRoutableDsts_;
+    routableSrcs.clear();
+    routableDsts.clear();
 
+    bool srcHasNonBuildingExit = false;
+    bool dstHasNonBuildingExit = false;
     for (const auto& s : validSrcs) {
         if (s.exitX < 0 || s.exitY < 0 || s.exitX >= gridW_ || s.exitY >= gridH_) continue;
         const auto& cell = gridMap_[s.exitY * gridW_ + s.exitX];
-        if (cell.hasBuilding(netKind) || cell.hasTurn(netKind) ||
-            hasSameAxisLine(cell, netKind, s.dir)) continue;
+        if (cell.hasBuilding(netKind)) continue;
+        srcHasNonBuildingExit = true;
+        if (cell.hasTurn(netKind) || hasSameAxisLine(cell, netKind, s.dir)) continue;
         routableSrcs.push_back(s);
     }
     for (const auto& d : validDsts) {
         if (d.exitX < 0 || d.exitY < 0 || d.exitX >= gridW_ || d.exitY >= gridH_) continue;
         const auto& cell = gridMap_[d.exitY * gridW_ + d.exitX];
-        if (cell.hasBuilding(netKind) || cell.hasTurn(netKind) ||
-            hasSameAxisLine(cell, netKind, d.dir)) continue;
+        if (cell.hasBuilding(netKind)) continue;
+        dstHasNonBuildingExit = true;
+        if (cell.hasTurn(netKind) || hasSameAxisLine(cell, netKind, d.dir)) continue;
         routableDsts.push_back(d);
     }
-    if (routableSrcs.empty() || routableDsts.empty()) return false;
+    if (routableSrcs.empty() || routableDsts.empty()) {
+        // Only plausible for reordering fallback if both sides have building-free exits blocked by routes.
+        if (outBlockedByRouteOnly && srcHasNonBuildingExit && dstHasNonBuildingExit) {
+            *outBlockedByRouteOnly = true;
+        }
+        return false;
+    }
 
     workspace.ensureCapacity(gridW_, gridH_);
     if (runMultiSourceTargetAStar(workspace, gridMap_, gridW_, gridH_, netKind,
@@ -1712,6 +1817,8 @@ bool IncrementalRoutingState::routeSingleNet(int netIdx,
         commitRouteToGrid(netIdx);
         return true;
     }
+    // A* had open exits on both ends but was blocked mid-grid (could be fixed by reordering routes).
+    if (outBlockedByRouteOnly) *outBlockedByRouteOnly = true;
     return false;
 }
 
@@ -1860,29 +1967,43 @@ IncrementalMoveResult IncrementalRoutingState::evaluateMove(const std::vector<Fa
         return distA < distB;
     });
 
-    // Save & uncommit only the affected subset.
+    // Save (via move, zero path copies) & uncommit only the affected subset.
+    const int preMoveUnrouted = unroutedCount_;
     undoSavedNets_.reserve(affectedNets_.size());
     for (int netIdx : affectedNets_) {
-        undoSavedNets_.push_back({netIdx, routes_[netIdx], netMeta_[netIdx]});
+        const bool wasSuccess = routes_[netIdx].success;
+        const NetMeta savedMeta = netMeta_[netIdx];
         uncommitRouteFromGrid(netIdx);
+        routes_[netIdx].success = wasSuccess;
+        undoSavedNets_.push_back({netIdx, std::move(routes_[netIdx]), savedMeta});
+        routes_[netIdx].success = false;
     }
 
     // Re-route only the affected subset.
+    bool anyBlockedByRoute = false;
     for (int netIdx : affectedNets_) {
-        routeSingleNet(netIdx, nodes, nets, workspace);
+        bool blockedByRoute = false;
+        if (!routeSingleNet(netIdx, nodes, nets, workspace, &blockedByRoute) && blockedByRoute) {
+            anyBlockedByRoute = true;
+        }
     }
 
     totalIncrementalSteps_++;
     totalAffectedNetsRerouted_ += affectedNets_.size();
 
-    // Stage 3: Hybrid full fallback when a non-overlapping, in-bounds candidate is blocked by fixed routes.
-    if (allowFullFallbackIfBlocked && unroutedCount_ > 0 && affectedNets_.size() < netCount_) {
-        // Reconstruct pre-move routes only if we actually try full fallback.
+    // Stage 3: Hybrid full fallback ONLY when a non-overlapping, in-bounds candidate failed
+    // due to another route (not building/OOB wall) and fixed unaffected nets exist to reorder.
+    const bool hasUnaffectedRouted = (affectedNets_.size() < netCount_) &&
+                                     ((static_cast<int>(netCount_) - unroutedCount_) > 0);
+    if (allowFullFallbackIfBlocked && unroutedCount_ > 0 && anyBlockedByRoute &&
+        hasUnaffectedRouted && (unroutedCount_ >= preMoveUnrouted)) {
         fallbackBackupRoutes_ = routes_;
         for (const auto& saved : undoSavedNets_) {
             fallbackBackupRoutes_[saved.netIdx] = saved.route;
         }
-        auto fullRoutes = Router::routeAll(nodes, nets, gridW_, gridH_, options_, nullptr, &workspace);
+        RouterOptions fallbackOpts = options_;
+        fallbackOpts.netOrderingMode = NetOrderingMode::ShortestFirst;
+        auto fullRoutes = Router::routeAll(nodes, nets, gridW_, gridH_, fallbackOpts, nullptr, &workspace);
         int fullUnrouted = 0;
         int fullBends = 0;
         for (const auto& r : fullRoutes) {
@@ -1946,9 +2067,9 @@ void IncrementalRoutingState::rollbackPendingMove(const std::vector<FacilityNode
         applyBuildingDelta(pendingNodes_[k].oldNode, +1, nullptr, nullptr);
     }
 
-    // 3. Re-commit exact original routes for the affected subset (0 A* calls!).
-    for (const auto& saved : undoSavedNets_) {
-        routes_[saved.netIdx] = saved.route;
+    // 3. Re-commit exact original routes for the affected subset via move (0 copies, 0 A* calls!).
+    for (auto& saved : undoSavedNets_) {
+        routes_[saved.netIdx] = std::move(saved.route);
         if (routes_[saved.netIdx].success) {
             commitRouteToGrid(saved.netIdx);
         } else {

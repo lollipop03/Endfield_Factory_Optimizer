@@ -137,7 +137,7 @@ void CompactorMT::parallelWorker(CompactorSA& sa, int seed, int stepsPerThread, 
             const bool wasValid = local.isValid();
             
             // Perform local perturbation using thread-local IncrementalRoutingState
-            sa.perturbLocal(local, localT, localRng);
+            sa.perturbLocal(local, localT, localRng, nullptr, /*syncRoutingOut=*/false);
             
             // Apply local cooling approximation within the batch
             localT *= kthread;
@@ -148,12 +148,18 @@ void CompactorMT::parallelWorker(CompactorSA& sa, int seed, int stepsPerThread, 
 
             // Push improvements or newly-found valid states to global state
             if (local.energy < preEnergy || (!wasValid && local.isValid())) {
+                if (local.incRouter.isInitialized()) {
+                    local.routing = local.incRouter.routes();
+                }
                 sa.syncPush(local, uncooledSteps);
                 uncooledSteps = 0;
             }
         }
         
         // Sync final state and any remaining cooling steps after batch
+        if (local.incRouter.isInitialized()) {
+            local.routing = local.incRouter.routes();
+        }
         sa.syncPush(local, uncooledSteps);
     }
 }

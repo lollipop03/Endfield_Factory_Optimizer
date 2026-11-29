@@ -1,6 +1,78 @@
 import assert from 'node:assert/strict';
 import createEndfieldModule from '../../web/generated/wasm/endfield_wasm.js';
 
+/**
+ * Verifies physical validity of all routed paths returned by the WASM engine:
+ * orthogonal unit steps, zero 180-degree U-turns, no building collisions,
+ * H|V orthogonal crossing & turn exclusivity per transport layer, and exact bend count.
+ */
+function assertRoutedPathsPhysicallyValid(state) {
+  const { grid, nodes, routedNets } = state;
+  const beltBuilding = new Set();
+  const pipeBuilding = new Set();
+  for (const n of nodes) {
+    const w = n.rotation === 90 || n.rotation === 270 ? n.baseH : n.baseW;
+    const h = n.rotation === 90 || n.rotation === 270 ? n.baseW : n.baseH;
+    const blocksBelt = n.typeId !== 'ITEM_LOG_CONNECTOR';
+    const blocksPipe = n.typeId !== 'ITEM_LOG_PIPE_CONNECTOR';
+    for (let y = n.y; y < n.y + h; y++) {
+      for (let x = n.x; x < n.x + w; x++) {
+        const key = `${x},${y}`;
+        if (blocksBelt) beltBuilding.add(key);
+        if (blocksPipe) pipeBuilding.add(key);
+      }
+    }
+  }
+
+  // bitmask per cell & layer: 1=H, 2=V, 4=TURN
+  const occBelt = new Map();
+  const occPipe = new Map();
+
+  for (const r of routedNets) {
+    if (!r.success) continue;
+    assert.ok(Array.isArray(r.path) && r.path.length >= 2, `Route ${r.netIdx} must have >=2 path points`);
+    assert.equal(r.path.length, r.length, `Route ${r.netIdx} length metadata mismatch`);
+
+    const isPipe = r.transport === 'pipe';
+    const bld = isPipe ? pipeBuilding : beltBuilding;
+    const occ = isPipe ? occPipe : occBelt;
+    let bends = 0;
+
+    for (let i = 1; i + 1 < r.path.length; i++) {
+      const [px, py] = r.path[i - 1];
+      const [cx, cy] = r.path[i];
+      const [nx, ny] = r.path[i + 1];
+
+      assert.ok(cx >= 0 && cx < grid.width && cy >= 0 && cy < grid.height, `Route ${r.netIdx} cell OOB`);
+      const inDx = cx - px;
+      const inDy = cy - py;
+      const outDx = nx - cx;
+      const outDy = ny - cy;
+      assert.equal(Math.abs(inDx) + Math.abs(inDy), 1, `Route ${r.netIdx} non-unit step in`);
+      assert.equal(Math.abs(outDx) + Math.abs(outDy), 1, `Route ${r.netIdx} non-unit step out`);
+      assert.ok(!(inDx + outDx === 0 && inDy + outDy === 0), `Route ${r.netIdx} 180-degree U-turn`);
+
+      const key = `${cx},${cy}`;
+      assert.ok(!bld.has(key), `Route ${r.netIdx} collides with building at ${key}`);
+
+      const prevMask = occ.get(key) ?? 0;
+      assert.equal(prevMask & 4, 0, `Route ${r.netIdx} collides with TURN cell at ${key}`);
+
+      const inAxis = inDx !== 0 ? 1 : 2;
+      const outAxis = outDx !== 0 ? 1 : 2;
+      if (inAxis !== outAxis) {
+        bends++;
+        assert.equal(prevMask, 0, `Route ${r.netIdx} placed turn on occupied cell ${key}`);
+        occ.set(key, 1 | 2 | 4);
+      } else {
+        assert.equal(prevMask & inAxis, 0, `Route ${r.netIdx} parallel collision at ${key}`);
+        occ.set(key, prevMask | inAxis);
+      }
+    }
+    assert.equal(bends, r.bends, `Route ${r.netIdx} bend count mismatch`);
+  }
+}
+
 async function main() {
   const mod = await createEndfieldModule();
   const opt = new mod.WasmOptimizer();
@@ -81,6 +153,7 @@ async function main() {
     assert.equal(finalState.stats.isValid, true, `Expected valid layout, got ${JSON.stringify(finalState.stats)}`);
     assert.equal(finalState.routedNets.length, 1, 'Expected 1 routed net');
     assert.equal(finalState.routedNets[0].success, true, 'Expected successful routing');
+    assertRoutedPathsPhysicallyValid(finalState);
 
     const exported = opt.exportLayoutJson();
     assert.ok(exported.length > 0, 'Exported layout JSON must be non-empty');
@@ -91,9 +164,37 @@ async function main() {
     assert.equal(reloaded.stats.isValid, true, 'Reloaded layout should remain valid');
     assert.equal(reloaded.grid.width, finalState.grid.width);
     assert.equal(reloaded.grid.height, finalState.grid.height);
+    assertRoutedPathsPhysicallyValid(reloaded);
+
+    // 4. Multi-facility dual-layer (conveyor + water pipe) incremental SA optimization + physical path verification
+    opt.initEmpty(22, 18);
+    const fPump = opt.addFacility('ITEM_PORT_PUMP_1', 1, 8);
+    const fFurn = opt.addFacility('ITEM_PORT_FURNANCE_1', 8, 1);
+    const fCruc = opt.addFacility('ITEM_PORT_MIX_POOL_1', 7, 7);
+    const fClean = opt.addFacility('ITEM_PORT_LIQUID_CLEANER_1', 15, 8);
+    opt.addFacility('ITEM_PORT_POWER_DIFFUSER_2', 11, 4);
+    opt.addFacility('ITEM_PORT_POWER_DIFFUSER_2', 4, 4);
+    assert.equal(opt.addConnection(fPump, 0, fCruc, 2), true);
+    assert.equal(opt.addConnection(fCruc, 2, fClean, 0), true);
+    assert.equal(opt.addConnection(fFurn, 0, fCruc, 0), true);
+    assert.equal(
+      opt.setOptionsJson(JSON.stringify({ maxIterations: 3000, autoShrink: true, enableLP: true, enableDynamicPorts: true })),
+      true,
+    );
+    opt.startSingleThread();
+    let multiFinished = false;
+    while (!multiFinished) {
+      const step = JSON.parse(opt.stepOptimization(200, false));
+      multiFinished = step.finished || !step.isOptimizing;
+    }
+    const multiState = JSON.parse(opt.getStateJson(true));
+    assert.equal(multiState.stats.isValid, true, `Multi-facility dual-layer layout must be valid: ${JSON.stringify(multiState.stats)}`);
+    assert.equal(multiState.routedNets.length, 3);
+    assert.ok(multiState.routedNets.every((r) => r.success), 'All 3 dual-layer nets must succeed');
+    assertRoutedPathsPhysicallyValid(multiState);
 
     console.log(
-      `WASM smoke test PASSED: valid=${finalState.stats.isValid}, grid=${finalState.grid.width}x${finalState.grid.height}, energy=${finalState.stats.energy}`,
+      `WASM smoke test PASSED: valid=${finalState.stats.isValid}, grid=${finalState.grid.width}x${finalState.grid.height}, energy=${finalState.stats.energy}, multiGrid=${multiState.grid.width}x${multiState.grid.height}`,
     );
   } finally {
     opt.delete();

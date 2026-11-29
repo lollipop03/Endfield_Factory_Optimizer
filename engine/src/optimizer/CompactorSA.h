@@ -215,7 +215,9 @@ public:
      * @param routeCacheOverride Optional cache for MT workers. If null, shared SA route cache is used.
      * @return true if the perturbation was accepted, false if rejected or skipped.
      */
-    bool perturbLocal(ThreadState& state, float T, std::mt19937& localRng, RouteCache* routeCacheOverride = nullptr);
+    bool perturbLocal(ThreadState& state, float T, std::mt19937& localRng,
+                      RouteCache* routeCacheOverride = nullptr,
+                      bool syncRoutingOut = true);
 
     // --- Energy Components ---
     /** @brief Recomputes all energy components fully and refreshes tracked state. */

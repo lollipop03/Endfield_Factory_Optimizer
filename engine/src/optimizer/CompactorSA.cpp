@@ -714,15 +714,49 @@ void CompactorSA::runBatch(int stepsPerFrame) {
     int n = (int)currentState.nodes.size();
     if (n == 0) return;
 
+    if (!stWorkerSynced_) {
+        std::shared_lock<std::shared_mutex> lock(stateMutex_);
+        stWorkerState_.copyFrom(currentState);
+        stWorkerState_.portCache.clear();
+        stWorkerSynced_ = true;
+    }
+
     const auto sliceStart = std::chrono::steady_clock::now();
     constexpr auto kMaxSlice = std::chrono::milliseconds(12);
+    bool anyAccepted = false;
 
     for (int step = 0; step < stepsPerFrame; step++) {
-        perturbRandom();
+        const bool accepted = perturbLocal(stWorkerState_, temperature, rng_, nullptr, /*syncRoutingOut=*/false);
+        if (accepted) {
+            anyAccepted = true;
+            // Sync routing & update best states immediately only when improving best/valid records.
+            const bool mightImproveBest = bestState.nodes.empty() || stWorkerState_.energy < bestState.energy;
+            const bool mightImproveValid = stWorkerState_.isValid() &&
+                (bestValidState.nodes.empty() ||
+                 (stWorkerState_.gridW * stWorkerState_.gridH) < (bestValidState.gridW * bestValidState.gridH) ||
+                 ((stWorkerState_.gridW * stWorkerState_.gridH) == (bestValidState.gridW * bestValidState.gridH) &&
+                  stWorkerState_.energy < bestValidState.energy));
+            if (mightImproveBest || mightImproveValid) {
+                if (stWorkerState_.incRouter.isInitialized()) {
+                    stWorkerState_.routing = stWorkerState_.incRouter.routes();
+                }
+                std::unique_lock<std::shared_mutex> lock(stateMutex_);
+                updateBestStatesUnlocked(stWorkerState_);
+            }
+        }
         temperature *= config.coolingRate;
         iterationCount++;
 
         if (temperature < config.minTemperature) {
+            if (anyAccepted) {
+                if (stWorkerState_.incRouter.isInitialized()) {
+                    stWorkerState_.routing = stWorkerState_.incRouter.routes();
+                }
+                std::unique_lock<std::shared_mutex> lock(stateMutex_);
+                currentState.copyFrom(stWorkerState_);
+                updateBestStatesUnlocked(currentState);
+                anyAccepted = false;
+            }
             stopAndRestoreBest();
             break;
         }
@@ -731,6 +765,15 @@ void CompactorSA::runBatch(int stepsPerFrame) {
         if ((step & 15) == 15 && (std::chrono::steady_clock::now() - sliceStart) >= kMaxSlice) {
             break;
         }
+    }
+
+    if (anyAccepted) {
+        if (stWorkerState_.incRouter.isInitialized()) {
+            stWorkerState_.routing = stWorkerState_.incRouter.routes();
+        }
+        std::unique_lock<std::shared_mutex> lock(stateMutex_);
+        currentState.copyFrom(stWorkerState_);
+        updateBestStatesUnlocked(currentState);
     }
 }
 
@@ -776,7 +819,9 @@ void CompactorSA::perturbRandom() {
     }
 }
 
-bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localRng, RouteCache* routeCacheOverride) {
+bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localRng,
+                               RouteCache* routeCacheOverride,
+                               bool syncRoutingOut) {
     int gridW = -1;
     int gridH = -1;
     {
@@ -1023,7 +1068,9 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
         accepted = true;
         if (useIncRouter) {
             state.incRouter.commitPendingMove();
-            state.routing = state.incRouter.routes();
+            if (syncRoutingOut) {
+                state.routing = state.incRouter.routes();
+            }
         } else if (hasGrid && nets && !nets->empty()) {
             state.routing = std::move(fallbackRoutes);
         }
