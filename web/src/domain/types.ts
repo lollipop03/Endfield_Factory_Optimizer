@@ -1,27 +1,41 @@
+export type TransportKind = 'conveyor' | 'pipe';
+
 export interface Port {
   x: number;
   y: number;
   dx: number;
   dy: number;
+  kind: TransportKind;
 }
 
 export interface FacilityType {
   id: string;
   displayName: string;
   powerConsumption: number;
+  powerSupplyReach: number;
   tier: number;
   gridW: number;
   gridH: number;
   inputPorts: Port[];
   outputPorts: Port[];
+  conveyorInputPorts: Port[];
+  conveyorOutputPorts: Port[];
+  waterPipeInputPorts: Port[];
+  waterPipeOutputPorts: Port[];
 }
 
 export interface CatalogConstants {
   pylonId: string;
+  xiranitePylonId: string;
   pylonRange: number;
   logBridgeId: string;
   logConvergerId: string;
   logSplitterId: string;
+  logConditionerId: string;
+  logPipeBridgeId: string;
+  logPipeConvergerId: string;
+  logPipeSplitterId: string;
+  logPipeConditionerId: string;
   loaderId: string;
   unloaderId: string;
   depotBusPortId: string;
@@ -81,6 +95,7 @@ export interface LogicNet {
   itemId: string;
   srcPortIdx: number;
   dstPortIdx: number;
+  transport: TransportKind;
 }
 
 export interface RoutedNet {
@@ -91,6 +106,7 @@ export interface RoutedNet {
   intersections: number;
   srcPortIdx: number;
   dstPortIdx: number;
+  transport: TransportKind;
   path: [number, number][];
 }
 

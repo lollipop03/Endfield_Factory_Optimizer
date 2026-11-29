@@ -1,564 +1,1139 @@
 [
-    {
-        "id": "ITEM_ORIGINIUM_ORE",
-        "tier": 1
-    },
-    {
-        "id": "ITEM_QUARTZ_SAND",
-        "tier": 1
-    },
-    {
-        "id": "ITEM_IRON_ORE",
-        "tier": 1
-    },
-    {
-        "id": "ITEM_COPPER_ORE",
-        "tier": 1
-    },
-    {
-        "id": "ITEM_LIQUID_WATER",
-        "tier": 1,
-        "isLiquid": true
-    },
-    {
-        "id": "ITEM_PLANT_MOSS_1",
-        "tier": 1
-    },
-    {
-        "id": "ITEM_PLANT_MOSS_SEED_1",
-        "tier": 1
-    },
-    {
-        "id": "ITEM_PLANT_MOSS_2",
-        "tier": 1
-    },
-    {
-        "id": "ITEM_PLANT_MOSS_SEED_2",
-        "tier": 1
-    },
-    {
-        "id": "ITEM_PLANT_MOSS_3",
-        "tier": 1
-    },
-    {
-        "id": "ITEM_PLANT_MOSS_SEED_3",
-        "tier": 1
-    },
-    {
-        "id": "ITEM_PLANT_BBFLOWER_1",
-        "tier": 1
-    },
-    {
-        "id": "ITEM_PLANT_BBFLOWER_SEED_1",
-        "tier": 1
-    },
-    {
-        "id": "ITEM_PLANT_GRASS_1",
-        "tier": 1
-    },
-    {
-        "id": "ITEM_PLANT_GRASS_SEED_1",
-        "tier": 1
-    },
-    {
-        "id": "ITEM_PLANT_GRASS_2",
-        "tier": 1
-    },
-    {
-        "id": "ITEM_PLANT_GRASS_SEED_2",
-        "tier": 1
-    },
-    {
-        "id": "ITEM_PLANT_SP_1",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_PLANT_SP_2",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_PLANT_SP_3",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_PLANT_SP_4",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_PLANT_SP_SEED_1",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_PLANT_SP_SEED_2",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_PLANT_SP_SEED_3",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_PLANT_SP_SEED_4",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_PLANT_TUNDRA_WOOD",
-        "tier": 1
-    },
-    {
-        "id": "ITEM_CARBON_MTL",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_CRYSTAL_SHELL",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_QUARTZ_GLASS",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_IRON_NUGGET",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_COPPER_NUGGET",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_ORIGINIUM_POWDER",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_CARBON_POWDER",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_CRYSTAL_POWDER",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_QUARTZ_POWDER",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_IRON_POWDER",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_COPPER_POWDER",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_PLANT_MOSS_POWDER_3",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_PLANT_BBFLOWER_POWDER_1",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_ORIGINIUM_ENR_POWDER",
-        "tier": 3
-    },
-    {
-        "id": "ITEM_CARBON_ENR_POWDER",
-        "tier": 3
-    },
-    {
-        "id": "ITEM_CRYSTAL_ENR_POWDER",
-        "tier": 3
-    },
-    {
-        "id": "ITEM_QUARTZ_ENR_POWDER",
-        "tier": 3
-    },
-    {
-        "id": "ITEM_IRON_ENR_POWDER",
-        "tier": 3
-    },
-    {
-        "id": "ITEM_PLANT_MOSS_ENR_POWDER_1",
-        "tier": 3
-    },
-    {
-        "id": "ITEM_PLANT_MOSS_ENR_POWDER_2",
-        "tier": 3
-    },
-    {
-        "id": "ITEM_CARBON_ENR",
-        "tier": 3
-    },
-    {
-        "id": "ITEM_CRYSTAL_ENR",
-        "tier": 3
-    },
-    {
-        "id": "ITEM_QUARTZ_ENR",
-        "tier": 3
-    },
-    {
-        "id": "ITEM_IRON_ENR",
-        "tier": 3
-    },
-    {
-        "id": "ITEM_MUCK_XIRANITE_1",
-        "tier": 3
-    },
-    {
-        "id": "ITEM_FBOTTLE_GLASS_GRASS_1",
-        "tier": 2,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_GLASS_GRASS_2",
-        "tier": 2,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_GLASS_SEWAGE",
-        "tier": 2,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_GLASS_WATER",
-        "tier": 2,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_GLASS_XIRANITE",
-        "tier": 2,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_GLASS_XIRANITE_LOWPOLY",
-        "tier": 2,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_GLASS_XIRANITE_POLY",
-        "tier": 2,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_GLASS_BOTTLE",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_FBOTTLE_GLASSENR_GRASS_1",
-        "tier": 3,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_GLASSENR_GRASS_2",
-        "tier": 3,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_GLASSENR_SEWAGE",
-        "tier": 3,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_GLASSENR_WATER",
-        "tier": 3,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_GLASSENR_XIRANITE",
-        "tier": 3,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_GLASSENR_XIRANITE_LOWPOLY",
-        "tier": 3,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_GLASSENR_XIRANITE_POLY",
-        "tier": 3,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_GLASS_ENR_BOTTLE",
-        "tier": 3
-    },
-    {
-        "id": "ITEM_FBOTTLE_IRON_GRASS_1",
-        "tier": 2,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_IRON_GRASS_2",
-        "tier": 2,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_IRON_SEWAGE",
-        "tier": 2,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_IRON_WATER",
-        "tier": 2,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_IRON_XIRANITE",
-        "tier": 2,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_IRON_XIRANITE_LOWPOLY",
-        "tier": 2,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_IRON_XIRANITE_POLY",
-        "tier": 2,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_IRON_BOTTLE",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_FBOTTLE_IRONENR_GRASS_1",
-        "tier": 3,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_IRONENR_GRASS_2",
-        "tier": 3,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_IRONENR_SEWAGE",
-        "tier": 3,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_IRONENR_WATER",
-        "tier": 3,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_IRONENR_XIRANITE",
-        "tier": 3,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_IRONENR_XIRANITE_LOWPOLY",
-        "tier": 3,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_IRONENR_XIRANITE_POLY",
-        "tier": 3,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_IRON_ENR_BOTTLE",
-        "tier": 3
-    },
-    {
-        "id": "ITEM_COPPER_BOTTLE",
-        "tier": 3
-    },
-    {
-        "id": "ITEM_FBOTTLE_COPPER_GRASS_1",
-        "tier": 3,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_COPPER_GRASS_2",
-        "tier": 3,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_COPPER_SEWAGE",
-        "tier": 3,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_COPPER_WATER",
-        "tier": 3,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_COPPER_XIRANITE",
-        "tier": 3,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_COPPER_XIRANITE_LOWPOLY",
-        "tier": 3,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_FBOTTLE_COPPER_XIRANITE_POLY",
-        "tier": 3,
-        "asTarget": false
-    },
-    {
-        "id": "ITEM_XIRANITE_POWDER",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_XIRANITE_POLY",
-        "tier": 3
-    },
-    {
-        "id": "ITEM_PROC_BATTERY_1",
-        "tier": 3
-    },
-    {
-        "id": "ITEM_PROC_BATTERY_2",
-        "tier": 3
-    },
-    {
-        "id": "ITEM_PROC_BATTERY_3",
-        "tier": 4
-    },
-    {
-        "id": "ITEM_PROC_BATTERY_4",
-        "tier": 4
-    },
-    {
-        "id": "ITEM_PROC_BATTERY_5",
-        "tier": 4
-    },
-    {
-        "id": "ITEM_GLASS_CMPT",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_GLASS_ENR_CMPT",
-        "tier": 3
-    },
-    {
-        "id": "ITEM_IRON_CMPT",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_IRON_ENR_CMPT",
-        "tier": 3
-    },
-    {
-        "id": "ITEM_COPPER_CMPT",
-        "tier": 3
-    },
-    {
-        "id": "ITEM_EQUIP_SCRIPT_1",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_EQUIP_SCRIPT_2",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_EQUIP_SCRIPT_3",
-        "tier": 3
-    },
-    {
-        "id": "ITEM_EQUIP_SCRIPT_4",
-        "tier": 4
-    },
-    {
-        "id": "ITEM_EQUIP_SCRIPT_4_1",
-        "tier": 4
-    },
-    {
-        "id": "ITEM_LIQUID_SEWAGE",
-        "tier": 3,
-        "isLiquid": true
-    },
-    {
-        "id": "ITEM_LIQUID_PLANT_GRASS_1",
-        "tier": 3,
-        "isLiquid": true
-    },
-    {
-        "id": "ITEM_LIQUID_PLANT_GRASS_2",
-        "tier": 3,
-        "isLiquid": true
-    },
-    {
-        "id": "ITEM_LIQUID_XIRANITE",
-        "tier": 3,
-        "isLiquid": true
-    },
-    {
-        "id": "ITEM_LIQUID_XIRANITE_POLY",
-        "tier": 3,
-        "isLiquid": true
-    },
-    {
-        "id": "ITEM_LIQUID_XIRANITE_LOWPOLY",
-        "tier": 3,
-        "isLiquid": true
-    },
-    {
-        "id": "ITEM_BOTTLED_FOOD_1",
-        "tier": 3
-    },
-    {
-        "id": "ITEM_BOTTLED_FOOD_2",
-        "tier": 3
-    },
-    {
-        "id": "ITEM_BOTTLED_FOOD_3",
-        "tier": 4
-    },
-    {
-        "id": "ITEM_BOTTLED_FOOD_4",
-        "tier": 3
-    },
-    {
-        "id": "ITEM_BOTTLED_FOOD_5",
-        "tier": 4
-    },
-    {
-        "id": "ITEM_BOTTLED_REC_HP_1",
-        "tier": 3
-    },
-    {
-        "id": "ITEM_BOTTLED_REC_HP_2",
-        "tier": 3
-    },
-    {
-        "id": "ITEM_BOTTLED_REC_HP_3",
-        "tier": 4
-    },
-    {
-        "id": "ITEM_BOTTLED_REC_HP_4",
-        "tier": 3
-    },
-    {
-        "id": "ITEM_BOTTLED_REC_HP_5",
-        "tier": 4
-    },
-    {
-        "id": "ITEM_PLANT_MOSS_POWDER_1",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_PLANT_MOSS_POWDER_2",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_PLANT_GRASS_POWDER_1",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_PLANT_GRASS_POWDER_2",
-        "tier": 2
-    },
-    {
-        "id": "ITEM_PROC_BOMB_1",
-        "tier": 3
-    },
-    {
-        "id": "ITEM_MUCK_FECES_1",
-        "tier": 1
-    }
+  {
+    "id": "ITEM_ACTIVITY_XIRANITE_NUGGET",
+    "displayName": "Proto Xiranite",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_ACTIVITY_XIRANITE_BOX",
+    "displayName": "Proto Chubby Lung Shell",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_ACTIVITY_COPPER_XIRANITE_TOOL",
+    "displayName": "Proto Cuprium Frame",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_ACTIVITY_XIRANITE_ENR_NUGGET",
+    "displayName": "Proto Heavy Xiranite",
+    "tier": 4
+  },
+  {
+    "id": "ITEM_ACTIVITY_XIRANITE_ENR_BOX",
+    "displayName": "Proto Chubby Lung Heavy Shell",
+    "tier": 4
+  },
+  {
+    "id": "ITEM_ACTIVITY_COPPER_POLY_GAS",
+    "displayName": "Proto Xiran-Cuprium Gas",
+    "tier": 4,
+    "isGas": true
+  },
+  {
+    "id": "ITEM_ACTIVITY_COPPER_POLY",
+    "displayName": "Proto Xiran-Cuprium",
+    "tier": 4
+  },
+  {
+    "id": "ITEM_ACTIVITY_COPPER_POLY_CMPT",
+    "displayName": "Proto Xiran-Cuprium Part",
+    "tier": 4
+  },
+  {
+    "id": "ITEM_ACTIVITY_COPPER_POLY_TOOL",
+    "displayName": "Proto Xiran-Cuprium Frame",
+    "tier": 4
+  },
+  {
+    "id": "ITEM_ACTIVITY_XIRANITE_LUNG",
+    "displayName": "Xiranite Chubby Lung",
+    "tier": 4
+  },
+  {
+    "id": "ITEM_ACTIVITY_XIRANITE_ENR_LUNG",
+    "displayName": "Heavy Xiranite Chubby Lung",
+    "tier": 5
+  },
+  {
+    "id": "ITEM_ORIGINIUM_ORE",
+    "displayName": "Originium Ore",
+    "tier": 1
+  },
+  {
+    "id": "ITEM_QUARTZ_SAND",
+    "displayName": "Amethyst Ore",
+    "tier": 1
+  },
+  {
+    "id": "ITEM_IRON_ORE",
+    "displayName": "Ferrium Ore",
+    "tier": 1
+  },
+  {
+    "id": "ITEM_COPPER_ORE",
+    "displayName": "Cuprium Ore",
+    "tier": 1
+  },
+  {
+    "id": "ITEM_LIQUID_WATER",
+    "displayName": "Clean Water",
+    "tier": 1,
+    "isLiquid": true
+  },
+  {
+    "id": "ITEM_GAS_INERT",
+    "displayName": "Inergen",
+    "tier": 1,
+    "isGas": true
+  },
+  {
+    "id": "ITEM_LIQUID_ACID",
+    "displayName": "Precipitation Acid",
+    "tier": 1,
+    "isLiquid": true
+  },
+  {
+    "id": "ITEM_PLANT_MOSS_1",
+    "displayName": "Buckflower",
+    "tier": 1
+  },
+  {
+    "id": "ITEM_PLANT_MOSS_SEED_1",
+    "displayName": "Buckflower Seed",
+    "tier": 1
+  },
+  {
+    "id": "ITEM_PLANT_MOSS_2",
+    "displayName": "Citrome",
+    "tier": 1
+  },
+  {
+    "id": "ITEM_PLANT_MOSS_SEED_2",
+    "displayName": "Citrome Seed",
+    "tier": 1
+  },
+  {
+    "id": "ITEM_PLANT_MOSS_3",
+    "displayName": "Sandleaf",
+    "tier": 1
+  },
+  {
+    "id": "ITEM_PLANT_MOSS_SEED_3",
+    "displayName": "Sandleaf Seed",
+    "tier": 1
+  },
+  {
+    "id": "ITEM_PLANT_BBFLOWER_1",
+    "displayName": "Aketine",
+    "tier": 1
+  },
+  {
+    "id": "ITEM_PLANT_BBFLOWER_SEED_1",
+    "displayName": "Aketine Seed",
+    "tier": 1
+  },
+  {
+    "id": "ITEM_PLANT_GRASS_1",
+    "displayName": "Jincao",
+    "tier": 1
+  },
+  {
+    "id": "ITEM_PLANT_GRASS_SEED_1",
+    "displayName": "Jincao Seed",
+    "tier": 1
+  },
+  {
+    "id": "ITEM_PLANT_GRASS_2",
+    "displayName": "Yazhen",
+    "tier": 1
+  },
+  {
+    "id": "ITEM_PLANT_GRASS_SEED_2",
+    "displayName": "Yazhen Seeds",
+    "tier": 1
+  },
+  {
+    "id": "ITEM_PLANT_SP_1",
+    "displayName": "Reed Rye",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_PLANT_SP_2",
+    "displayName": "Tartpepper",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_PLANT_SP_3",
+    "displayName": "Redjade Ginseng",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_PLANT_SP_4",
+    "displayName": "Amber Rice",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_PLANT_SP_SEED_1",
+    "displayName": "Reed Rye Seeds",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_PLANT_SP_SEED_2",
+    "displayName": "Tartpepper Seeds",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_PLANT_SP_SEED_3",
+    "displayName": "Redjade Ginseng Seeds",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_PLANT_SP_SEED_4",
+    "displayName": "Amber Rice Seeds",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_PLANT_TUNDRA_WOOD",
+    "displayName": "Wood",
+    "tier": 1
+  },
+  {
+    "id": "ITEM_MUCK_FECES_1",
+    "displayName": "Burdo-Muck",
+    "tier": 1
+  },
+  {
+    "id": "ITEM_MUCK_XIRANITE_1",
+    "displayName": "Bumper-Rich",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_CARBON_MTL",
+    "displayName": "Carbon",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_CRYSTAL_SHELL",
+    "displayName": "Origocrust",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_QUARTZ_GLASS",
+    "displayName": "Amethyst Fiber",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_IRON_NUGGET",
+    "displayName": "Ferrium",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_COPPER_NUGGET",
+    "displayName": "Cuprium",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_ORIGINIUM_POWDER",
+    "displayName": "Originium Powder",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_CARBON_POWDER",
+    "displayName": "Carbon Powder",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_CRYSTAL_POWDER",
+    "displayName": "Origocrust Powder",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_QUARTZ_POWDER",
+    "displayName": "Amethyst Powder",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_IRON_POWDER",
+    "displayName": "Ferrium Powder",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_COPPER_POWDER",
+    "displayName": "Cuprium Powder",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_PLANT_MOSS_POWDER_1",
+    "displayName": "Buckflower Powder",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_PLANT_MOSS_POWDER_2",
+    "displayName": "Citrome Powder",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_PLANT_MOSS_POWDER_3",
+    "displayName": "Sandleaf Powder",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_PLANT_BBFLOWER_POWDER_1",
+    "displayName": "Aketine Powder",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_PLANT_GRASS_POWDER_1",
+    "displayName": "Jincao Powder",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_PLANT_GRASS_POWDER_2",
+    "displayName": "Yazhen Powder",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_ORIGINIUM_ENR_POWDER",
+    "displayName": "Dense Originium Powder",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_CARBON_ENR_POWDER",
+    "displayName": "Dense Carbon Powder",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_CRYSTAL_ENR_POWDER",
+    "displayName": "Dense Origocrust Powder",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_QUARTZ_ENR_POWDER",
+    "displayName": "Cryston Powder",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_IRON_ENR_POWDER",
+    "displayName": "Dense Ferrium Powder",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_PLANT_MOSS_ENR_POWDER_1",
+    "displayName": "Ground Buckflower Powder",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_PLANT_MOSS_ENR_POWDER_2",
+    "displayName": "Ground Citrome Powder",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_CARBON_ENR",
+    "displayName": "Stabilized Carbon",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_CRYSTAL_ENR",
+    "displayName": "Packed Origocrust",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_QUARTZ_ENR",
+    "displayName": "Cryston Fiber",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_IRON_ENR",
+    "displayName": "Steel",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_COPPER_ENR",
+    "displayName": "Hetonite",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_FBOTTLE_GLASS_ACID",
+    "displayName": "Amethyst Bottle",
+    "tier": 2,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_GLASS_COPPER",
+    "displayName": "Amethyst Bottle",
+    "tier": 2,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_GLASS_COPPER_ENR",
+    "displayName": "Amethyst Bottle",
+    "tier": 2,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_GLASS_GRASS_1",
+    "displayName": "Amethyst Bottle",
+    "tier": 2,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_GLASS_GRASS_2",
+    "displayName": "Amethyst Bottle",
+    "tier": 2,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_GLASS_SEWAGE",
+    "displayName": "Amethyst Bottle",
+    "tier": 2,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_GLASS_WATER",
+    "displayName": "Amethyst Bottle",
+    "tier": 2,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_GLASS_XIRANITE",
+    "displayName": "Amethyst Bottle",
+    "tier": 2,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_GLASS_XIRANITE_ENR",
+    "displayName": "Amethyst Bottle",
+    "tier": 2,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_GLASS_XIRANITE_LOWPOLY",
+    "displayName": "Amethyst Bottle",
+    "tier": 2,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_GLASS_XIRANITE_POLY",
+    "displayName": "Amethyst Bottle",
+    "tier": 2,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_GLASS_BOTTLE",
+    "displayName": "Amethyst Bottle",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_FBOTTLE_GLASSENR_ACID",
+    "displayName": "Cryston Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_GLASSENR_COPPER",
+    "displayName": "Cryston Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_GLASSENR_COPPER_ENR",
+    "displayName": "Cryston Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_GLASSENR_GRASS_1",
+    "displayName": "Cryston Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_GLASSENR_GRASS_2",
+    "displayName": "Cryston Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_GLASSENR_SEWAGE",
+    "displayName": "Cryston Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_GLASSENR_WATER",
+    "displayName": "Cryston Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_GLASSENR_XIRANITE",
+    "displayName": "Cryston Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_GLASSENR_XIRANITE_ENR",
+    "displayName": "Cryston Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_GLASSENR_XIRANITE_LOWPOLY",
+    "displayName": "Cryston Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_GLASSENR_XIRANITE_POLY",
+    "displayName": "Cryston Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_GLASS_ENR_BOTTLE",
+    "displayName": "Cryston Bottle",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_FBOTTLE_IRON_ACID",
+    "displayName": "Ferrium Bottle",
+    "tier": 2,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_IRON_COPPER",
+    "displayName": "Ferrium Bottle",
+    "tier": 2,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_IRON_COPPER_ENR",
+    "displayName": "Ferrium Bottle",
+    "tier": 2,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_IRON_GRASS_1",
+    "displayName": "Ferrium Bottle",
+    "tier": 2,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_IRON_GRASS_2",
+    "displayName": "Ferrium Bottle",
+    "tier": 2,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_IRON_SEWAGE",
+    "displayName": "Ferrium Bottle",
+    "tier": 2,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_IRON_WATER",
+    "displayName": "Ferrium Bottle",
+    "tier": 2,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_IRON_XIRANITE",
+    "displayName": "Ferrium Bottle",
+    "tier": 2,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_IRON_XIRANITE_ENR",
+    "displayName": "Ferrium Bottle",
+    "tier": 2,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_IRON_XIRANITE_LOWPOLY",
+    "displayName": "Ferrium Bottle",
+    "tier": 2,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_IRON_XIRANITE_POLY",
+    "displayName": "Ferrium Bottle",
+    "tier": 2,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_IRON_BOTTLE",
+    "displayName": "Ferrium Bottle",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_FBOTTLE_IRONENR_ACID",
+    "displayName": "Steel Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_IRONENR_COPPER",
+    "displayName": "Steel Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_IRONENR_COPPER_ENR",
+    "displayName": "Steel Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_IRONENR_GRASS_1",
+    "displayName": "Steel Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_IRONENR_GRASS_2",
+    "displayName": "Steel Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_IRONENR_SEWAGE",
+    "displayName": "Steel Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_IRONENR_WATER",
+    "displayName": "Steel Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_IRONENR_XIRANITE",
+    "displayName": "Steel Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_IRONENR_XIRANITE_ENR",
+    "displayName": "Steel Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_IRONENR_XIRANITE_LOWPOLY",
+    "displayName": "Steel Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_IRONENR_XIRANITE_POLY",
+    "displayName": "Steel Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_IRON_ENR_BOTTLE",
+    "displayName": "Steel Bottle",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_COPPER_BOTTLE",
+    "displayName": "Cuprium Bottle",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_FBOTTLE_COPPER_ACID",
+    "displayName": "Cuprium Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_COPPER_COPPER",
+    "displayName": "Cuprium Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_COPPER_COPPER_ENR",
+    "displayName": "Cuprium Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_COPPER_GRASS_1",
+    "displayName": "Cuprium Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_COPPER_GRASS_2",
+    "displayName": "Cuprium Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_COPPER_SEWAGE",
+    "displayName": "Cuprium Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_COPPER_WATER",
+    "displayName": "Cuprium Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_COPPER_XIRANITE",
+    "displayName": "Cuprium Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_COPPER_XIRANITE_ENR",
+    "displayName": "Cuprium Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_COPPER_XIRANITE_LOWPOLY",
+    "displayName": "Cuprium Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_COPPER_XIRANITE_POLY",
+    "displayName": "Cuprium Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_COPPER_JAR",
+    "displayName": "Cuprium Canister",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_GASJAR_COPPER_GAS_ACID",
+    "displayName": "Cuprium Canister",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_GASJAR_COPPER_GAS_COPPER",
+    "displayName": "Cuprium Canister",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_GASJAR_COPPER_GAS_COPPER_ENR",
+    "displayName": "Cuprium Canister",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_GASJAR_COPPER_GAS_COPPER_ENR2",
+    "displayName": "Cuprium Canister",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_GASJAR_COPPER_GAS_INERT",
+    "displayName": "Cuprium Canister",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_GASJAR_COPPER_GAS_WATER",
+    "displayName": "Cuprium Canister",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_GASJAR_COPPER_GAS_XIRANITE",
+    "displayName": "Cuprium Canister",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_GASJAR_COPPER_GAS_XIRANITE_ENR",
+    "displayName": "Cuprium Canister",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_COPPER_ENR_BOTTLE",
+    "displayName": "Hetonite Bottle",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_FBOTTLE_COPPERENR_ACID",
+    "displayName": "Hetonite Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_COPPERENR_COPPER",
+    "displayName": "Hetonite Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_COPPERENR_COPPER_ENR",
+    "displayName": "Hetonite Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_COPPERENR_GRASS_1",
+    "displayName": "Hetonite Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_COPPERENR_GRASS_2",
+    "displayName": "Hetonite Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_COPPERENR_SEWAGE",
+    "displayName": "Hetonite Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_COPPERENR_WATER",
+    "displayName": "Hetonite Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_COPPERENR_XIRANITE",
+    "displayName": "Hetonite Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_COPPERENR_XIRANITE_ENR",
+    "displayName": "Hetonite Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_COPPERENR_XIRANITE_LOWPOLY",
+    "displayName": "Hetonite Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_FBOTTLE_COPPERENR_XIRANITE_POLY",
+    "displayName": "Hetonite Bottle",
+    "tier": 3,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_XIRANITE_POWDER",
+    "displayName": "Xiranite",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_XIRANITE_ENR_POWDER",
+    "displayName": "Heavy Xiranite",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_COPPER_ENR2",
+    "displayName": "Pyrrolite",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_XIRANITE_POLY",
+    "displayName": "Xircon",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_FILTER_CORE",
+    "displayName": "Separator Core",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_LIQUID_SEWAGE",
+    "displayName": "Sewage",
+    "tier": 3,
+    "isLiquid": true
+  },
+  {
+    "id": "ITEM_LIQUID_PLANT_GRASS_1",
+    "displayName": "Jincao Solution",
+    "tier": 3,
+    "isLiquid": true
+  },
+  {
+    "id": "ITEM_LIQUID_PLANT_GRASS_2",
+    "displayName": "Yazhen Solution",
+    "tier": 3,
+    "isLiquid": true
+  },
+  {
+    "id": "ITEM_LIQUID_XIRANITE",
+    "displayName": "Liquid Xiranite",
+    "tier": 3,
+    "isLiquid": true
+  },
+  {
+    "id": "ITEM_LIQUID_XIRANITE_ENR",
+    "displayName": "Liquid Heavy Xiranite",
+    "tier": 3,
+    "isLiquid": true
+  },
+  {
+    "id": "ITEM_LIQUID_XIRANITE_POLY",
+    "displayName": "Xircon Effluent",
+    "tier": 3,
+    "isLiquid": true
+  },
+  {
+    "id": "ITEM_LIQUID_XIRANITE_LOWPOLY",
+    "displayName": "Inert Xircon Effluent",
+    "tier": 3,
+    "isLiquid": true
+  },
+  {
+    "id": "ITEM_LIQUID_COPPER",
+    "displayName": "Cuprium Solution",
+    "tier": 3,
+    "isLiquid": true
+  },
+  {
+    "id": "ITEM_LIQUID_COPPER_ENR",
+    "displayName": "Hetonite Solution",
+    "tier": 3,
+    "isLiquid": true
+  },
+  {
+    "id": "ITEM_GAS_WATER",
+    "displayName": "Aquagen",
+    "tier": 2,
+    "isGas": true
+  },
+  {
+    "id": "ITEM_GAS_ACID",
+    "displayName": "Acridgen",
+    "tier": 2,
+    "isGas": true
+  },
+  {
+    "id": "ITEM_GAS_XIRANITE",
+    "displayName": "Xiragen",
+    "tier": 3,
+    "isGas": true
+  },
+  {
+    "id": "ITEM_GAS_XIRANITE_ENR",
+    "displayName": "Heavy Xiragen",
+    "tier": 3,
+    "isGas": true
+  },
+  {
+    "id": "ITEM_GAS_COPPER",
+    "displayName": "Cuprium Gas",
+    "tier": 3,
+    "isGas": true
+  },
+  {
+    "id": "ITEM_GAS_COPPER_ENR",
+    "displayName": "Hetonite Gas",
+    "tier": 3,
+    "isGas": true
+  },
+  {
+    "id": "ITEM_GAS_COPPER_ENR2",
+    "displayName": "Pyrrolite Gas",
+    "tier": 4,
+    "isGas": true
+  },
+  {
+    "id": "ITEM_BOTTLED_FOOD_1",
+    "displayName": "Canned Citrome [C]",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_BOTTLED_FOOD_2",
+    "displayName": "Canned Citrome [B]",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_BOTTLED_FOOD_3",
+    "displayName": "Canned Citrome [A]",
+    "tier": 4
+  },
+  {
+    "id": "ITEM_BOTTLED_FOOD_4",
+    "displayName": "Jincao Drink",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_BOTTLED_FOOD_5",
+    "displayName": "Jincao Tea",
+    "tier": 4
+  },
+  {
+    "id": "ITEM_BOTTLED_REC_HP_1",
+    "displayName": "Buck Capsule [C]",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_BOTTLED_REC_HP_2",
+    "displayName": "Buck Capsule [B]",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_BOTTLED_REC_HP_3",
+    "displayName": "Buck Capsule [A]",
+    "tier": 4
+  },
+  {
+    "id": "ITEM_BOTTLED_REC_HP_4",
+    "displayName": "Yazhen Syringe [C]",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_BOTTLED_REC_HP_5",
+    "displayName": "Yazhen Syringe [A]",
+    "tier": 4
+  },
+  {
+    "id": "ITEM_PROC_BOMB_1",
+    "displayName": "Industrial Explosive",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_PROC_BATTERY_1",
+    "displayName": "LC Valley Battery",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_PROC_BATTERY_2",
+    "displayName": "SC Valley Battery",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_PROC_BATTERY_3",
+    "displayName": "HC Valley Battery",
+    "tier": 4
+  },
+  {
+    "id": "ITEM_PROC_BATTERY_4",
+    "displayName": "LC Wuling Battery",
+    "tier": 4
+  },
+  {
+    "id": "ITEM_PROC_BATTERY_5",
+    "displayName": "SC Wuling Battery",
+    "tier": 4
+  },
+  {
+    "id": "ITEM_GLASS_CMPT",
+    "displayName": "Amethyst Part",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_GLASS_ENR_CMPT",
+    "displayName": "Cryston Part",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_IRON_CMPT",
+    "displayName": "Ferrium Part",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_IRON_ENR_CMPT",
+    "displayName": "Steel Part",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_COPPER_CMPT",
+    "displayName": "Cuprium Part",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_COPPER_ENR_CMPT",
+    "displayName": "Hetonite Part",
+    "tier": 4
+  },
+  {
+    "id": "ITEM_COPPER_ENR2_CMPT",
+    "displayName": "Pyrrolite Part",
+    "tier": 4
+  },
+  {
+    "id": "ITEM_EQUIP_SCRIPT_1",
+    "displayName": "Amethyst Component",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_EQUIP_SCRIPT_2",
+    "displayName": "Ferrium Component",
+    "tier": 2
+  },
+  {
+    "id": "ITEM_EQUIP_SCRIPT_3",
+    "displayName": "Cryston Component",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_EQUIP_SCRIPT_4",
+    "displayName": "Xiranite Component",
+    "tier": 4
+  },
+  {
+    "id": "ITEM_EQUIP_SCRIPT_4_1",
+    "displayName": "Cuprium Component",
+    "tier": 4
+  },
+  {
+    "id": "ITEM_EQUIP_SCRIPT_4_2",
+    "displayName": "Hetonite Component",
+    "tier": 4
+  },
+  {
+    "id": "ITEM_EQUIP_SCRIPT_4_3",
+    "displayName": "Pyrrolite Component",
+    "tier": 4
+  },
+  {
+    "id": "ITEM_ACTIVITY_XIRANITE_BOTTLE",
+    "displayName": "Experimental Xiranite Bottle",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_ACTIVITY_XIRANITE_CMPT",
+    "displayName": "Experimental Xiranite Part",
+    "tier": 3
+  },
+  {
+    "id": "ITEM_ACTIVITY_XIRANITE_ENR_BOTTLE",
+    "displayName": "Experimental Heavy Xiranite Bottle",
+    "tier": 4
+  },
+  {
+    "id": "ITEM_FBOTTLE_XIRANENR_GRASS_2",
+    "displayName": "Experimental Heavy Xiranite Bottle",
+    "tier": 4,
+    "asTarget": false
+  },
+  {
+    "id": "ITEM_ACTIVITY_XIRANITE_ENR_CMPT",
+    "displayName": "Experimental Heavy Xiranite Part",
+    "tier": 4
+  },
+  {
+    "id": "ITEM_ACTIVITY_XIRANITE_ENR_TOOL",
+    "displayName": "Experimental Xiran-Hue Atomizer",
+    "tier": 4
+  },
+  {
+    "id": "ITEM_ACTIVITY_XIRANITE_HULU",
+    "displayName": "Xiranite Gourd",
+    "tier": 4
+  },
+  {
+    "id": "ITEM_ACTIVITY_XIRANITE_ENR_HULU",
+    "displayName": "Xiranite Jade Gourd",
+    "tier": 5
+  }
 ]

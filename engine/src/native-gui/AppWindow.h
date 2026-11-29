@@ -49,9 +49,15 @@ public:
         int connectingSrcNodeIdx = -1;
         int connectingSrcPortIdx = -1;
         bool connectingSrcIsOutput = false;
+        TransportKind connectingSrcKind = TransportKind::Conveyor;
 
         void clearDrag() { draggedNodeIdx = -1; dragOffset = {0, 0}; }
-        void clearConnect() { connectingSrcNodeIdx = -1; connectingSrcPortIdx = -1; connectingSrcIsOutput = false; }
+        void clearConnect() {
+            connectingSrcNodeIdx = -1;
+            connectingSrcPortIdx = -1;
+            connectingSrcIsOutput = false;
+            connectingSrcKind = TransportKind::Conveyor;
+        }
     } interact;
 
     struct ConnectRequest {

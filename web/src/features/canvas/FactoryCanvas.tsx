@@ -350,8 +350,16 @@ export function FactoryCanvas({
 
     if (drag.mode === 'connect') {
       overlayRef.current.pointerGrid = { gx, gy };
+      const from = overlayRef.current.connectingFrom;
       const hit = hitTestTopmost(sessionRef.current.nodes, gx, gy, facilityMap, catalog.constants);
-      overlayRef.current.hoveredPort = hit.port;
+      overlayRef.current.hoveredPort =
+        hit.port &&
+        from &&
+        hit.port.nodeId !== from.nodeId &&
+        hit.port.isOutput !== from.isOutput &&
+        hit.port.kind === from.kind
+          ? hit.port
+          : null;
       scheduleRender();
       return;
     }
@@ -402,7 +410,7 @@ export function FactoryCanvas({
       const nodes = sessionRef.current.nodes;
       for (let i = nodes.length - 1; i >= 0; i--) {
         const n = nodes[i];
-        const portIdx = hitTestPort(n, gx, gy, targetOutput, facilityMap, catalog.constants);
+        const portIdx = hitTestPort(n, gx, gy, targetOutput, facilityMap, catalog.constants, from.kind);
         if (portIdx !== -1) {
           dstNodeId = n.id;
           dstPortIdx = portIdx;

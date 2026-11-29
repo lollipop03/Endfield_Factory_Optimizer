@@ -12,14 +12,15 @@
 
 /** @brief Stores the result of a single A* orthogonal path. */
 struct RoutedNet {
-    int netIdx;
+    int netIdx = -1;
     std::vector<Port> path;
-    bool success;
+    bool success = false;
     int length = 0;
     int bends = 0;
     int intersections = 0;
     int srcPortIdx = -1;
     int dstPortIdx = -1;
+    TransportKind transport = TransportKind::Conveyor;
 };
 
 /** @brief Cache key for route results based on net and endpoint configurations. */
@@ -31,13 +32,15 @@ struct RouteCacheKey {
     int dstPortIdx;
     int gridW;
     int gridH;
-    
+    uint8_t transport = 0;
+
     bool operator==(const RouteCacheKey& other) const {
         return netIdx == other.netIdx &&
                srcX == other.srcX && srcY == other.srcY && srcRot == other.srcRot &&
                dstX == other.dstX && dstY == other.dstY && dstRot == other.dstRot &&
                srcPortIdx == other.srcPortIdx && dstPortIdx == other.dstPortIdx &&
-               gridW == other.gridW && gridH == other.gridH;
+               gridW == other.gridW && gridH == other.gridH &&
+               transport == other.transport;
     }
 };
 
@@ -57,10 +60,11 @@ namespace std {
             size_t h9 = std::hash<int>{}(k.dstPortIdx);
             size_t h10 = std::hash<int>{}(k.gridW);
             size_t h11 = std::hash<int>{}(k.gridH);
-            
-            return h1 ^ (h2 << 1) ^ (h3 << 2) ^ (h4 << 3) ^ 
+            size_t h12 = std::hash<uint8_t>{}(k.transport);
+
+            return h1 ^ (h2 << 1) ^ (h3 << 2) ^ (h4 << 3) ^
                    (h5 << 4) ^ (h6 << 5) ^ (h7 << 6) ^
-                   (h8 << 7) ^ (h9 << 8) ^ (h10 << 9) ^ (h11 << 10);
+                   (h8 << 7) ^ (h9 << 8) ^ (h10 << 9) ^ (h11 << 10) ^ (h12 << 11);
         }
     };
 }

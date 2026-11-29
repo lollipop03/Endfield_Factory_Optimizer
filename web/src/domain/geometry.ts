@@ -34,6 +34,6 @@ export function getNodeWorldPorts(node: FacilityNode, locals: Port[]): Port[] {
       rdx = p.dy;
       rdy = -p.dx;
     }
-    return { x: x + rx, y: y + ry, dx: rdx, dy: rdy };
+    return { x: x + rx, y: y + ry, dx: rdx, dy: rdy, kind: p.kind };
   });
 }

@@ -6,6 +6,7 @@ import {
   type FacilityNode,
   type FacilityType,
   type Port,
+  type TransportKind,
 } from '@/domain';
 
 export const CELL_SIZE = 24;
@@ -21,6 +22,7 @@ export interface PortHit {
   nodeId: number;
   portIdx: number;
   isOutput: boolean;
+  kind: TransportKind;
 }
 
 export function screenToWorld(
@@ -52,7 +54,12 @@ export function isCompactLogisticsJunction(
   constants: CatalogConstants,
 ): boolean {
   const isJunction =
-    node.typeId === constants.logConvergerId || node.typeId === constants.logSplitterId;
+    node.typeId === constants.logConvergerId ||
+    node.typeId === constants.logSplitterId ||
+    node.typeId === constants.logConditionerId ||
+    node.typeId === constants.logPipeConvergerId ||
+    node.typeId === constants.logPipeSplitterId ||
+    node.typeId === constants.logPipeConditionerId;
   return isJunction && getNodeWidth(node) === 1 && getNodeHeight(node) === 1;
 }
 
@@ -104,6 +111,7 @@ export function hitTestPort(
   isOutput: boolean,
   facilityMap: Map<string, FacilityType>,
   constants: CatalogConstants,
+  requiredKind?: TransportKind,
 ): number {
   const ports = isOutput
     ? getWorldOutputsForNode(node, facilityMap)
@@ -111,6 +119,7 @@ export function hitTestPort(
   const r = getPortHitRadiusCells(node, constants);
   const r2 = r * r;
   for (let i = 0; i < ports.length; i++) {
+    if (requiredKind && ports[i].kind !== requiredKind) continue;
     const { cx, cy } = getPortCenter(node, ports[i], constants);
     const dx = gx - cx;
     const dy = gy - cy;
@@ -132,11 +141,19 @@ export function hitTestTopmost(
     const node = nodes[i];
     const outIdx = hitTestPort(node, gx, gy, true, facilityMap, constants);
     if (outIdx !== -1) {
-      return { port: { nodeId: node.id, portIdx: outIdx, isOutput: true }, nodeId: node.id };
+      const outs = getWorldOutputsForNode(node, facilityMap);
+      return {
+        port: { nodeId: node.id, portIdx: outIdx, isOutput: true, kind: outs[outIdx].kind },
+        nodeId: node.id,
+      };
     }
     const inIdx = hitTestPort(node, gx, gy, false, facilityMap, constants);
     if (inIdx !== -1) {
-      return { port: { nodeId: node.id, portIdx: inIdx, isOutput: false }, nodeId: node.id };
+      const ins = getWorldInputsForNode(node, facilityMap);
+      return {
+        port: { nodeId: node.id, portIdx: inIdx, isOutput: false, kind: ins[inIdx].kind },
+        nodeId: node.id,
+      };
     }
     const w = getNodeWidth(node);
     const h = getNodeHeight(node);

@@ -98,9 +98,18 @@ struct WolongAttachmentAnalysis {
     return static_cast<int>(PYLON_RANGE) - 1;
 }
 
+/** @brief Returns wireless power supply reach (in cells) for a facility node, or 0 if not a pylon. */
+[[nodiscard]] inline int getNodePowerSupplyReach(const FacilityNode& node) {
+    if (const auto* ft = GameData::instance().getFacilityType(node.typeId)) {
+        if (ft->powerSupplyReach > 0) return ft->powerSupplyReach;
+    }
+    return isPowerPylonType(node.typeId) ? getPylonReach() : 0;
+}
+
 /** @brief Returns true if the facility footprint overlaps the pylon's electrical coverage field. */
 [[nodiscard]] inline bool isNodePoweredByPylon(const FacilityNode& node, const FacilityNode& pylon) {
-    const int reach = getPylonReach();
+    const int reach = getNodePowerSupplyReach(pylon);
+    if (reach <= 0) return false;
     FacilityNode rangeNode;
     rangeNode.x = pylon.x - reach;
     rangeNode.y = pylon.y - reach;
@@ -350,23 +359,27 @@ struct WolongAttachmentAnalysis {
                static_cast<uint64_t>(static_cast<uint32_t>(by));
     };
 
+    int maxReach = getPylonReach();
     for (const auto& n : nodes) {
-        if (n.typeId != PYLON_ID) continue;
+        const int reach = getNodePowerSupplyReach(n);
+        if (reach <= 0) continue;
+        maxReach = std::max(maxReach, reach);
         const int cx = n.x + n.getW() / 2;
         const int cy = n.y + n.getH() / 2;
         pylonBuckets[key(floorDiv(cx, kCellSize), floorDiv(cy, kCellSize))].push_back(&n);
     }
 
+    const int queryExpand = maxReach + 1;
     for (const auto& n : nodes) {
-        if (n.typeId == PYLON_ID) continue;
+        if (getNodePowerSupplyReach(n) > 0) continue;
         const auto* ft = GameData::instance().getFacilityType(n.typeId);
         if (!ft || ft->powerConsumption <= 0) continue;
 
         bool powered = false;
-        const int queryMinX = floorDiv(n.x - static_cast<int>(PYLON_RANGE), kCellSize);
-        const int queryMaxX = floorDiv(n.x + n.getW() + static_cast<int>(PYLON_RANGE), kCellSize);
-        const int queryMinY = floorDiv(n.y - static_cast<int>(PYLON_RANGE), kCellSize);
-        const int queryMaxY = floorDiv(n.y + n.getH() + static_cast<int>(PYLON_RANGE), kCellSize);
+        const int queryMinX = floorDiv(n.x - queryExpand, kCellSize);
+        const int queryMaxX = floorDiv(n.x + n.getW() + queryExpand, kCellSize);
+        const int queryMinY = floorDiv(n.y - queryExpand, kCellSize);
+        const int queryMaxY = floorDiv(n.y + n.getH() + queryExpand, kCellSize);
 
         for (int by = queryMinY; by <= queryMaxY && !powered; ++by) {
             for (int bx = queryMinX; bx <= queryMaxX && !powered; ++bx) {

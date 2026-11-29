@@ -189,18 +189,23 @@ function drawFacilities(
 
   // Draw pylon supply ranges underneath facility bodies so labels remain legible
   for (const n of nodes) {
-    if (n.typeId !== constants.pylonId) continue;
-    const cx = n.x + getNodeWidth(n) / 2;
-    const cy = n.y + getNodeHeight(n) / 2;
-    const range = constants.pylonRange;
-    const x = (cx - range) * CELL_SIZE;
-    const y = (cy - range) * CELL_SIZE;
-    const size = range * 2 * CELL_SIZE;
+    const ft = facilityMap.get(n.typeId);
+    const reach =
+      ft && ft.powerSupplyReach > 0
+        ? ft.powerSupplyReach
+        : n.typeId === constants.pylonId || n.typeId === constants.xiranitePylonId
+          ? constants.pylonRange - 1
+          : 0;
+    if (reach <= 0) continue;
+    const x = (n.x - reach) * CELL_SIZE;
+    const y = (n.y - reach) * CELL_SIZE;
+    const rw = (getNodeWidth(n) + 2 * reach) * CELL_SIZE;
+    const rh = (getNodeHeight(n) + 2 * reach) * CELL_SIZE;
     ctx.fillStyle = 'rgba(80, 160, 255, 0.14)';
-    ctx.fillRect(x, y, size, size);
+    ctx.fillRect(x, y, rw, rh);
     ctx.strokeStyle = 'rgba(100, 200, 255, 0.58)';
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(x, y, size, size);
+    ctx.strokeRect(x, y, rw, rh);
   }
 
   for (const n of nodes) {
@@ -218,40 +223,71 @@ function drawFacilities(
     ctx.lineWidth = selected ? 2.5 : 1.5;
     ctx.strokeRect(px, py, w, h);
 
-    // Ports
+    // Ports: square markers for conveyor belts, circular markers for water/fluid pipes
     const portSizeCells = getPortGuiSizeCells(n, constants);
     const portSizePx = portSizeCells * CELL_SIZE;
 
+    const drawPortMarker = (
+      cx: number,
+      cy: number,
+      isOutput: boolean,
+      isPipe: boolean,
+      hovered: boolean,
+      dimmed: boolean,
+    ) => {
+      const alphaFill = dimmed ? 0.14 : hovered ? 0.86 : 0.48;
+      const alphaStroke = dimmed ? 0.25 : 0.95;
+      if (isPipe) {
+        const radius = portSizePx * 0.42;
+        ctx.fillStyle = isOutput
+          ? `rgba(59, 130, 246, ${alphaFill})`
+          : `rgba(34, 211, 238, ${alphaFill})`;
+        ctx.strokeStyle = isOutput
+          ? `rgba(96, 165, 250, ${alphaStroke})`
+          : `rgba(103, 232, 249, ${alphaStroke})`;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(cx * CELL_SIZE, cy * CELL_SIZE, radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        const tx = (cx - portSizeCells / 2) * CELL_SIZE;
+        const ty = (cy - portSizeCells / 2) * CELL_SIZE;
+        ctx.fillStyle = isOutput
+          ? `rgba(220, 80, 80, ${alphaFill})`
+          : `rgba(80, 220, 80, ${alphaFill})`;
+        ctx.strokeStyle = isOutput
+          ? `rgba(255, 70, 70, ${alphaStroke})`
+          : `rgba(60, 255, 60, ${alphaStroke})`;
+        ctx.lineWidth = 1.25;
+        ctx.fillRect(tx, ty, portSizePx, portSizePx);
+        ctx.strokeRect(tx, ty, portSizePx, portSizePx);
+      }
+    };
+
+    const connecting = overlay.connectingFrom;
     const inPorts = getWorldInputsForNode(n, facilityMap);
     for (let i = 0; i < inPorts.length; i++) {
+      const p = inPorts[i];
       const hovered =
         overlay.hoveredPort?.nodeId === n.id &&
         overlay.hoveredPort.portIdx === i &&
         !overlay.hoveredPort.isOutput;
-      const { cx, cy } = getPortCenter(n, inPorts[i], constants);
-      const tx = (cx - portSizeCells / 2) * CELL_SIZE;
-      const ty = (cy - portSizeCells / 2) * CELL_SIZE;
-      ctx.fillStyle = hovered ? 'rgba(80, 230, 80, 0.82)' : 'rgba(80, 220, 80, 0.42)';
-      ctx.fillRect(tx, ty, portSizePx, portSizePx);
-      ctx.strokeStyle = 'rgba(60, 255, 60, 0.9)';
-      ctx.lineWidth = 1.25;
-      ctx.strokeRect(tx, ty, portSizePx, portSizePx);
+      const dimmed = Boolean(connecting && (!connecting.isOutput || connecting.kind !== p.kind));
+      const { cx, cy } = getPortCenter(n, p, constants);
+      drawPortMarker(cx, cy, false, p.kind === 'pipe', hovered, dimmed);
     }
 
     const outPorts = getWorldOutputsForNode(n, facilityMap);
     for (let i = 0; i < outPorts.length; i++) {
+      const p = outPorts[i];
       const hovered =
         overlay.hoveredPort?.nodeId === n.id &&
         overlay.hoveredPort.portIdx === i &&
         overlay.hoveredPort.isOutput;
-      const { cx, cy } = getPortCenter(n, outPorts[i], constants);
-      const tx = (cx - portSizeCells / 2) * CELL_SIZE;
-      const ty = (cy - portSizeCells / 2) * CELL_SIZE;
-      ctx.fillStyle = hovered ? 'rgba(235, 80, 80, 0.82)' : 'rgba(220, 80, 80, 0.42)';
-      ctx.fillRect(tx, ty, portSizePx, portSizePx);
-      ctx.strokeStyle = 'rgba(255, 70, 70, 0.9)';
-      ctx.lineWidth = 1.25;
-      ctx.strokeRect(tx, ty, portSizePx, portSizePx);
+      const dimmed = Boolean(connecting && (connecting.isOutput || connecting.kind !== p.kind));
+      const { cx, cy } = getPortCenter(n, p, constants);
+      drawPortMarker(cx, cy, true, p.kind === 'pipe', hovered, dimmed);
     }
 
     // Label (skip verbose labels on tiny 1x1 logistics blocks)
@@ -319,7 +355,8 @@ function drawConnections(
     }
 
     if (success) {
-      ctx.strokeStyle = 'rgba(255, 255, 110, 0.28)';
+      ctx.strokeStyle =
+        net.transport === 'pipe' ? 'rgba(56, 200, 255, 0.34)' : 'rgba(255, 255, 110, 0.28)';
       ctx.lineWidth = 1.25;
       ctx.beginPath();
       ctx.moveTo(sx, sy);
@@ -352,7 +389,10 @@ function drawConnections(
       const port = ports[overlay.connectingFrom.portIdx];
       if (port) {
         const c = getPortCenter(srcNode, port, constants);
-        ctx.strokeStyle = 'rgba(100, 205, 255, 0.85)';
+        ctx.strokeStyle =
+          overlay.connectingFrom.kind === 'pipe'
+            ? 'rgba(40, 210, 255, 0.92)'
+            : 'rgba(170, 255, 110, 0.88)';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(c.cx * CELL_SIZE, c.cy * CELL_SIZE);
@@ -364,30 +404,39 @@ function drawConnections(
 }
 
 function drawRoutes(ctx: CanvasRenderingContext2D, state: SessionState): void {
-  ctx.strokeStyle = 'rgba(0, 255, 120, 0.8)';
-  ctx.fillStyle = 'rgba(0, 210, 100, 0.95)';
-  ctx.lineWidth = 4;
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
-  for (const rNet of state.routedNets) {
-    if (!rNet.success || rNet.path.length < 2) continue;
+  const drawLayer = (isPipeLayer: boolean) => {
+    // Wider ground conveyor belts render underneath narrower overhead water pipes.
+    ctx.strokeStyle = isPipeLayer ? 'rgba(40, 205, 255, 0.95)' : 'rgba(0, 225, 115, 0.78)';
+    ctx.fillStyle = isPipeLayer ? 'rgba(125, 235, 255, 0.98)' : 'rgba(0, 195, 95, 0.92)';
+    ctx.lineWidth = isPipeLayer ? 3.2 : 6.4;
+    const jointRadius = isPipeLayer ? 2.1 : 3.2;
 
-    ctx.beginPath();
-    ctx.moveTo((rNet.path[0][0] + 0.5) * CELL_SIZE, (rNet.path[0][1] + 0.5) * CELL_SIZE);
-    for (let i = 1; i < rNet.path.length; i++) {
-      ctx.lineTo((rNet.path[i][0] + 0.5) * CELL_SIZE, (rNet.path[i][1] + 0.5) * CELL_SIZE);
-    }
-    ctx.stroke();
+    for (const rNet of state.routedNets) {
+      if (!rNet.success || rNet.path.length < 2) continue;
+      if ((rNet.transport === 'pipe') !== isPipeLayer) continue;
 
-    for (let i = 0; i < rNet.path.length; i++) {
-      const px = (rNet.path[i][0] + 0.5) * CELL_SIZE;
-      const py = (rNet.path[i][1] + 0.5) * CELL_SIZE;
       ctx.beginPath();
-      ctx.arc(px, py, 2.3, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.moveTo((rNet.path[0][0] + 0.5) * CELL_SIZE, (rNet.path[0][1] + 0.5) * CELL_SIZE);
+      for (let i = 1; i < rNet.path.length; i++) {
+        ctx.lineTo((rNet.path[i][0] + 0.5) * CELL_SIZE, (rNet.path[i][1] + 0.5) * CELL_SIZE);
+      }
+      ctx.stroke();
+
+      for (let i = 0; i < rNet.path.length; i++) {
+        const px = (rNet.path[i][0] + 0.5) * CELL_SIZE;
+        const py = (rNet.path[i][1] + 0.5) * CELL_SIZE;
+        ctx.beginPath();
+        ctx.arc(px, py, jointRadius, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
-  }
+  };
+
+  drawLayer(false); // Pass 1: Conveyor belts underneath (wider)
+  drawLayer(true);  // Pass 2: Water pipes on top (narrower)
 }
 
 function drawDragPreview(

@@ -152,7 +152,7 @@ public:
                 rx = ly; ry = baseW - 1 - lx; 
                 rdx = p.dy; rdy = -p.dx;
             }
-            res.push_back({x + rx, y + ry, rdx, rdy});
+            res.push_back({x + rx, y + ry, rdx, rdy, p.kind});
         }
         return res;
     }

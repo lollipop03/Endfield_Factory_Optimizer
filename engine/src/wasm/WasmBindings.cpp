@@ -24,7 +24,13 @@ using namespace OptimizerHelpers;
 namespace {
 
 json portToJson(const Port& p) {
-    return json{{"x", p.x}, {"y", p.y}, {"dx", p.dx}, {"dy", p.dy}};
+    return json{
+        {"x", p.x},
+        {"y", p.y},
+        {"dx", p.dx},
+        {"dy", p.dy},
+        {"kind", transportKindToString(p.kind)}
+    };
 }
 
 json portsToJson(const std::vector<Port>& ports) {
@@ -81,11 +87,16 @@ public:
                 {"id", ft.id},
                 {"displayName", ft.displayName},
                 {"powerConsumption", ft.powerConsumption},
+                {"powerSupplyReach", ft.powerSupplyReach},
                 {"tier", ft.tier},
                 {"gridW", ft.gridW},
                 {"gridH", ft.gridH},
                 {"inputPorts", portsToJson(ft.inputPorts)},
-                {"outputPorts", portsToJson(ft.outputPorts)}
+                {"outputPorts", portsToJson(ft.outputPorts)},
+                {"conveyorInputPorts", portsToJson(ft.conveyorInputPorts)},
+                {"conveyorOutputPorts", portsToJson(ft.conveyorOutputPorts)},
+                {"waterPipeInputPorts", portsToJson(ft.waterPipeInputPorts)},
+                {"waterPipeOutputPorts", portsToJson(ft.waterPipeOutputPorts)}
             });
         }
 
@@ -93,10 +104,16 @@ public:
             {"facilities", std::move(facilities)},
             {"constants", {
                 {"pylonId", PYLON_ID},
+                {"xiranitePylonId", XIRANITE_PYLON_ID},
                 {"pylonRange", PYLON_RANGE},
                 {"logBridgeId", LOG_BRIDGE_ID},
                 {"logConvergerId", LOG_CONVERGER_ID},
                 {"logSplitterId", LOG_SPLITTER_ID},
+                {"logConditionerId", LOG_CONDITIONER_ID},
+                {"logPipeBridgeId", LOG_PIPE_BRIDGE_ID},
+                {"logPipeConvergerId", LOG_PIPE_CONVERGER_ID},
+                {"logPipeSplitterId", LOG_PIPE_SPLITTER_ID},
+                {"logPipeConditionerId", LOG_PIPE_CONDITIONER_ID},
                 {"loaderId", LOADER_ID},
                 {"unloaderId", UNLOADER_ID},
                 {"depotBusPortId", DEPOT_BUS_PORT_ID},
@@ -162,7 +179,8 @@ public:
                 {"dstId", net.dstId},
                 {"itemId", net.itemId},
                 {"srcPortIdx", net.srcPortIdx},
-                {"dstPortIdx", net.dstPortIdx}
+                {"dstPortIdx", net.dstPortIdx},
+                {"transport", transportKindToString(net.transport)}
             });
         }
 
@@ -181,6 +199,7 @@ public:
                     {"intersections", r.intersections},
                     {"srcPortIdx", r.srcPortIdx},
                     {"dstPortIdx", r.dstPortIdx},
+                    {"transport", transportKindToString(r.transport)},
                     {"path", std::move(pathArr)}
                 });
             }
