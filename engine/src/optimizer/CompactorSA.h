@@ -109,11 +109,13 @@ public:
 
     /** @brief Thread-local state for parallel SA worker threads. */
     struct ThreadState : public LayoutState {
-        PortPairCache portCache;         // Thread-local port cache to avoid data races
-        RouterWorkspace routerWorkspace; // Thread-local reusable A* workspace
+        PortPairCache portCache;             // Thread-local port cache to avoid data races
+        RouterWorkspace routerWorkspace;     // Thread-local reusable A* workspace
+        IncrementalRoutingState incRouter;   // Thread-local 3-stage incremental SA router
 
         void copyFrom(const LayoutState& other) {
             LayoutState::copyFrom(other);
+            incRouter.reset();
             // Don't copy portCache or routerWorkspace - each thread maintains its own
         }
     };

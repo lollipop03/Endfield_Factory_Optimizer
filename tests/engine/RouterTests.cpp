@@ -12,8 +12,10 @@
 #include "optimizer/FixedOutlineGrid.h"
 #include "optimizer/Router.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <iostream>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -423,6 +425,126 @@ void testMultiSourceTargetOptimalityAndCapBypass() {
               << ", pwBends=" << pwRoutes[0].bends << ", msExpanded=" << wsMs.lastExpandedNodes << ")\n";
 }
 
+void testIncrementalRoutingStagesAndRollback() {
+    // 5-node multi-net layout with an independent obstacle node (id=4) and crossing belts.
+    std::vector<FacilityNode> nodes = {
+        makeNode(0, "ITEM_PORT_FURNANCE_1", 1, 2, 270), // East out
+        makeNode(1, "ITEM_PORT_GRINDER_1", 13, 2, 270), // West in
+        makeNode(2, "ITEM_PORT_FURNANCE_1", 1, 9, 270), // East out
+        makeNode(3, "ITEM_PORT_GRINDER_1", 13, 9, 270), // West in
+        makeNode(4, "ITEM_PORT_STORAGER_1", 7, 2, 0),   // Obstacle initially blocking net 0 straight corridor!
+    };
+    std::vector<LogicNet> nets = {
+        {0, 1, "item_a", 1, 1, TransportKind::Conveyor},
+        {2, 3, "item_b", 1, 1, TransportKind::Conveyor},
+    };
+    RouterOptions opts;
+    opts.bendWeight = 10.0f;
+    opts.enableDynamicPorts = false;
+    opts.portSearchMode = PortSearchMode::MultiSourceTarget;
+
+    RouterWorkspace ws;
+    IncrementalRoutingState inc;
+    inc.rebuildFull(nodes, nets, 20, 14, opts, ws);
+    CHECK(inc.unroutedCount() == 0);
+    CHECK(inc.routes()[0].bends >= 2); // Forced detour around obstacle node 4
+    CHECK(inc.routes()[1].bends == 0); // Straight line unaffected
+    CHECK(Router::verifyRouting(nodes, nets, inc.routes(), 20, 14, false).valid);
+
+    const auto origRoutes = inc.routes();
+    const int origBends = inc.totalBends();
+
+    // Test 1: Stage 2 vacated-cell detour refinement + Rollback exactness!
+    // Move obstacle node 4 out of net 0's corridor -> net 0 should straighten to 0 bends!
+    FacilityNode oldObs = nodes[4];
+    nodes[4].x = 7;
+    nodes[4].y = 11;
+    nodes[4].invalidatePortCache();
+    int changedIdx[1] = {4};
+    auto moveRes = inc.evaluateMove(nodes, nets, changedIdx, &oldObs, 1, true, ws);
+    CHECK(moveRes.unrouted == 0);
+    CHECK(moveRes.affectedNetCount == 1); // Only detoured net 0 rerouted; straight net 1 untouched!
+    CHECK(inc.routes()[0].bends == 0);
+    CHECK(Router::verifyRouting(nodes, nets, inc.routes(), 20, 14, false).valid);
+
+    // Rollback must restore exact original routes, bends, and physical validity with 0 A* calls.
+    nodes[4] = oldObs;
+    inc.rollbackPendingMove(nodes, nets);
+    CHECK(inc.unroutedCount() == 0);
+    CHECK(inc.totalBends() == origBends);
+    CHECK(inc.routes()[0].path == origRoutes[0].path);
+    CHECK(inc.routes()[1].path == origRoutes[1].path);
+    CHECK(Router::verifyRouting(nodes, nets, inc.routes(), 20, 14, false).valid);
+
+    // Test 2: Stage 1 collision invalidation + commit!
+    // Move obstacle node 4 directly onto net 1's straight corridor (y=9) -> net 1 must reroute cleanly.
+    nodes[4].x = 7;
+    nodes[4].y = 9;
+    nodes[4].invalidatePortCache();
+    auto colRes = inc.evaluateMove(nodes, nets, changedIdx, &oldObs, 1, true, ws);
+    CHECK(colRes.unrouted == 0);
+    CHECK(inc.routes()[1].bends >= 2);
+    CHECK(inc.routes()[0].bends == 0); // Obstacle vacated y=2 -> net 0 straightened too!
+    inc.commitPendingMove();
+    CHECK(Router::verifyRouting(nodes, nets, inc.routes(), 20, 14, false).valid);
+
+    // Test 3: Stress-test 200 random SA-style moves (50% accept / 50% reject) with crossing nets
+    // and assert Router::verifyRouting passes on EVERY SINGLE step!
+    std::vector<FacilityNode> stressNodes = {
+        makeNode(0, "ITEM_PORT_FURNANCE_1", 1, 5, 270),
+        makeNode(1, "ITEM_PORT_GRINDER_1", 13, 5, 270),
+        makeNode(2, "ITEM_PORT_FURNANCE_1", 7, 1, 0),
+        makeNode(3, "ITEM_PORT_GRINDER_1", 7, 11, 0),
+        makeNode(4, "ITEM_PORT_PUMP_1", 1, 10, 270),
+        makeNode(5, "ITEM_PORT_MIX_POOL_1", 11, 9, 270),
+    };
+    std::vector<LogicNet> stressNets = {
+        {0, 1, "item_a", 0, 0, TransportKind::Conveyor},
+        {2, 3, "item_b", 0, 0, TransportKind::Conveyor},
+        {4, 5, "ITEM_LIQUID_WATER", 0, 2, TransportKind::Pipe},
+    };
+    RouterOptions dynOpts;
+    dynOpts.enableDynamicPorts = true;
+    inc.rebuildFull(stressNodes, stressNets, 20, 18, dynOpts, ws);
+    CHECK(Router::verifyRouting(stressNodes, stressNets, inc.routes(), 20, 18, true).valid);
+
+    std::mt19937 rng(42);
+    std::uniform_int_distribution<int> nodeDist(0, static_cast<int>(stressNodes.size()) - 1);
+    std::uniform_int_distribution<int> posX(0, 14);
+    std::uniform_int_distribution<int> posY(0, 12);
+    for (int step = 0; step < 200; ++step) {
+        const int idx = nodeDist(rng);
+        FacilityNode oldN = stressNodes[idx];
+        stressNodes[idx].x = posX(rng);
+        stressNodes[idx].y = posY(rng);
+        stressNodes[idx].rotation = ((step % 4) * 90);
+        stressNodes[idx].invalidatePortCache();
+
+        int ci[1] = {idx};
+        (void)inc.evaluateMove(stressNodes, stressNets, ci, &oldN, 1, true, ws);
+        const auto ver = Router::verifyRouting(stressNodes, stressNets, inc.routes(), 20, 18, true);
+        if (!ver.valid) {
+            std::cerr << "Incremental verify failed at step " << step << ": " << ver.error << "\n";
+            std::exit(1);
+        }
+        if (step % 2 == 0) {
+            inc.commitPendingMove();
+        } else {
+            stressNodes[idx] = oldN;
+            inc.rollbackPendingMove(stressNodes, stressNets);
+            const auto verRb = Router::verifyRouting(stressNodes, stressNets, inc.routes(), 20, 18, true);
+            if (!verRb.valid) {
+                std::cerr << "Rollback verify failed at step " << step << ": " << verRb.error << "\n";
+                std::exit(1);
+            }
+        }
+    }
+
+    std::cout << "[PASS] testIncrementalRoutingStagesAndRollback (steps=" << inc.totalIncrementalSteps()
+              << ", avgAffected=" << (static_cast<double>(inc.totalAffectedNetsRerouted()) / std::max<uint64_t>(1, inc.totalIncrementalSteps()))
+              << ", fallbacks=" << inc.totalFullFallbacks() << ")\n";
+}
+
 } // namespace
 
 int main() {
@@ -435,6 +557,7 @@ int main() {
     testHighPortPairRoutingValidity();
     testWorkspaceReuseAndBendHeuristicOptimality();
     testMultiSourceTargetOptimalityAndCapBypass();
+    testIncrementalRoutingStagesAndRollback();
     std::cout << "All RouterTests passed.\n";
     return 0;
 }

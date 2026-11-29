@@ -311,6 +311,157 @@ struct RouterOptions {
     int maxFailFirstRetries = 1;
 };
 
+/** @brief Per-cell owner tracking for O(1) incremental route uncommit & crossing accounting. */
+struct CellNetOwners {
+    int beltHorz = -1;
+    int beltVert = -1;
+    int pipeHorz = -1;
+    int pipeVert = -1;
+    uint8_t beltCrossOwner = 0; ///< 0 = credit on beltHorz, 1 = credit on beltVert
+    uint8_t pipeCrossOwner = 0; ///< 0 = credit on pipeHorz, 1 = credit on pipeVert
+};
+
+/** @brief Summary returned by IncrementalRoutingState::evaluateMove(). */
+struct IncrementalMoveResult {
+    int unrouted = 0;
+    int bends = 0;
+    int affectedNetCount = 0;
+    bool usedFullFallback = false;
+};
+
+/**
+ * @brief Stateful 3-stage dependency-based incremental router for Simulated Annealing workers.
+ *
+ * Maintains physically exact building refcounts, dual-layer belt/pipe occupancy,
+ * per-cell route owners, and an undo log so rejected SA moves roll back in O(affected cells)
+ * without copying the full routing vector or re-running A*.
+ */
+class IncrementalRoutingState {
+public:
+    void reset() noexcept { initialized_ = false; }
+
+    [[nodiscard]] bool matchesConfig(int gridW, int gridH,
+                                     size_t nodeCount, size_t netCount,
+                                     float bendWeight, bool enableDynamicPorts) const noexcept {
+        return initialized_ &&
+               gridW_ == gridW && gridH_ == gridH &&
+               nodeCount_ == nodeCount && netCount_ == netCount &&
+               options_.bendWeight == bendWeight &&
+               options_.enableDynamicPorts == enableDynamicPorts;
+    }
+
+    /** @brief Initializes incremental state directly from an existing physically valid route set (0 A* calls). */
+    void syncFromRoutes(const std::vector<FacilityNode>& nodes,
+                        const std::vector<LogicNet>& nets,
+                        const std::vector<RoutedNet>& existingRoutes,
+                        int gridW, int gridH,
+                        const RouterOptions& options);
+
+    /** @brief Full rebuild via Router::routeAll followed by grid/owner sync. */
+    void rebuildFull(const std::vector<FacilityNode>& nodes,
+                     const std::vector<LogicNet>& nets,
+                     int gridW, int gridH,
+                     const RouterOptions& options,
+                     RouterWorkspace& workspace);
+
+    /**
+     * @brief Evaluates moving/rotating/swapping 1-2 nodes incrementally.
+     *        Caller MUST follow with either commitPendingMove() or rollbackPendingMove().
+     */
+    [[nodiscard]] IncrementalMoveResult evaluateMove(const std::vector<FacilityNode>& nodes,
+                                                     const std::vector<LogicNet>& nets,
+                                                     const int* changedNodeIndices,
+                                                     const FacilityNode* oldNodes,
+                                                     int changedCount,
+                                                     bool allowFullFallbackIfBlocked,
+                                                     RouterWorkspace& workspace);
+
+    void commitPendingMove();
+    void rollbackPendingMove(const std::vector<FacilityNode>& restoredNodes,
+                             const std::vector<LogicNet>& nets);
+
+    [[nodiscard]] const std::vector<RoutedNet>& routes() const noexcept { return routes_; }
+    [[nodiscard]] int unroutedCount() const noexcept { return unroutedCount_; }
+    [[nodiscard]] int totalBends() const noexcept { return totalBends_; }
+    [[nodiscard]] uint64_t totalIncrementalSteps() const noexcept { return totalIncrementalSteps_; }
+    [[nodiscard]] uint64_t totalAffectedNetsRerouted() const noexcept { return totalAffectedNetsRerouted_; }
+    [[nodiscard]] uint64_t totalFullFallbacks() const noexcept { return totalFullFallbacks_; }
+
+private:
+    struct NetMeta {
+        int minX = 0, minY = 0, maxX = -1, maxY = -1;
+        bool isDetoured = false;
+    };
+    struct SavedNetRecord {
+        int netIdx = -1;
+        RoutedNet route;
+        NetMeta meta;
+    };
+    struct PendingNodeChange {
+        int nodeIdx = -1;
+        FacilityNode oldNode;
+        FacilityNode newNode;
+    };
+
+    void initTopology(const std::vector<FacilityNode>& nodes,
+                      const std::vector<LogicNet>& nets,
+                      int gridW, int gridH,
+                      const RouterOptions& options);
+    void applyBuildingDelta(const FacilityNode& node, int delta,
+                            std::vector<int>* outVacatedCells,
+                            std::vector<int>* outNewlyBlockedCells);
+    void commitRouteToGrid(int netIdx);
+    void uncommitRouteFromGrid(int netIdx);
+    bool routeSingleNet(int netIdx,
+                        const std::vector<FacilityNode>& nodes,
+                        const std::vector<LogicNet>& nets,
+                        RouterWorkspace& workspace);
+
+    bool initialized_ = false;
+    int gridW_ = 0;
+    int gridH_ = 0;
+    size_t nodeCount_ = 0;
+    size_t netCount_ = 0;
+    RouterOptions options_;
+
+    std::vector<int> idToNodeIdx_;
+    std::unordered_map<int, int> fallbackIdToIdx_;
+    bool hasFallbackIds_ = false;
+    std::vector<std::pair<int, int>> netNodeIndices_; ///< netIdx -> (srcNodeIdx, dstNodeIdx)
+    std::vector<std::vector<int>> nodeIdxToNets_;
+    std::vector<std::string> srcPortItems_;           ///< flat [nodeIdx * 32 + portIdx] or empty
+    std::vector<std::string> dstPortItems_;
+
+    std::vector<uint16_t> buildingBeltCount_;
+    std::vector<uint16_t> buildingPipeCount_;
+    std::vector<CellState> gridMap_;
+    std::vector<CellNetOwners> owners_;
+    std::vector<uint32_t> usedOutMask_;
+    std::vector<uint32_t> usedInMask_;
+    std::vector<RoutedNet> routes_;
+    std::vector<NetMeta> netMeta_;
+
+    int unroutedCount_ = 0;
+    int totalBends_ = 0;
+
+    // Generation-stamped scratch & undo log (reused across moves without allocations)
+    uint32_t affectedGen_ = 0;
+    std::vector<uint32_t> netAffectedStamp_;
+    std::vector<int> affectedNets_;
+    std::vector<int> vacatedCells_;
+    std::vector<int> newlyBlockedCells_;
+    std::vector<SavedNetRecord> undoSavedNets_;
+    PendingNodeChange pendingNodes_[2];
+    int pendingNodeCount_ = 0;
+    bool pendingActive_ = false;
+    bool pendingUsedFullFallback_ = false;
+    std::vector<RoutedNet> fallbackBackupRoutes_;
+
+    uint64_t totalIncrementalSteps_ = 0;
+    uint64_t totalAffectedNetsRerouted_ = 0;
+    uint64_t totalFullFallbacks_ = 0;
+};
+
 /** @brief Global A* pathfinder for orthogonal conveyor belt routing. */
 class Router {
 public:
