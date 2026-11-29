@@ -103,10 +103,8 @@ public:
             gridH = other.gridH;
         }
 
-#ifdef DEBUG_OUTPUT
-        /** @brief Validates that tracked state matches recalculated metrics (debug only). */
-        bool validateState(const CompactorSA& optimizer) const;
-#endif
+        /** @brief Validates that tracked state matches exact recalculated metrics and routing invariants. */
+        [[nodiscard]] bool validateState(const CompactorSA& optimizer) const;
     };
 
     /** @brief Thread-local state for parallel SA worker threads. */
@@ -221,6 +219,10 @@ public:
     /** @return Total estimated wirelength across all nets (with port matching and caching). */
     [[nodiscard]] int calcWireLength() const;
     [[nodiscard]] int calcWireLength(const std::vector<FacilityNode>& nodes, PortPairCache* cacheOverride = nullptr) const;
+    /** @return Wirelength using the active SAConfig mode (simplified vs port-based). */
+    [[nodiscard]] int calcActiveWireLength(const std::vector<FacilityNode>& nodes,
+                                           PortPairCache* cacheOverride = nullptr,
+                                           bool bypassPortCache = false) const;
     /** @return Total area of all building overlaps. */
     [[nodiscard]] int calcOverlapArea() const;
     /** @return Penalty for facilities not being within a pylon's range. */
@@ -235,7 +237,8 @@ private:
     void recalculateNetMetrics(int& outUnrouted, int& outBends) const;
     [[nodiscard]] std::vector<RoutedNet> evaluateRoutes(const std::vector<FacilityNode>& nodesToRoute) const;
     [[nodiscard]] std::vector<RoutedNet> evaluateRoutesIncremental(const std::vector<FacilityNode>& nodesToRoute,
-                                                                   const std::vector<int>& changedNodeIds) const;
+                                                                   int gridW, int gridH,
+                                                                   const std::vector<int>& changedNodeIndices) const;
 
     void refreshStateUnlocked();
     void updateBestStatesUnlocked(const LayoutState& candidate);
@@ -245,6 +248,7 @@ private:
     std::mt19937 rng_;
     std::vector<std::pair<int, int>> mappedNetIndices_;
     std::vector<TransportKind> mappedNetTransports_;
+    std::vector<std::vector<int>> nodeIdxToNets_;
 
     mutable PortPairCache portCache_;
     mutable RouteCache routeCache_;

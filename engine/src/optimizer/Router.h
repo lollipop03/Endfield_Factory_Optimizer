@@ -7,8 +7,10 @@
 #include "core/LogicNet.h"
 #include <vector>
 #include <unordered_map>
+#include <unordered_set>
 #include <list>
 #include <optional>
+#include <string>
 
 /** @brief Stores the result of a single A* orthogonal path. */
 struct RoutedNet {
@@ -33,6 +35,7 @@ struct RouteCacheKey {
     int gridW;
     int gridH;
     uint8_t transport = 0;
+    int bendWeightFixed = 1000; ///< bendWeight * 100 rounded to int
 
     bool operator==(const RouteCacheKey& other) const {
         return netIdx == other.netIdx &&
@@ -40,7 +43,8 @@ struct RouteCacheKey {
                dstX == other.dstX && dstY == other.dstY && dstRot == other.dstRot &&
                srcPortIdx == other.srcPortIdx && dstPortIdx == other.dstPortIdx &&
                gridW == other.gridW && gridH == other.gridH &&
-               transport == other.transport;
+               transport == other.transport &&
+               bendWeightFixed == other.bendWeightFixed;
     }
 };
 
@@ -48,23 +52,23 @@ namespace std {
     template<>
     struct hash<RouteCacheKey> {
         size_t operator()(const RouteCacheKey& k) const {
-            // Combine hashes using simple XOR with bit shifts
-            size_t h1 = std::hash<int>{}(k.netIdx);
-            size_t h2 = std::hash<int>{}(k.srcX);
-            size_t h3 = std::hash<int>{}(k.srcY);
-            size_t h4 = std::hash<int>{}(k.srcRot);
-            size_t h5 = std::hash<int>{}(k.dstX);
-            size_t h6 = std::hash<int>{}(k.dstY);
-            size_t h7 = std::hash<int>{}(k.dstRot);
-            size_t h8 = std::hash<int>{}(k.srcPortIdx);
-            size_t h9 = std::hash<int>{}(k.dstPortIdx);
-            size_t h10 = std::hash<int>{}(k.gridW);
-            size_t h11 = std::hash<int>{}(k.gridH);
-            size_t h12 = std::hash<uint8_t>{}(k.transport);
-
-            return h1 ^ (h2 << 1) ^ (h3 << 2) ^ (h4 << 3) ^
-                   (h5 << 4) ^ (h6 << 5) ^ (h7 << 6) ^
-                   (h8 << 7) ^ (h9 << 8) ^ (h10 << 9) ^ (h11 << 10) ^ (h12 << 11);
+            size_t h = std::hash<int>{}(k.netIdx);
+            auto mix = [&h](size_t v) {
+                h ^= v + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
+            };
+            mix(std::hash<int>{}(k.srcX));
+            mix(std::hash<int>{}(k.srcY));
+            mix(std::hash<int>{}(k.srcRot));
+            mix(std::hash<int>{}(k.dstX));
+            mix(std::hash<int>{}(k.dstY));
+            mix(std::hash<int>{}(k.dstRot));
+            mix(std::hash<int>{}(k.srcPortIdx));
+            mix(std::hash<int>{}(k.dstPortIdx));
+            mix(std::hash<int>{}(k.gridW));
+            mix(std::hash<int>{}(k.gridH));
+            mix(std::hash<uint8_t>{}(k.transport));
+            mix(std::hash<int>{}(k.bendWeightFixed));
+            return h;
         }
     };
 }
@@ -75,6 +79,7 @@ private:
     std::unordered_map<RouteCacheKey, RoutedNet> cache_;
     std::list<RouteCacheKey> lruList_;
     std::unordered_map<RouteCacheKey, std::list<RouteCacheKey>::iterator> lruMap_;
+    std::unordered_map<int, std::unordered_set<RouteCacheKey>> keysByNet_;
     size_t maxSize_;
 
     size_t hits_ = 0;
@@ -88,12 +93,10 @@ public:
         auto it = cache_.find(key);
         if (it != cache_.end()) {
             hits_++;
-            // Move to front of LRU list (most recently used)
+            // O(1) move to front of LRU list without reallocating list node
             auto itLru = lruMap_.find(key);
             if (itLru != lruMap_.end()) {
-                lruList_.erase(itLru->second);
-                lruList_.push_front(key);
-                lruMap_[key] = lruList_.begin();
+                lruList_.splice(lruList_.begin(), lruList_, itLru->second);
             }
             return it->second;
         }
@@ -103,48 +106,53 @@ public:
 
     /** @brief Stores a route result in the cache with LRU eviction. */
     void put(const RouteCacheKey& key, const RoutedNet& result) {
+        if (maxSize_ == 0) return;
         // If key exists, update and move to front
         auto it = cache_.find(key);
         if (it != cache_.end()) {
             it->second = result;
             auto itLru = lruMap_.find(key);
             if (itLru != lruMap_.end()) {
-                lruList_.erase(itLru->second);
+                lruList_.splice(lruList_.begin(), lruList_, itLru->second);
             }
-            lruList_.push_front(key);
-            lruMap_[key] = lruList_.begin();
             return;
         }
 
         // Evict LRU if at capacity
         if (cache_.size() >= maxSize_) {
-            auto lruKey = lruList_.back();
+            const auto lruKey = lruList_.back();
             lruList_.pop_back();
             lruMap_.erase(lruKey);
             cache_.erase(lruKey);
+            auto itNet = keysByNet_.find(lruKey.netIdx);
+            if (itNet != keysByNet_.end()) {
+                itNet->second.erase(lruKey);
+                if (itNet->second.empty()) {
+                    keysByNet_.erase(itNet);
+                }
+            }
         }
 
         // Insert new entry
         cache_[key] = result;
         lruList_.push_front(key);
         lruMap_[key] = lruList_.begin();
+        keysByNet_[key.netIdx].insert(key);
     }
 
-    /** @brief Invalidates all cached routes for a specific net. */
+    /** @brief Invalidates all cached routes for a specific net in O(entries for net). */
     void invalidateNet(int netIdx) {
-        auto it = cache_.begin();
-        while (it != cache_.end()) {
-            if (it->first.netIdx == netIdx) {
-                auto itLru = lruMap_.find(it->first);
-                if (itLru != lruMap_.end()) {
-                    lruList_.erase(itLru->second);
-                    lruMap_.erase(itLru);
-                }
-                it = cache_.erase(it);
-            } else {
-                ++it;
+        auto itNet = keysByNet_.find(netIdx);
+        if (itNet == keysByNet_.end()) return;
+        for (const auto& key : itNet->second) {
+            auto itLru = lruMap_.find(key);
+            if (itLru != lruMap_.end()) {
+                lruList_.erase(itLru->second);
+                lruMap_.erase(itLru);
             }
+            cache_.erase(key);
         }
+        keysByNet_.erase(itNet);
     }
 
     /** @brief Clears all cached routes. */
@@ -152,6 +160,7 @@ public:
         cache_.clear();
         lruList_.clear();
         lruMap_.clear();
+        keysByNet_.clear();
         hits_ = 0;
         misses_ = 0;
     }
@@ -170,6 +179,15 @@ public:
         size_t total = hits_ + misses_;
         return total > 0 ? static_cast<double>(hits_) / total : 0.0;
     }
+};
+
+/** @brief Physical-validity verification result for a routed layout. */
+struct RouteVerificationResult {
+    bool valid = true;
+    std::string error;
+    int verifiedSuccessCount = 0;
+    int verifiedBends = 0;
+    int verifiedIntersections = 0;
 };
 
 /** @brief Global A* pathfinder for orthogonal conveyor belt routing. */
@@ -192,4 +210,14 @@ public:
                                            float bendWeight = 10.0f,
                                            bool enableDynamicPorts = true,
                                            RouteCache* cache = nullptr);
+
+    /**
+     * @brief Verifies physical validity and metric consistency of a routed net set.
+     */
+    [[nodiscard]] static RouteVerificationResult verifyRouting(
+        const std::vector<FacilityNode>& nodes,
+        const std::vector<LogicNet>& nets,
+        const std::vector<RoutedNet>& routes,
+        int gridW, int gridH,
+        bool enableDynamicPorts = true);
 };

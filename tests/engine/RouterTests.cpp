@@ -1,0 +1,320 @@
+/**
+ * @file RouterTests.cpp
+ * @brief Correctness, invariant, and differential tests for Router, RouteCache, FacilityNode, and CompactorSA.
+ */
+
+#include "core/FacilityNode.h"
+#include "core/GameData.h"
+#include "core/IOLineConfig.h"
+#include "core/LogicNet.h"
+#include "optimizer/CompactorMT.h"
+#include "optimizer/CompactorSA.h"
+#include "optimizer/FixedOutlineGrid.h"
+#include "optimizer/Router.h"
+
+#include <cstdlib>
+#include <iostream>
+#include <string>
+#include <vector>
+
+#define CHECK(cond)                                                                                   \
+    do {                                                                                              \
+        if (!(cond)) {                                                                                \
+            std::cerr << "CHECK failed at " << __FILE__ << ":" << __LINE__ << ": " #cond << "\n";    \
+            std::exit(1);                                                                             \
+        }                                                                                             \
+    } while (0)
+
+namespace {
+
+FacilityNode makeNode(int id, const std::string& typeId, int x, int y, int rotation = 0) {
+    FacilityNode n;
+    n.id = id;
+    n.typeId = typeId;
+    n.x = x;
+    n.y = y;
+    n.rotation = rotation;
+    if (const auto* ft = GameData::instance().getFacilityType(typeId)) {
+        n.baseW = ft->gridW;
+        n.baseH = ft->gridH;
+    }
+    return n;
+}
+
+void testFacilityPortCacheIsolation() {
+    FacilityNode n = makeNode(0, "ITEM_PORT_FURNANCE_1", 2, 2, 0);
+    const auto in0 = n.getWorldInputs();
+    const auto out0 = n.getWorldOutputs();
+    CHECK(!in0.empty() && !out0.empty());
+
+    // Mutate pose WITHOUT calling invalidatePortCache().
+    // Calling getWorldInputs() first must NOT make getWorldOutputs() return stale coordinates.
+    n.x = 7;
+    n.y = 5;
+    n.rotation = 90;
+
+    const auto& in1 = n.getWorldInputs();
+    const auto& out1 = n.getWorldOutputs();
+    CHECK(in1.size() == in0.size());
+    CHECK(out1.size() == out0.size());
+
+    FacilityNode fresh = makeNode(0, "ITEM_PORT_FURNANCE_1", 7, 5, 90);
+    CHECK(in1 == fresh.getWorldInputs());
+    CHECK(out1 == fresh.getWorldOutputs());
+
+    std::cout << "[PASS] testFacilityPortCacheIsolation\n";
+}
+
+void testVerifyRoutingAndCrossingRules() {
+    // Orthogonal H+V belt crossing on the same cell must succeed and be counted as 1 intersection.
+    std::vector<FacilityNode> nodes = {
+        makeNode(0, "ITEM_PORT_FURNANCE_1", 1, 5, 270), // outputs face East (+1,0)
+        makeNode(1, "ITEM_PORT_GRINDER_1", 11, 5, 270), // inputs face West (-1,0)
+        makeNode(2, "ITEM_PORT_FURNANCE_1", 6, 1, 0),   // outputs face South (0,+1)
+        makeNode(3, "ITEM_PORT_GRINDER_1", 6, 10, 0),   // inputs face North (0,-1)
+    };
+    std::vector<LogicNet> nets = {
+        {0, 1, "item_a", 1, 1, TransportKind::Conveyor},
+        {2, 3, "item_b", 1, 1, TransportKind::Conveyor},
+    };
+
+    auto routes = Router::routeAll(nodes, nets, 16, 16, 10.0f, false, nullptr);
+    CHECK(routes.size() == 2);
+    CHECK(routes[0].success && routes[1].success);
+    const auto ver = Router::verifyRouting(nodes, nets, routes, 16, 16, false);
+    CHECK(ver.valid);
+    CHECK(ver.verifiedSuccessCount == 2);
+    CHECK(ver.verifiedIntersections >= 1);
+
+    // Synthetic corruption checks: verifyRouting must catch violations.
+    {
+        auto bad = routes;
+        // Duplicate path cell causing parallel collision between net 0 and net 1
+        bad[1].path = bad[0].path;
+        bad[1].length = static_cast<int>(bad[1].path.size());
+        CHECK(!Router::verifyRouting(nodes, nets, bad, 16, 16, false).valid);
+    }
+    {
+        auto bad = routes;
+        // Inject a 180-degree U-turn into net 0
+        if (bad[0].path.size() >= 4) {
+            Port back = bad[0].path[1];
+            bad[0].path.insert(bad[0].path.begin() + 3, back);
+            bad[0].length = static_cast<int>(bad[0].path.size());
+            CHECK(!Router::verifyRouting(nodes, nets, bad, 16, 16, false).valid);
+        }
+    }
+
+    // Dual-layer belt + pipe isolation: parallel pipe and belt on same cells are legal.
+    std::vector<FacilityNode> dualNodes = {
+        makeNode(0, "ITEM_PORT_PUMP_1", 1, 4, 270),
+        makeNode(1, "ITEM_PORT_MIX_POOL_1", 10, 3, 270),
+        makeNode(2, "ITEM_PORT_FURNANCE_1", 1, 8, 270),
+    };
+    std::vector<LogicNet> dualNets = {
+        {0, 1, "ITEM_LIQUID_WATER", 0, 2, TransportKind::Pipe},
+        {2, 1, "manual_link", 0, 0, TransportKind::Conveyor},
+    };
+    auto dualRoutes = Router::routeAll(dualNodes, dualNets, 18, 14, 10.0f, true, nullptr);
+    CHECK(dualRoutes.size() == 2);
+    CHECK(dualRoutes[0].success && dualRoutes[1].success);
+    const auto dualVer = Router::verifyRouting(dualNodes, dualNets, dualRoutes, 18, 14, true);
+    CHECK(dualVer.valid);
+    CHECK(dualVer.verifiedSuccessCount == 2);
+
+    std::cout << "[PASS] testVerifyRoutingAndCrossingRules\n";
+}
+
+void testFourDirStateOppositeArrival() {
+    // Place a belt bridge so a belt can pass through its footprint; place source and destination
+    // such that one path reaches endCell moving AWAY from destination (180-deg U-turn)
+    // while looping around enters endCell validly from the opposite direction.
+    std::vector<FacilityNode> nodes = {
+        makeNode(0, "ITEM_PORT_FURNANCE_1", 2, 4, 270), // East-facing outputs at x=4, exit at x=5
+        makeNode(1, "ITEM_PORT_GRINDER_1", 7, 4, 90),   // East-facing inputs at x=9, exit at x=10
+        makeNode(2, LOG_BRIDGE_ID, 6, 5, 0),            // Belt-passable bridge cell
+    };
+    std::vector<LogicNet> nets = {
+        {0, 1, "manual_link", 1, 1, TransportKind::Conveyor},
+    };
+
+    auto routes = Router::routeAll(nodes, nets, 16, 12, 10.0f, false, nullptr);
+    CHECK(routes.size() == 1);
+    CHECK(routes[0].success);
+    const auto ver = Router::verifyRouting(nodes, nets, routes, 16, 12, false);
+    CHECK(ver.valid);
+
+    // Overlapping nodes during SA where start cell coincides with end cell facing opposite
+    // directions: physically impossible without self-colliding on that cell, so router must
+    // reject cleanly rather than emitting an illegal self-loop.
+    std::vector<FacilityNode> overlapNodes = {
+        makeNode(0, "ITEM_PORT_FURNANCE_1", 4, 4, 270), // outputs at x=6, dx=+1 -> start=(7, y)
+        makeNode(1, "ITEM_PORT_GRINDER_1", 4, 4, 90),   // inputs at x=6, dx=+1 -> end=(7, y), enterDstDir=West
+    };
+    std::vector<LogicNet> overlapNets = {
+        {0, 1, "manual_link", 1, 1, TransportKind::Conveyor},
+    };
+    auto ovRoutes = Router::routeAll(overlapNodes, overlapNets, 14, 14, 10.0f, false, nullptr);
+    CHECK(ovRoutes.size() == 1);
+    CHECK(!ovRoutes[0].success);
+    const auto ovVer = Router::verifyRouting(overlapNodes, overlapNets, ovRoutes, 14, 14, false);
+    CHECK(ovVer.valid);
+
+    // Opposite-direction corridor arrival test: force a belt to route around a destination
+    // and enter its East-facing input from the East without 180-deg U-turn pruning.
+    std::vector<FacilityNode> wrapNodes = {
+        makeNode(0, "ITEM_PORT_FURNANCE_1", 1, 4, 270), // East out at (3,5) -> start=(4,5)
+        makeNode(1, "ITEM_PORT_GRINDER_1", 6, 4, 90),   // East in at (8,5) -> end=(9,5), enterDstDir=West
+    };
+    std::vector<LogicNet> wrapNets = {
+        {0, 1, "manual_link", 1, 1, TransportKind::Conveyor},
+    };
+    auto wrapRoutes = Router::routeAll(wrapNodes, wrapNets, 14, 12, 10.0f, false, nullptr);
+    CHECK(wrapRoutes.size() == 1);
+    CHECK(wrapRoutes[0].success);
+    CHECK(Router::verifyRouting(wrapNodes, wrapNets, wrapRoutes, 14, 12, false).valid);
+
+    std::cout << "[PASS] testFourDirStateOppositeArrival\n";
+}
+
+void testRouteCacheBendWeightAndInvalidation() {
+    std::vector<FacilityNode> nodes = {
+        makeNode(0, "ITEM_PORT_FURNANCE_1", 1, 1, 0),
+        makeNode(1, "ITEM_PORT_GRINDER_1", 10, 8, 0),
+        makeNode(2, "ITEM_PORT_STORAGER_1", 5, 5, 0),
+    };
+    std::vector<LogicNet> nets = {
+        {0, 1, "manual_link", 0, 0, TransportKind::Conveyor},
+    };
+
+    RouteCache cache(4);
+    auto r1 = Router::routeAll(nodes, nets, 16, 16, 10.0f, false, &cache);
+    CHECK(r1[0].success);
+    CHECK(cache.size() == 1);
+    CHECK(cache.getMisses() == 1);
+
+    // Exact same query hits cache
+    auto r2 = Router::routeAll(nodes, nets, 16, 16, 10.0f, false, &cache);
+    CHECK(r2[0].success);
+    CHECK(cache.getHits() == 1);
+
+    // Different bendWeight must NOT collide with previous key
+    auto r3 = Router::routeAll(nodes, nets, 16, 16, 0.0f, false, &cache);
+    CHECK(r3[0].success);
+    CHECK(cache.size() == 2);
+    CHECK(cache.getMisses() == 2);
+
+    // invalidateNet removes all entries for net 0
+    cache.invalidateNet(0);
+    CHECK(cache.size() == 0);
+
+    // Verify LRU capacity enforcement
+    for (int i = 0; i < 8; ++i) {
+        RouteCacheKey k{i, i, 0, 0, 10, 10, 0, 0, 0, 16, 16, 0, 1000};
+        RoutedNet rn;
+        rn.netIdx = i;
+        rn.success = true;
+        cache.put(k, rn);
+    }
+    CHECK(cache.size() == 4);
+
+    std::cout << "[PASS] testRouteCacheBendWeightAndInvalidation\n";
+}
+
+void testCompactorSAMetricInvariants(bool useSimplifiedWireLength) {
+    std::vector<FacilityNode> nodes = {
+        makeNode(0, "ITEM_PORT_FURNANCE_1", 1, 1, 0),
+        makeNode(1, "ITEM_PORT_GRINDER_1", 9, 1, 0),
+        makeNode(2, "ITEM_PORT_SHAPER_1", 16, 1, 0),
+        makeNode(3, PYLON_ID, 8, 8, 0),
+    };
+    std::vector<LogicNet> nets = {
+        {0, 1, "manual_link", 0, 0, TransportKind::Conveyor},
+        {1, 2, "manual_link", 0, 0, TransportKind::Conveyor},
+    };
+    FixedOutlineGrid grid(22, 18);
+    IOLineConfig ioCfg;
+    ioCfg.enabled = true;
+
+    CompactorSA sa;
+    sa.config.useSimplifiedWireLength = useSimplifiedWireLength;
+    sa.config.enableDynamicPorts = true;
+    sa.config.initialTemp = 50.0f;
+    sa.config.coolingRate = 0.995f;
+    sa.init(nodes, nets, grid, &ioCfg);
+
+    CHECK(sa.currentState.validateState(sa));
+
+    // ST-SA differential invariant verification across 300 steps
+    sa.start();
+    CHECK(sa.currentState.validateState(sa));
+    for (int batch = 0; batch < 15; ++batch) {
+        sa.runBatch(20);
+        CHECK(sa.currentState.validateState(sa));
+        if (!sa.bestState.nodes.empty()) {
+            CHECK(sa.bestState.validateState(sa));
+        }
+        if (sa.hasBestValidState()) {
+            CHECK(sa.bestValidState.validateState(sa));
+        }
+    }
+    sa.stopAndRestoreBest();
+    CHECK(sa.currentState.validateState(sa));
+
+    // MT-SA differential invariant verification across 2 threads
+    FixedOutlineGrid mtGrid(22, 18);
+    CompactorSA mtSa;
+    mtSa.config = sa.config;
+    mtSa.init(nodes, nets, mtGrid, &ioCfg);
+    CHECK(mtSa.currentState.validateState(mtSa));
+
+    CompactorMT mt;
+    mt.runParallel(mtSa, 2, 400);
+    CHECK(mtSa.currentState.validateState(mtSa));
+    if (!mtSa.bestState.nodes.empty()) {
+        CHECK(mtSa.bestState.validateState(mtSa));
+    }
+    if (mtSa.hasBestValidState()) {
+        CHECK(mtSa.bestValidState.validateState(mtSa));
+    }
+
+    std::cout << "[PASS] testCompactorSAMetricInvariants (simplified="
+              << (useSimplifiedWireLength ? "true" : "false") << ")\n";
+}
+
+void testHighPortPairRoutingValidity() {
+    // High-port pair: Gearing Unit (6 out) -> PAC (14 in) = 84 port pairs.
+    std::vector<FacilityNode> nodes = {
+        makeNode(0, "ITEM_PORT_WINDER_1", 1, 2, 0),
+        makeNode(1, "ITEM_PORT_SP_HUB_1", 10, 2, 0),
+    };
+    std::vector<LogicNet> nets = {
+        {0, 1, "manual_link", -1, -1, TransportKind::Conveyor},
+        {0, 1, "manual_link", -1, -1, TransportKind::Conveyor},
+        {0, 1, "manual_link", -1, -1, TransportKind::Conveyor},
+    };
+    auto routes = Router::routeAll(nodes, nets, 24, 16, 10.0f, true, nullptr);
+    CHECK(routes.size() == 3);
+    for (const auto& r : routes) {
+        CHECK(r.success);
+    }
+    const auto ver = Router::verifyRouting(nodes, nets, routes, 24, 16, true);
+    CHECK(ver.valid);
+    CHECK(ver.verifiedSuccessCount == 3);
+
+    std::cout << "[PASS] testHighPortPairRoutingValidity\n";
+}
+
+} // namespace
+
+int main() {
+    testFacilityPortCacheIsolation();
+    testVerifyRoutingAndCrossingRules();
+    testFourDirStateOppositeArrival();
+    testRouteCacheBendWeightAndInvalidation();
+    testCompactorSAMetricInvariants(true);
+    testCompactorSAMetricInvariants(false);
+    testHighPortPairRoutingValidity();
+    std::cout << "All RouterTests passed.\n";
+    return 0;
+}
