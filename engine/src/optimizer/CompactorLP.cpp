@@ -216,8 +216,8 @@ std::vector<ActivePortExit> extractActivePortExits(const std::vector<FacilityNod
             const auto& r = (*routes)[e];
             if (r.path.size() <= 2) continue; // Direct IO attachment needs no external belt cell
 
-            const auto srcOuts = nodes[srcIdx].getWorldOutputs();
-            const auto dstIns = nodes[dstIdx].getWorldInputs();
+            const auto& srcOuts = nodes[srcIdx].getWorldOutputs();
+            const auto& dstIns = nodes[dstIdx].getWorldInputs();
             const int srcPortIdx = (r.srcPortIdx >= 0) ? r.srcPortIdx : net.srcPortIdx;
             const int dstPortIdx = (r.dstPortIdx >= 0) ? r.dstPortIdx : net.dstPortIdx;
             if (srcPortIdx >= 0 && srcPortIdx < static_cast<int>(srcOuts.size())) {
@@ -228,8 +228,8 @@ std::vector<ActivePortExit> extractActivePortExits(const std::vector<FacilityNod
             }
         } else {
             if (allowsDirectIOAttachment(nodes[srcIdx].typeId, nodes[dstIdx].typeId)) continue;
-            const auto srcOuts = nodes[srcIdx].getWorldOutputs();
-            const auto dstIns = nodes[dstIdx].getWorldInputs();
+            const auto& srcOuts = nodes[srcIdx].getWorldOutputs();
+            const auto& dstIns = nodes[dstIdx].getWorldInputs();
             if (net.srcPortIdx >= 0 && net.srcPortIdx < static_cast<int>(srcOuts.size())) {
                 addExit(srcIdx, srcOuts[net.srcPortIdx]);
             }
@@ -627,8 +627,8 @@ int64_t calcValidEnergy(const std::vector<FacilityNode>& nodes,
 
         if (e < routes.size() && routes[e].success) {
             bends += routes[e].bends;
-            const auto srcOuts = src.getWorldOutputs();
-            const auto dstIns = dst.getWorldInputs();
+            const auto& srcOuts = src.getWorldOutputs();
+            const auto& dstIns = dst.getWorldInputs();
             if (routes[e].srcPortIdx >= 0 && routes[e].srcPortIdx < static_cast<int>(srcOuts.size()) &&
                 routes[e].dstPortIdx >= 0 && routes[e].dstPortIdx < static_cast<int>(dstIns.size())) {
                 const auto& po = srcOuts[routes[e].srcPortIdx];
@@ -673,7 +673,8 @@ bool evaluateAndAccept(const std::vector<FacilityNode>& candNodes,
                        const CompactorLP::Options& opts,
                        const std::vector<ActivePortExit>& refExits,
                        BestSnapshot& best,
-                       int& routerCalls) {
+                       int& routerCalls,
+                       RouterWorkspace& workspace) {
     if (candNodes.empty()) return false;
 
     // Fast O(N) feasibility pre-checks before touching A* routing.
@@ -708,7 +709,7 @@ bool evaluateAndAccept(const std::vector<FacilityNode>& candNodes,
     auto tryRouteAt = [&](int w, int h, std::vector<RoutedNet>& outRoutes) -> bool {
         if (bounds.maxX > w || bounds.maxY > h) return false;
         ++routerCalls;
-        outRoutes = Router::routeAll(candNodes, nets, w, h, opts.bendWeight, opts.enableDynamicPorts, nullptr);
+        outRoutes = Router::routeAll(candNodes, nets, w, h, opts.bendWeight, opts.enableDynamicPorts, nullptr, &workspace);
         return areAllRoutesValid(outRoutes, nets.size());
     };
 
@@ -779,7 +780,8 @@ bool runLPStage(const std::vector<LogicNet>& nets,
                 int maxPassesPerBranch,
                 BestSnapshot& best,
                 int& lpPassesRun,
-                int& routerCalls) {
+                int& routerCalls,
+                RouterWorkspace& workspace) {
     bool stageImproved = false;
     const auto baseNodes = best.nodes;
     const auto baseRoutes = best.routes;
@@ -811,7 +813,7 @@ bool runLPStage(const std::vector<LogicNet>& nets,
         if (movedAny && haveNodesMoved(cand, best.nodes)) {
             static const std::vector<ActivePortExit> kNoExits;
             const auto& evalExits = reservePortKeepouts ? baseExits : kNoExits;
-            if (evaluateAndAccept(cand, nets, opts, evalExits, best, routerCalls)) {
+            if (evaluateAndAccept(cand, nets, opts, evalExits, best, routerCalls, workspace)) {
                 stageImproved = true;
                 return true;
             }
@@ -832,7 +834,7 @@ bool runLPStage(const std::vector<LogicNet>& nets,
                                              true, reservePortKeepouts);
                 ++lpPassesRun;
                 if (moved && haveNodesMoved(cand, best.nodes)) {
-                    if (evaluateAndAccept(cand, nets, opts, baseExits, best, routerCalls)) {
+                    if (evaluateAndAccept(cand, nets, opts, baseExits, best, routerCalls, workspace)) {
                         stageImproved = true;
                     }
                 }
@@ -846,7 +848,8 @@ bool runLPStage(const std::vector<LogicNet>& nets,
 int foldEmptyLines(const std::vector<LogicNet>& nets,
                    const CompactorLP::Options& opts,
                    BestSnapshot& best,
-                   int& routerCalls) {
+                   int& routerCalls,
+                   RouterWorkspace& workspace) {
     if (!best.valid || best.nodes.empty()) return 0;
 
     int totalFolded = 0;
@@ -937,7 +940,7 @@ int foldEmptyLines(const std::vector<LogicNet>& nets,
             }
             if (moved) {
                 --budget;
-                if (evaluateAndAccept(cand, nets, opts, activeExits, best, routerCalls)) {
+                if (evaluateAndAccept(cand, nets, opts, activeExits, best, routerCalls, workspace)) {
                     totalFolded += static_cast<int>(safeLines.size());
                     // Shift remaining beltLine coordinates down by the number of folded safeLines below them.
                     for (int& bl : beltLines) {
@@ -980,7 +983,7 @@ int foldEmptyLines(const std::vector<LogicNet>& nets,
 
             --budget;
             const auto curExits = extractActivePortExits(best.nodes, nets, &best.routes);
-            if (evaluateAndAccept(cand, nets, opts, curExits, best, routerCalls)) {
+            if (evaluateAndAccept(cand, nets, opts, curExits, best, routerCalls, workspace)) {
                 ++totalFolded;
                 DEBUG_LOG("LP", "Folded " << (isXAxis ? "column" : "row")
                           << " " << line << " -> grid " << best.gridW << "x" << best.gridH);
@@ -1020,6 +1023,8 @@ CompactorLP::Result CompactorLP::compact(std::vector<FacilityNode>& nodes,
                             calcPowerPenalty(nodes) == 0 &&
                             calcIOLinePenalty(nodes, options.ioLineConfig) == 0);
 
+    RouterWorkspace lpWorkspace;
+
     if (nets.empty()) {
         best.valid = geomValid;
     } else if (options.initialRoutes != nullptr && areAllRoutesValid(*options.initialRoutes, nets.size())) {
@@ -1028,7 +1033,7 @@ CompactorLP::Result CompactorLP::compact(std::vector<FacilityNode>& nodes,
     } else if (geomValid && options.mode == Mode::FullFinal) {
         ++res.routerCalls;
         best.routes = Router::routeAll(nodes, nets, initW, initH,
-                                       options.bendWeight, options.enableDynamicPorts, nullptr);
+                                       options.bendWeight, options.enableDynamicPorts, nullptr, &lpWorkspace);
         best.valid = areAllRoutesValid(best.routes, nets.size());
     }
 
@@ -1047,44 +1052,44 @@ CompactorLP::Result CompactorLP::compact(std::vector<FacilityNode>& nodes,
     if (options.mode == Mode::FastInProgress) {
         // Ultra-fast Stage 1: 1 alternating pass; 0 router calls if unchanged, <=1 if moved.
         runLPStage(nets, options, /*reserveCorridors=*/true, /*reservePortKeepouts=*/true,
-                   /*maxPassesPerBranch=*/1, best, res.lpPassesRun, res.routerCalls);
+                   /*maxPassesPerBranch=*/1, best, res.lpPassesRun, res.routerCalls, lpWorkspace);
     } else {
         // FullFinal multi-stage pipeline with monotone acceptance.
         // Snap any trailing unused grid margin first when allowShrinkGrid is enabled.
         if (options.allowShrinkGrid && best.valid &&
             (initBounds.maxX < best.gridW || initBounds.maxY < best.gridH)) {
             const auto initExits = extractActivePortExits(best.nodes, nets, &best.routes);
-            evaluateAndAccept(best.nodes, nets, options, initExits, best, res.routerCalls);
+            evaluateAndAccept(best.nodes, nets, options, initExits, best, res.routerCalls, lpWorkspace);
         }
 
         // Stage 1: Corridor + Port-Keepout LP (up to 2 outer rounds refreshing routes).
         for (int round = 0; round < 2; ++round) {
             if (!runLPStage(nets, options, /*reserveCorridors=*/true, /*reservePortKeepouts=*/true,
-                            /*maxPassesPerBranch=*/6, best, res.lpPassesRun, res.routerCalls)) {
+                            /*maxPassesPerBranch=*/6, best, res.lpPassesRun, res.routerCalls, lpWorkspace)) {
                 break;
             }
         }
 
         // Stage 2a: Relaxed-corridor LP (keeps active port-exit keepouts, power, IO, Wolong).
         runLPStage(nets, options, /*reserveCorridors=*/false, /*reservePortKeepouts=*/true,
-                   /*maxPassesPerBranch=*/6, best, res.lpPassesRun, res.routerCalls);
+                   /*maxPassesPerBranch=*/6, best, res.lpPassesRun, res.routerCalls, lpWorkspace);
 
         // Stage 2b: Dynamic-port LP probe (allows router to rebind ports to free sides).
         if (options.enableDynamicPorts) {
             runLPStage(nets, options, /*reserveCorridors=*/false, /*reservePortKeepouts=*/false,
-                       /*maxPassesPerBranch=*/6, best, res.lpPassesRun, res.routerCalls);
+                       /*maxPassesPerBranch=*/6, best, res.lpPassesRun, res.routerCalls, lpWorkspace);
         }
 
         // Stage 3: Smart bounded empty-line folding (evolved from feat/28-LPc).
-        const int folded = foldEmptyLines(nets, options, best, res.routerCalls);
+        const int folded = foldEmptyLines(nets, options, best, res.routerCalls, lpWorkspace);
         res.linesFolded += folded;
 
         // Stage 4: Follow-up LP if folding opened new cross-axis alignment.
         if (folded > 0) {
             runLPStage(nets, options, /*reserveCorridors=*/true, /*reservePortKeepouts=*/true,
-                       /*maxPassesPerBranch=*/4, best, res.lpPassesRun, res.routerCalls);
+                       /*maxPassesPerBranch=*/4, best, res.lpPassesRun, res.routerCalls, lpWorkspace);
             runLPStage(nets, options, /*reserveCorridors=*/false, /*reservePortKeepouts=*/true,
-                       /*maxPassesPerBranch=*/4, best, res.lpPassesRun, res.routerCalls);
+                       /*maxPassesPerBranch=*/4, best, res.lpPassesRun, res.routerCalls, lpWorkspace);
         }
     }
 

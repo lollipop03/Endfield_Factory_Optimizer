@@ -41,9 +41,12 @@ private:
     mutable std::vector<Port> cachedWorldOutputs;
     mutable bool inputsCacheValid = false;
     mutable bool outputsCacheValid = false;
-    mutable int cachedX = -1;
-    mutable int cachedY = -1;
-    mutable int cachedRot = -1;
+    mutable int cachedInX = -1;
+    mutable int cachedInY = -1;
+    mutable int cachedInRot = -1;
+    mutable int cachedOutX = -1;
+    mutable int cachedOutY = -1;
+    mutable int cachedOutRot = -1;
 
 public:
     /**
@@ -159,33 +162,33 @@ public:
 
     /**
      * @brief Gets input ports in world coordinates (with caching).
-     * @return Vector of input ports in world space, cached for performance
+     * @return Const reference to cached input ports in world space
      */
-    [[nodiscard]] std::vector<Port> getWorldInputs() const {
-        if (inputsCacheValid && cachedX == x && cachedY == y && cachedRot == rotation) {
+    [[nodiscard]] const std::vector<Port>& getWorldInputs() const {
+        if (inputsCacheValid && cachedInX == x && cachedInY == y && cachedInRot == rotation) {
             return cachedWorldInputs;
         }
         cachedWorldInputs = getWorldPorts(getLocalInputs());
         inputsCacheValid = true;
-        cachedX = x;
-        cachedY = y;
-        cachedRot = rotation;
+        cachedInX = x;
+        cachedInY = y;
+        cachedInRot = rotation;
         return cachedWorldInputs;
     }
 
     /**
      * @brief Gets output ports in world coordinates (with caching).
-     * @return Vector of output ports in world space, cached for performance
+     * @return Const reference to cached output ports in world space
      */
-    [[nodiscard]] std::vector<Port> getWorldOutputs() const {
-        if (outputsCacheValid && cachedX == x && cachedY == y && cachedRot == rotation) {
+    [[nodiscard]] const std::vector<Port>& getWorldOutputs() const {
+        if (outputsCacheValid && cachedOutX == x && cachedOutY == y && cachedOutRot == rotation) {
             return cachedWorldOutputs;
         }
         cachedWorldOutputs = getWorldPorts(getLocalOutputs());
         outputsCacheValid = true;
-        cachedX = x;
-        cachedY = y;
-        cachedRot = rotation;
+        cachedOutX = x;
+        cachedOutY = y;
+        cachedOutRot = rotation;
         return cachedWorldOutputs;
     }
 

@@ -112,9 +112,8 @@ void CompactorMT::stopAndWait() {
 void CompactorMT::parallelWorker(CompactorSA& sa, int seed, int stepsPerThread, CompactorSA::ThreadState& local) {
     std::mt19937 localRng(seed);
     float localT;
-    RouteCache localRouteCache(ROUTE_CACHE_SIZE);
 
-    // Initial state pull from main SA
+    // Initial state pull from main SA (uses thread-local IncrementalRoutingState inside local)
     sa.syncPull(local, localT);
 
     // Distributed cooling: N threads advance N total steps per per-thread step, so cool by r^N per step
@@ -137,8 +136,8 @@ void CompactorMT::parallelWorker(CompactorSA& sa, int seed, int stepsPerThread, 
             const int64_t preEnergy = local.energy;
             const bool wasValid = local.isValid();
             
-            // Perform local perturbation
-            sa.perturbLocal(local, localT, localRng, &localRouteCache);
+            // Perform local perturbation using thread-local IncrementalRoutingState
+            sa.perturbLocal(local, localT, localRng, nullptr, /*syncRoutingOut=*/false);
             
             // Apply local cooling approximation within the batch
             localT *= kthread;
@@ -149,12 +148,18 @@ void CompactorMT::parallelWorker(CompactorSA& sa, int seed, int stepsPerThread, 
 
             // Push improvements or newly-found valid states to global state
             if (local.energy < preEnergy || (!wasValid && local.isValid())) {
+                if (local.incRouter.isInitialized()) {
+                    local.routing = local.incRouter.routes();
+                }
                 sa.syncPush(local, uncooledSteps);
                 uncooledSteps = 0;
             }
         }
         
         // Sync final state and any remaining cooling steps after batch
+        if (local.incRouter.isInitialized()) {
+            local.routing = local.incRouter.routes();
+        }
         sa.syncPush(local, uncooledSteps);
     }
 }
