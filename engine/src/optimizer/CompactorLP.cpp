@@ -19,13 +19,15 @@ namespace {
 using OptimizerGeometry::AttachmentSide;
 using OptimizerGeometry::LayoutBounds;
 using OptimizerGeometry::analyzeWolongAttachments;
+using OptimizerGeometry::calcInteriorLayoutBounds;
 using OptimizerGeometry::calcIOLinePenalty;
-using OptimizerGeometry::calcLayoutBounds;
 using OptimizerGeometry::calcOverlapArea;
 using OptimizerGeometry::calcPowerPenalty;
 using OptimizerGeometry::getNodePowerSupplyReach;
+using OptimizerGeometry::isExteriorWaterExtractor;
 using OptimizerGeometry::isLoaderAttachedToTarget;
 using OptimizerGeometry::isNodePoweredByPylon;
+using OptimizerGeometry::isValidExteriorWaterDock;
 using OptimizerGeometry::isValidNorthValleyAttachment;
 using OptimizerGeometry::isValidWestValleyAttachment;
 
@@ -155,7 +157,7 @@ std::vector<uint8_t> buildCorridorGrid(const std::vector<RoutedNet>& routes, int
     if (gridW <= 0 || gridH <= 0) return grid;
 
     for (const auto& r : routes) {
-        if (!r.success || r.path.size() <= 2) continue;
+        if (!r.success || r.transport == TransportKind::UndergroundConduit || r.path.size() <= 2) continue;
         const bool isPipe = (r.transport == TransportKind::Pipe);
         const uint8_t horzBit = isPipe ? kPipeHorz : kBeltHorz;
         const uint8_t vertBit = isPipe ? kPipeVert : kBeltVert;
@@ -205,6 +207,7 @@ std::vector<ActivePortExit> extractActivePortExits(const std::vector<FacilityNod
     const bool hasValidRoutes = (routes != nullptr && areAllRoutesValid(*routes, nets.size()));
     for (size_t e = 0; e < nets.size(); ++e) {
         const auto& net = nets[e];
+        if (net.transport == TransportKind::UndergroundConduit) continue;
         auto itSrc = idToIdx.find(net.srcId);
         auto itDst = idToIdx.find(net.dstId);
         if (itSrc == idToIdx.end() || itDst == idToIdx.end()) continue;
@@ -290,6 +293,73 @@ void addWolongCoupling(DifferenceConstraintLP& lp,
     }
 }
 
+void addBusTreeCoupling(DifferenceConstraintLP& lp,
+                        const std::vector<FacilityNode>& nodes,
+                        int parentIdx,
+                        int childIdx,
+                        AttachmentSide sideOnParent,
+                        bool isXAxis) {
+    const auto& parent = nodes[parentIdx];
+    const auto& child = nodes[childIdx];
+    const int pw = parent.getW();
+    const int ph = parent.getH();
+    const int cw = child.getW();
+    const int ch = child.getH();
+
+    switch (sideOnParent) {
+        case AttachmentSide::Top:
+            if (isXAxis) {
+                lp.addMinDiff(parentIdx, childIdx, 1 - cw);
+                lp.addMaxDiff(parentIdx, childIdx, pw - 1);
+            } else {
+                lp.addEquality(childIdx, parentIdx, ch);
+            }
+            break;
+        case AttachmentSide::Bottom:
+            if (isXAxis) {
+                lp.addMinDiff(parentIdx, childIdx, 1 - cw);
+                lp.addMaxDiff(parentIdx, childIdx, pw - 1);
+            } else {
+                lp.addEquality(parentIdx, childIdx, ph);
+            }
+            break;
+        case AttachmentSide::Left:
+            if (isXAxis) {
+                lp.addEquality(childIdx, parentIdx, cw);
+            } else {
+                lp.addMinDiff(parentIdx, childIdx, 1 - ch);
+                lp.addMaxDiff(parentIdx, childIdx, ph - 1);
+            }
+            break;
+        case AttachmentSide::Right:
+            if (isXAxis) {
+                lp.addEquality(parentIdx, childIdx, pw);
+            } else {
+                lp.addMinDiff(parentIdx, childIdx, 1 - ch);
+                lp.addMaxDiff(parentIdx, childIdx, ph - 1);
+            }
+            break;
+    }
+}
+
+void redockExteriorPumps(std::vector<FacilityNode>& nodes,
+                         int oldW, int oldH,
+                         int newW, int newH,
+                         const IOLineConfig* ioCfg) {
+    if (!ioCfg || !ioCfg->isWolong() || (oldW == newW && oldH == newH)) return;
+    for (auto& n : nodes) {
+        if (!isExternalFluidExtractorType(n.typeId)) continue;
+        if (n.x == oldW && newW != oldW) {
+            n.x = newW;
+            n.invalidatePortCache();
+        }
+        if (n.y == oldH && newH != oldH) {
+            n.y = newH;
+            n.invalidatePortCache();
+        }
+    }
+}
+
 bool compact1D(std::vector<FacilityNode>& nodes,
                const std::vector<ActivePortExit>& activeExits,
                const std::vector<RoutedNet>* routes,
@@ -306,17 +376,40 @@ bool compact1D(std::vector<FacilityNode>& nodes,
     const int axisMax = isXAxis ? gridW : gridH;
 
     // 1. Default origin lower bounds and active grid upper bounds.
+    std::vector<int> exteriorDockSide(n, -1);
     bool allInGrid = (gridW > 0 && gridH > 0);
     for (int i = 0; i < n; ++i) {
-        const int dim = isXAxis ? nodes[i].getW() : nodes[i].getH();
+        const int w = nodes[i].getW();
+        const int h = nodes[i].getH();
+        int dockSide = -1;
+        if (isExteriorWaterExtractor(nodes[i], ioCfg) &&
+            isValidExteriorWaterDock(nodes[i], gridW, gridH, *ioCfg, &dockSide)) {
+            exteriorDockSide[i] = dockSide;
+            if (dockSide == IOLineConfig::WATER_W) {
+                if (isXAxis) { lp.addLowerBound(i, -w); lp.addUpperBound(i, -w); }
+                else { lp.addLowerBound(i, 0); if (gridH - h >= 0) lp.addUpperBound(i, gridH - h); }
+            } else if (dockSide == IOLineConfig::WATER_E) {
+                if (isXAxis) { lp.addLowerBound(i, gridW); lp.addUpperBound(i, gridW); }
+                else { lp.addLowerBound(i, 0); if (gridH - h >= 0) lp.addUpperBound(i, gridH - h); }
+            } else if (dockSide == IOLineConfig::WATER_N) {
+                if (isXAxis) { lp.addLowerBound(i, 0); if (gridW - w >= 0) lp.addUpperBound(i, gridW - w); }
+                else { lp.addLowerBound(i, -h); lp.addUpperBound(i, -h); }
+            } else { // WATER_S
+                if (isXAxis) { lp.addLowerBound(i, 0); if (gridW - w >= 0) lp.addUpperBound(i, gridW - w); }
+                else { lp.addLowerBound(i, gridH); lp.addUpperBound(i, gridH); }
+            }
+            continue;
+        }
+
+        const int dim = isXAxis ? w : h;
         const int coord = isXAxis ? nodes[i].x : nodes[i].y;
         lp.addLowerBound(i, 0);
         if (axisMax > 0 && coord >= 0 && coord + dim <= axisMax) {
             lp.addUpperBound(i, axisMax - dim);
         }
         if (nodes[i].x < 0 || nodes[i].y < 0 ||
-            nodes[i].x + nodes[i].getW() > gridW ||
-            nodes[i].y + nodes[i].getH() > gridH) {
+            nodes[i].x + w > gridW ||
+            nodes[i].y + h > gridH) {
             allInGrid = false;
         }
     }
@@ -326,6 +419,7 @@ bool compact1D(std::vector<FacilityNode>& nodes,
         std::vector<int> owner(static_cast<size_t>(gridW) * gridH, -1);
         bool hasOverlap = false;
         for (int i = 0; i < n && !hasOverlap; ++i) {
+            if (exteriorDockSide[i] >= 0) continue;
             const int w = nodes[i].getW();
             const int h = nodes[i].getH();
             for (int y = nodes[i].y; y < nodes[i].y + h; ++y) {
@@ -336,6 +430,24 @@ bool compact1D(std::vector<FacilityNode>& nodes,
                         break;
                     }
                     slot = i;
+                }
+            }
+        }
+        // Preserve non-overlap among exterior pumps docked along the same boundary side.
+        for (int i = 0; i < n && !hasOverlap; ++i) {
+            if (exteriorDockSide[i] < 0) continue;
+            for (int j = 0; j < n; ++j) {
+                if (i == j || exteriorDockSide[j] != exteriorDockSide[i]) continue;
+                if (nodes[i].overlaps(nodes[j])) {
+                    hasOverlap = true;
+                    break;
+                }
+                const bool sideIsHorizontal =
+                    (exteriorDockSide[i] == IOLineConfig::WATER_N || exteriorDockSide[i] == IOLineConfig::WATER_S);
+                if (isXAxis && sideIsHorizontal && nodes[i].x + nodes[i].getW() <= nodes[j].x) {
+                    lp.addMinDiff(i, j, nodes[i].getW());
+                } else if (!isXAxis && !sideIsHorizontal && nodes[i].y + nodes[i].getH() <= nodes[j].y) {
+                    lp.addMinDiff(i, j, nodes[i].getH());
                 }
             }
         }
@@ -453,11 +565,11 @@ bool compact1D(std::vector<FacilityNode>& nodes,
             const int exitY = nodes[i].y + ex.dyOff;
 
             if (isXAxis) {
-                if (ex.dxOff < 0 && exitX >= 0) {
+                if (exteriorDockSide[i] < 0 && ex.dxOff < 0 && exitX >= 0) {
                     lp.addLowerBound(i, -ex.dxOff);
                 }
                 for (int j = 0; j < n; ++j) {
-                    if (j == i) continue;
+                    if (j == i || exteriorDockSide[j] >= 0) continue;
                     if (exitY < nodes[j].y || exitY >= nodes[j].y + nodes[j].getH()) continue;
                     if (exitX + 1 <= nodes[j].x) {
                         lp.addMinDiff(i, j, ex.dxOff + 1);
@@ -466,11 +578,11 @@ bool compact1D(std::vector<FacilityNode>& nodes,
                     }
                 }
             } else {
-                if (ex.dyOff < 0 && exitY >= 0) {
+                if (exteriorDockSide[i] < 0 && ex.dyOff < 0 && exitY >= 0) {
                     lp.addLowerBound(i, -ex.dyOff);
                 }
                 for (int j = 0; j < n; ++j) {
-                    if (j == i) continue;
+                    if (j == i || exteriorDockSide[j] >= 0) continue;
                     if (exitX < nodes[j].x || exitX >= nodes[j].x + nodes[j].getW()) continue;
                     if (exitY + 1 <= nodes[j].y) {
                         lp.addMinDiff(i, j, ex.dyOff + 1);
@@ -490,6 +602,7 @@ bool compact1D(std::vector<FacilityNode>& nodes,
     if (!pylonIndices.empty()) {
         for (int i = 0; i < n; ++i) {
             if (getNodePowerSupplyReach(nodes[i]) > 0) continue;
+            if (isExteriorWaterExtractor(nodes[i], ioCfg)) continue;
             const auto* ft = GameData::instance().getFacilityType(nodes[i].typeId);
             if (!ft || ft->powerConsumption <= 0) continue;
 
@@ -516,68 +629,51 @@ bool compact1D(std::vector<FacilityNode>& nodes,
 
     // 5. Valley IV perimeter IO & Wolong Depot Bus coupling constraints.
     if (ioCfg != nullptr) {
-        std::vector<uint8_t> attachedToValley(n, 0);
-        for (int i = 0; i < n; ++i) {
-            if (!isLoaderOrUnloaderType(nodes[i].typeId)) continue;
-
-            if (isValidNorthValleyAttachment(nodes[i], *ioCfg)) {
-                attachedToValley[i] = 1;
-                if (isXAxis) {
-                    const int maxX = ioCfg->northLength() - nodes[i].getW();
-                    if (maxX >= 0) lp.addUpperBound(i, maxX);
-                } else {
-                    lp.addUpperBound(i, 0); // Lock flush to y == 0
-                }
-            } else if (isValidWestValleyAttachment(nodes[i], *ioCfg)) {
-                attachedToValley[i] = 1;
-                if (isXAxis) {
-                    lp.addUpperBound(i, 0); // Lock flush to x == 0
-                } else {
-                    const int maxY = ioCfg->westLength() - nodes[i].getH();
-                    if (maxY >= 0) lp.addUpperBound(i, maxY);
-                }
-            }
-        }
-
-        const auto wolong = analyzeWolongAttachments(nodes);
-        if (wolong.hasBusEntities) {
-            // Preserve every valid BusPort <-> BusSection coupling with minimal selected links.
-            std::unordered_set<int> coveredPorts;
-            std::unordered_set<int> coveredSections;
-
-            // Pass A: pair links covering both an uncovered port and an uncovered section first.
-            for (const auto& link : wolong.portSectionLinks) {
-                if (!coveredPorts.count(link.portIdx) && !coveredSections.count(link.sectionIdx)) {
-                    addWolongCoupling(lp, nodes, link.portIdx, link.sectionIdx, link.side, isXAxis);
-                    coveredPorts.insert(link.portIdx);
-                    coveredSections.insert(link.sectionIdx);
-                }
-            }
-            // Pass B: ensure any remaining valid port or valid section retains at least one link.
-            for (const auto& link : wolong.portSectionLinks) {
-                if (!coveredPorts.count(link.portIdx) || !coveredSections.count(link.sectionIdx)) {
-                    addWolongCoupling(lp, nodes, link.portIdx, link.sectionIdx, link.side, isXAxis);
-                    coveredPorts.insert(link.portIdx);
-                    coveredSections.insert(link.sectionIdx);
-                }
-            }
-
-            // Preserve Wolong Loader/Unloader attachment to its valid Bus Port or Bus Section.
-            std::vector<int> validTargets;
-            for (int t = 0; t < n; ++t) {
-                if (!isDepotBusType(nodes[t].typeId)) continue;
-                if (isDepotBusPortType(nodes[t].typeId) && !wolong.validPortNodeIds.count(nodes[t].id)) continue;
-                if (isDepotBusSectionType(nodes[t].typeId) && !wolong.validSectionNodeIds.count(nodes[t].id)) continue;
-                validTargets.push_back(t);
-            }
-
+        if (!ioCfg->isWolong()) {
             for (int i = 0; i < n; ++i) {
-                if (!isLoaderOrUnloaderType(nodes[i].typeId) || attachedToValley[i]) continue;
-                for (int targetIdx : validTargets) {
-                    AttachmentSide side = AttachmentSide::Top;
-                    if (isLoaderAttachedToTarget(nodes[i], nodes[targetIdx], &side)) {
-                        addWolongCoupling(lp, nodes, i, targetIdx, side, isXAxis);
-                        break;
+                if (!isLoaderOrUnloaderType(nodes[i].typeId)) continue;
+
+                if (isValidNorthValleyAttachment(nodes[i], *ioCfg)) {
+                    if (isXAxis) {
+                        const int maxX = ioCfg->northLength() - nodes[i].getW();
+                        if (maxX >= 0) lp.addUpperBound(i, maxX);
+                    } else {
+                        lp.addUpperBound(i, 0); // Lock flush to y == 0
+                    }
+                } else if (isValidWestValleyAttachment(nodes[i], *ioCfg)) {
+                    if (isXAxis) {
+                        lp.addUpperBound(i, 0); // Lock flush to x == 0
+                    } else {
+                        const int maxY = ioCfg->westLength() - nodes[i].getH();
+                        if (maxY >= 0) lp.addUpperBound(i, maxY);
+                    }
+                }
+            }
+        } else {
+            const auto wolong = analyzeWolongAttachments(nodes, ioCfg);
+            if (wolong.hasBusEntities) {
+                // Preserve multi-hop Depot Bus BFS spanning tree (orthogonal >=1-tile touch).
+                for (const auto& link : wolong.busTreeLinks) {
+                    addBusTreeCoupling(lp, nodes, link.parentIdx, link.childIdx, link.side, isXAxis);
+                }
+
+                // Preserve Wolong Loader/Unloader attachment to its valid Bus Port or Bus Section.
+                std::vector<int> validTargets;
+                for (int t = 0; t < n; ++t) {
+                    if (!isDepotBusType(nodes[t].typeId)) continue;
+                    if (isDepotBusPortType(nodes[t].typeId) && !wolong.validPortNodeIds.count(nodes[t].id)) continue;
+                    if (isDepotBusSectionType(nodes[t].typeId) && !wolong.validSectionNodeIds.count(nodes[t].id)) continue;
+                    validTargets.push_back(t);
+                }
+
+                for (int i = 0; i < n; ++i) {
+                    if (!isLoaderOrUnloaderType(nodes[i].typeId)) continue;
+                    for (int targetIdx : validTargets) {
+                        AttachmentSide side = AttachmentSide::Top;
+                        if (isLoaderAttachedToTarget(nodes[i], nodes[targetIdx], &side)) {
+                            addWolongCoupling(lp, nodes, i, targetIdx, side, isXAxis);
+                            break;
+                        }
                     }
                 }
             }
@@ -617,6 +713,7 @@ int64_t calcValidEnergy(const std::vector<FacilityNode>& nodes,
     int bends = 0;
     for (size_t e = 0; e < nets.size(); ++e) {
         const auto& net = nets[e];
+        if (net.transport == TransportKind::UndergroundConduit) continue;
         auto itS = idToIdx.find(net.srcId);
         auto itD = idToIdx.find(net.dstId);
         if (itS == idToIdx.end() || itD == idToIdx.end()) continue;
@@ -679,52 +776,107 @@ bool evaluateAndAccept(const std::vector<FacilityNode>& candNodes,
 
     // Fast O(N) feasibility pre-checks before touching A* routing.
     if (calcOverlapArea(candNodes) > 0) return false;
-    if (best.valid && calcPowerPenalty(candNodes) > 0) return false;
-    if (best.valid && calcIOLinePenalty(candNodes, opts.ioLineConfig) > 0) return false;
+    if (best.valid && calcPowerPenalty(candNodes, opts.ioLineConfig) > 0) return false;
+    if (best.valid && calcIOLinePenalty(candNodes, opts.ioLineConfig, &nets, best.gridW, best.gridH) > 0) return false;
 
-    const LayoutBounds bounds = calcLayoutBounds(candNodes);
+    const LayoutBounds bounds = calcInteriorLayoutBounds(candNodes, opts.ioLineConfig);
     if (bounds.minX < 0 || bounds.minY < 0) return false;
+
+    int extMinW = bounds.maxX;
+    int extMinH = bounds.maxY;
+    if (opts.ioLineConfig && opts.ioLineConfig->isWolong()) {
+        for (const auto& n : candNodes) {
+            if (!isExternalFluidExtractorType(n.typeId)) continue;
+            if (n.y == -n.getH() || n.y == best.gridH) {
+                extMinW = std::max(extMinW, n.x + n.getW());
+            }
+            if (n.x == -n.getW() || n.x == best.gridW) {
+                extMinH = std::max(extMinH, n.y + n.getH());
+            }
+            // Reserve 1 inward pipe-entry cell if an East/South pump would redock flush onto a building.
+            const auto& outs = n.getWorldOutputs();
+            for (const auto& po : outs) {
+                if (po.kind != TransportKind::Pipe) continue;
+                if (n.x == best.gridW && po.dx == -1) {
+                    const int entryY = po.y;
+                    for (const auto& other : candNodes) {
+                        if (other.id == n.id || isExteriorWaterExtractor(other, opts.ioLineConfig)) continue;
+                        if (other.x + other.getW() == bounds.maxX &&
+                            entryY >= other.y && entryY < other.y + other.getH()) {
+                            extMinW = std::max(extMinW, bounds.maxX + 1);
+                            break;
+                        }
+                    }
+                }
+                if (n.y == best.gridH && po.dy == -1) {
+                    const int entryX = po.x;
+                    for (const auto& other : candNodes) {
+                        if (other.id == n.id || isExteriorWaterExtractor(other, opts.ioLineConfig)) continue;
+                        if (other.y + other.getH() == bounds.maxY &&
+                            entryX >= other.x && entryX < other.x + other.getW()) {
+                            extMinH = std::max(extMinH, bounds.maxY + 1);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     const int minW = std::max(FixedOutlineGrid::MIN_DIMENSION, std::min(opts.minGridSize, best.gridW));
     const int minH = std::max(FixedOutlineGrid::MIN_DIMENSION, std::min(opts.minGridSize, best.gridH));
 
     // Include East/South active port exit extents so tight probe doesn't clip perimeter ports.
-    int portMaxX = bounds.maxX;
-    int portMaxY = bounds.maxY;
+    int portMaxX = extMinW;
+    int portMaxY = extMinH;
     for (const auto& ex : refExits) {
         if (ex.nodeIdx < 0 || ex.nodeIdx >= static_cast<int>(candNodes.size())) continue;
+        if (isExteriorWaterExtractor(candNodes[ex.nodeIdx], opts.ioLineConfig)) continue;
         portMaxX = std::max(portMaxX, candNodes[ex.nodeIdx].x + ex.dxOff + 1);
         portMaxY = std::max(portMaxY, candNodes[ex.nodeIdx].y + ex.dyOff + 1);
     }
 
     const int tightW = opts.allowShrinkGrid
-        ? std::clamp(std::max(bounds.maxX, portMaxX), minW, best.gridW)
+        ? std::clamp(std::max(extMinW, portMaxX), minW, best.gridW)
         : best.gridW;
     const int tightH = opts.allowShrinkGrid
-        ? std::clamp(std::max(bounds.maxY, portMaxY), minH, best.gridH)
+        ? std::clamp(std::max(extMinH, portMaxY), minH, best.gridH)
         : best.gridH;
 
-    if (bounds.maxX > best.gridW || bounds.maxY > best.gridH) return false;
+    if (extMinW > best.gridW || extMinH > best.gridH) return false;
 
-    auto tryRouteAt = [&](int w, int h, std::vector<RoutedNet>& outRoutes) -> bool {
-        if (bounds.maxX > w || bounds.maxY > h) return false;
+    auto tryRouteAt = [&](int w, int h,
+                          std::vector<FacilityNode>& outNodes,
+                          std::vector<RoutedNet>& outRoutes) -> bool {
+        if (extMinW > w || extMinH > h) return false;
+        outNodes = candNodes;
+        redockExteriorPumps(outNodes, best.gridW, best.gridH, w, h, opts.ioLineConfig);
+        if (calcOverlapArea(outNodes) > 0) return false;
+        if (calcPowerPenalty(outNodes, opts.ioLineConfig) > 0) return false;
+        if (calcIOLinePenalty(outNodes, opts.ioLineConfig, &nets, w, h) > 0) return false;
         ++routerCalls;
-        outRoutes = Router::routeAll(candNodes, nets, w, h, opts.bendWeight, opts.enableDynamicPorts, nullptr, &workspace);
+        outRoutes = Router::routeAll(outNodes, nets, w, h, opts.bendWeight, opts.enableDynamicPorts, nullptr, &workspace);
         return areAllRoutesValid(outRoutes, nets.size());
     };
 
     int chosenW = tightW;
     int chosenH = tightH;
+    std::vector<FacilityNode> chosenNodes;
     std::vector<RoutedNet> candRoutes;
 
-    bool routed = tryRouteAt(tightW, tightH, candRoutes);
+    bool routed = tryRouteAt(tightW, tightH, chosenNodes, candRoutes);
     if (!routed && opts.allowShrinkGrid && (tightW < best.gridW || tightH < best.gridH)) {
         // Fallback: allow perimeter belt detour inside current best box, then tighten to actual belt bounds.
-        if (tryRouteAt(best.gridW, best.gridH, candRoutes)) {
-            int reqW = bounds.maxX;
-            int reqH = bounds.maxY;
+        if (tryRouteAt(best.gridW, best.gridH, chosenNodes, candRoutes)) {
+            int reqW = extMinW;
+            int reqH = extMinH;
             for (const auto& r : candRoutes) {
-                for (const auto& pt : r.path) {
+                if (r.transport == TransportKind::UndergroundConduit) continue;
+                for (size_t pi = 0; pi < r.path.size(); ++pi) {
+                    const auto& pt = r.path[pi];
+                    if (pi == 0 && (pt.x < 0 || pt.y < 0 || pt.x >= best.gridW || pt.y >= best.gridH)) {
+                        continue; // Exterior water extractor source port sits outside the grid border
+                    }
                     reqW = std::max(reqW, pt.x + 1);
                     reqH = std::max(reqH, pt.y + 1);
                 }
@@ -733,10 +885,12 @@ bool evaluateAndAccept(const std::vector<FacilityNode>& candNodes,
             reqH = std::clamp(reqH, minH, best.gridH);
 
             if (reqW < best.gridW || reqH < best.gridH) {
+                std::vector<FacilityNode> verifiedNodes;
                 std::vector<RoutedNet> verifiedRoutes;
-                if (tryRouteAt(reqW, reqH, verifiedRoutes)) {
+                if (tryRouteAt(reqW, reqH, verifiedNodes, verifiedRoutes)) {
                     chosenW = reqW;
                     chosenH = reqH;
+                    chosenNodes = std::move(verifiedNodes);
                     candRoutes = std::move(verifiedRoutes);
                     routed = true;
                 } else {
@@ -754,17 +908,12 @@ bool evaluateAndAccept(const std::vector<FacilityNode>& candNodes,
 
     if (!routed) return false;
 
-    // Final power/IO guard when baseline wasn't valid (only accept valid candidates).
-    if (!best.valid && (calcPowerPenalty(candNodes) > 0 || calcIOLinePenalty(candNodes, opts.ioLineConfig) > 0)) {
-        return false;
-    }
-
-    const int64_t candEnergy = calcValidEnergy(candNodes, nets, candRoutes, opts.alpha, opts.zeta);
+    const int64_t candEnergy = calcValidEnergy(chosenNodes, nets, candRoutes, opts.alpha, opts.zeta);
     if (!isStrictlyBetter(chosenW, chosenH, candEnergy, best)) {
         return false;
     }
 
-    best.nodes = candNodes;
+    best.nodes = std::move(chosenNodes);
     best.routes = std::move(candRoutes);
     best.gridW = chosenW;
     best.gridH = chosenH;
@@ -858,9 +1007,16 @@ int foldEmptyLines(const std::vector<LogicNet>& nets,
     for (bool isXAxis : {true, false}) {
         if (budget <= 0) break;
 
-        const LayoutBounds bounds = calcLayoutBounds(best.nodes);
+        const LayoutBounds bounds = calcInteriorLayoutBounds(best.nodes, opts.ioLineConfig);
         const int lineEnd = (isXAxis ? bounds.maxX : bounds.maxY) - 1;
         if (lineEnd < 0) continue;
+
+        auto isExteriorLockedOnAxis = [&](const FacilityNode& n) {
+            if (!isExteriorWaterExtractor(n, opts.ioLineConfig)) return false;
+            return isXAxis
+                ? (n.x < 0 || n.x >= best.gridW)
+                : (n.y < 0 || n.y >= best.gridH);
+        };
 
         const auto corridorGrid = buildCorridorGrid(best.routes, best.gridW, best.gridH);
         const auto activeExits = extractActivePortExits(best.nodes, nets, &best.routes);
@@ -870,6 +1026,7 @@ int foldEmptyLines(const std::vector<LogicNet>& nets,
         for (int line = 0; line <= lineEnd; ++line) {
             bool occupied = false;
             for (const auto& n : best.nodes) {
+                if (isExteriorLockedOnAxis(n)) continue;
                 const int start = isXAxis ? n.x : n.y;
                 const int size = isXAxis ? n.getW() : n.getH();
                 if (start <= line && line < start + size) {
@@ -927,6 +1084,7 @@ int foldEmptyLines(const std::vector<LogicNet>& nets,
             std::vector<FacilityNode> cand = best.nodes;
             bool moved = false;
             for (auto& n : cand) {
+                if (isExteriorLockedOnAxis(n)) continue;
                 int& axis = isXAxis ? n.x : n.y;
                 int shift = 0;
                 for (int sl : safeLines) {
@@ -965,6 +1123,7 @@ int foldEmptyLines(const std::vector<LogicNet>& nets,
             std::vector<FacilityNode> cand = best.nodes;
             bool moved = false;
             for (auto& n : cand) {
+                if (isExteriorLockedOnAxis(n)) continue;
                 int& axis = isXAxis ? n.x : n.y;
                 if (axis > line) {
                     axis -= 1;
@@ -976,8 +1135,8 @@ int foldEmptyLines(const std::vector<LogicNet>& nets,
 
             // Fast O(N) pre-checks do not consume router budget.
             if (calcOverlapArea(cand) > 0 ||
-                calcPowerPenalty(cand) > 0 ||
-                calcIOLinePenalty(cand, opts.ioLineConfig) > 0) {
+                calcPowerPenalty(cand, opts.ioLineConfig) > 0 ||
+                calcIOLinePenalty(cand, opts.ioLineConfig, &nets, best.gridW, best.gridH) > 0) {
                 continue;
             }
 
@@ -1007,7 +1166,7 @@ CompactorLP::Result CompactorLP::compact(std::vector<FacilityNode>& nodes,
         return res;
     }
 
-    const LayoutBounds initBounds = calcLayoutBounds(nodes);
+    const LayoutBounds initBounds = calcInteriorLayoutBounds(nodes, options.ioLineConfig);
     const int initW = (options.gridW > 0) ? options.gridW : std::max(1, initBounds.maxX);
     const int initH = (options.gridH > 0) ? options.gridH : std::max(1, initBounds.maxY);
 
@@ -1020,8 +1179,8 @@ CompactorLP::Result CompactorLP::compact(std::vector<FacilityNode>& nodes,
     const bool geomValid = (initBounds.minX >= 0 && initBounds.minY >= 0 &&
                             initBounds.maxX <= initW && initBounds.maxY <= initH &&
                             calcOverlapArea(nodes) == 0 &&
-                            calcPowerPenalty(nodes) == 0 &&
-                            calcIOLinePenalty(nodes, options.ioLineConfig) == 0);
+                            calcPowerPenalty(nodes, options.ioLineConfig) == 0 &&
+                            calcIOLinePenalty(nodes, options.ioLineConfig, &nets, initW, initH) == 0);
 
     RouterWorkspace lpWorkspace;
 

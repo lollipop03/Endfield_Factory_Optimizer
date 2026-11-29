@@ -17,20 +17,45 @@
 #include <nlohmann/json_fwd.hpp>
 
 /**
+ * @brief Active regional ruleset for AIC factory layout constraints.
+ */
+enum class RegionMode : uint8_t {
+    ValleyIV = 0, ///< Valley IV: perimeter N/W Depot Bus IO, no Wolong/fluid facilities
+    Wolong = 1    ///< Wolong (Wuling): Depot Bus Port/Section graph, external water entry, conduits
+};
+
+[[nodiscard]] inline const char* regionModeToString(RegionMode mode) noexcept {
+    return (mode == RegionMode::Wolong) ? "wolong" : "valley_iv";
+}
+
+[[nodiscard]] inline RegionMode regionModeFromString(const std::string& value) noexcept {
+    if (value == "wolong" || value == "wuling" || value == "domain_2") {
+        return RegionMode::Wolong;
+    }
+    return RegionMode::ValleyIV;
+}
+
+/**
  * @brief Physical transport medium for a port, logical net, or routed path.
  */
 enum class TransportKind : uint8_t {
-    Conveyor = 0, ///< Solid items via ground-level Transport Belt
-    Pipe = 1      ///< Liquids & gases via elevated Water/Fluid Pipe
+    Conveyor = 0,          ///< Solid items via ground-level Transport Belt
+    Pipe = 1,              ///< Liquids & gases via elevated Water/Fluid Pipe
+    UndergroundConduit = 2 ///< Underground wireless conduit pair (Conduit Inlet -> Conduit Outlet)
 };
 
 [[nodiscard]] inline const char* transportKindToString(TransportKind kind) noexcept {
-    return (kind == TransportKind::Pipe) ? "pipe" : "conveyor";
+    if (kind == TransportKind::Pipe) return "pipe";
+    if (kind == TransportKind::UndergroundConduit) return "conduit";
+    return "conveyor";
 }
 
 [[nodiscard]] inline TransportKind transportKindFromString(const std::string& value) noexcept {
     if (value == "pipe" || value == "water" || value == "water_pipe") {
         return TransportKind::Pipe;
+    }
+    if (value == "conduit" || value == "underground_conduit" || value == "udpipe") {
+        return TransportKind::UndergroundConduit;
     }
     return TransportKind::Conveyor;
 }
@@ -75,11 +100,17 @@ static constexpr const char* UNLOADER_ID = "ITEM_PORT_UNLOADER_1";
 static constexpr const char* DEPOT_BUS_PORT_ID = "ITEM_PORT_LOG_HONGS_BUS_SOURCE";
 static constexpr const char* DEPOT_BUS_SECTION_ID = "ITEM_PORT_LOG_HONGS_BUS";
 
-/// Underground pipe conduit IO IDs
+/// Underground pipe conduit IO IDs & straight-line Euclidean range limit (FactoryConst.udPipeConnectMaxLength)
 static constexpr const char* PIPE_LOADER_1_ID = "ITEM_PORT_UDPIPE_LOADER_1";
 static constexpr const char* PIPE_LOADER_2_ID = "ITEM_PORT_UDPIPE_LOADER_2";
 static constexpr const char* PIPE_UNLOADER_1_ID = "ITEM_PORT_UDPIPE_UNLOADER_1";
 static constexpr const char* PIPE_UNLOADER_2_ID = "ITEM_PORT_UDPIPE_UNLOADER_2";
+static constexpr int UDPIPE_MAX_DISTANCE = 300;
+
+/// External fluid & gas extractor facility IDs (docked outside grid boundary in Wolong)
+static constexpr const char* PUMP_1_ID = "ITEM_PORT_PUMP_1";
+static constexpr const char* PUMP_2_ID = "ITEM_PORT_PUMP_2";
+static constexpr const char* GAS_PUMP_1_ID = "ITEM_PORT_GAS_PUMP_1";
 
 [[nodiscard]] inline bool isBeltBridgeType(const std::string& typeId) {
     return typeId == LOG_BRIDGE_ID;
@@ -125,9 +156,24 @@ static constexpr const char* PIPE_UNLOADER_2_ID = "ITEM_PORT_UDPIPE_UNLOADER_2";
     return typeId == LOADER_ID || typeId == UNLOADER_ID;
 }
 
+[[nodiscard]] inline bool isConduitInletType(const std::string& typeId) {
+    return typeId == PIPE_LOADER_1_ID || typeId == PIPE_LOADER_2_ID;
+}
+
+[[nodiscard]] inline bool isConduitOutletType(const std::string& typeId) {
+    return typeId == PIPE_UNLOADER_1_ID || typeId == PIPE_UNLOADER_2_ID;
+}
+
 [[nodiscard]] inline bool isPipeIOType(const std::string& typeId) {
-    return typeId == PIPE_LOADER_1_ID || typeId == PIPE_LOADER_2_ID ||
-           typeId == PIPE_UNLOADER_1_ID || typeId == PIPE_UNLOADER_2_ID;
+    return isConduitInletType(typeId) || isConduitOutletType(typeId);
+}
+
+[[nodiscard]] inline bool canPairConduits(const std::string& srcTypeId, const std::string& dstTypeId) {
+    return isConduitInletType(srcTypeId) && isConduitOutletType(dstTypeId);
+}
+
+[[nodiscard]] inline bool isExternalFluidExtractorType(const std::string& typeId) {
+    return typeId == PUMP_1_ID || typeId == PUMP_2_ID || typeId == GAS_PUMP_1_ID;
 }
 
 [[nodiscard]] inline bool isPowerPylonType(const std::string& typeId) {
@@ -177,6 +223,7 @@ struct FacilityType {
     int tier = 1;              ///< Technology tier (affects costs/requirements)
     int gridW = 3;             ///< Width in grid cells
     int gridH = 3;             ///< Height in grid cells
+    bool wolongOnly = false;   ///< True for Wuling-exclusive & fluid/gas facilities blocked in Valley IV
 
     /// Unified ports used by optimizer/router (conveyor ports first, then pipe ports).
     std::vector<Port> inputPorts;   ///< Input port locations (local coordinates)
@@ -273,6 +320,15 @@ public:
      * @brief Returns true if the item is a liquid or gas transported through pipes.
      */
     [[nodiscard]] bool isPipedItem(const std::string& itemId) const noexcept;
+
+    /**
+     * @brief Returns true if the facility type is allowed in the given region mode.
+     */
+    [[nodiscard]] bool isAllowedInRegion(const std::string& typeId, RegionMode region) const noexcept {
+        if (region == RegionMode::Wolong) return true;
+        const auto* ft = getFacilityType(typeId);
+        return ft == nullptr || !ft->wolongOnly;
+    }
 
     /**
      * @brief Finds all recipes compatible with a facility type.

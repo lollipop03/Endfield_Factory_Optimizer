@@ -237,6 +237,7 @@ public:
     /** @return Penalty for Valley/Wolong IO attachment constraints. */
     [[nodiscard]] int calcIOLinePenalty() const;
     [[nodiscard]] int calcIOLinePenalty(const std::vector<FacilityNode>& nodes) const;
+    [[nodiscard]] int calcIOLinePenalty(const std::vector<FacilityNode>& nodes, int gridW, int gridH) const;
 
 private:
     [[nodiscard]] int calcSimplifiedWireLength(const std::vector<FacilityNode>& nodes) const;

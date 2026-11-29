@@ -3,7 +3,9 @@ import type {
   FinishSummary,
   LiveFrame,
   OptimizerOptions,
+  RegionMode,
   SessionState,
+  WolongConfigUpdate,
 } from '@/domain';
 
 export interface WorkerCommandMap {
@@ -26,11 +28,21 @@ export interface WorkerCommandMap {
     payload: { nodeId: number; portIdx: number; isOutput: boolean };
     result: SessionState;
   };
+  addConduitLink: {
+    payload: { inletNodeId: number; outletNodeId: number };
+    result: SessionState;
+  };
+  removeConduitLinksForNode: {
+    payload: { nodeId: number };
+    result: SessionState;
+  };
   setGridDimensions: {
     payload: { width: number; height: number; reheatIfRunning: boolean };
     result: SessionState;
   };
   setIOLineConfig: { payload: { northLen: number; westLen: number }; result: SessionState };
+  setRegionMode: { payload: { region: RegionMode }; result: SessionState };
+  setWolongConfig: { payload: { config: WolongConfigUpdate }; result: SessionState };
   setOptions: { payload: { options: Partial<OptimizerOptions> }; result: SessionState };
   setStepsPerBatch: { payload: { steps: number }; result: void };
   startSingleThread: { payload: undefined; result: void };

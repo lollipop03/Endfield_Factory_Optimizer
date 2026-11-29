@@ -52,13 +52,16 @@ int run(const CLI::Arguments& args) {
 
     const int widthOverride = args.gridWidthSpecified ? args.gridWidth : -1;
     const int heightOverride = args.gridHeightSpecified ? args.gridHeight : -1;
-    if (!session.loadLayout(args.inputFile, widthOverride, heightOverride, args.northIO, args.westIO)) {
+    const std::array<bool, 4>* waterSidesOverride = args.waterSidesSpecified ? &args.waterSides : nullptr;
+    if (!session.loadLayout(args.inputFile, widthOverride, heightOverride,
+                            args.northIO, args.westIO, args.regionOverride, waterSidesOverride)) {
         std::cerr << "Error: Failed to load input file: " << args.inputFile << "\n";
         return 1;
     }
 
     std::cout << "Loaded " << session.nodes.size() << " nodes and " << session.nets.size() << " nets"
-              << " (grid: " << session.grid.width << "x" << session.grid.height << ")\n";
+              << " (grid: " << session.grid.width << "x" << session.grid.height
+              << ", region: " << regionModeToString(session.ioLineConfig.region) << ")\n";
 
     if (session.sa.hasBestValidState()) {
         std::cout << "Restored best valid state from saved layout: energy=" << session.sa.bestValidState.energy

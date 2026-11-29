@@ -254,6 +254,7 @@ int CompactorSA::calcWireLength(const std::vector<FacilityNode>& nodes, PortPair
         const TransportKind netKind = (netIdx < mappedNetTransports_.size())
             ? mappedNetTransports_[netIdx]
             : TransportKind::Conveyor;
+        if (netKind == TransportKind::UndergroundConduit) continue;
         const auto& a = nodes[netP.first];
         const auto& b = nodes[netP.second];
 
@@ -342,7 +343,12 @@ int CompactorSA::calcActiveWireLength(const std::vector<FacilityNode>& nodes,
 
 int CompactorSA::calcSimplifiedWireLength(const std::vector<FacilityNode>& nodes) const {
     int total = 0;
-    for (const auto& netP : mappedNetIndices_) {
+    for (size_t netIdx = 0; netIdx < mappedNetIndices_.size(); ++netIdx) {
+        if (netIdx < mappedNetTransports_.size() &&
+            mappedNetTransports_[netIdx] == TransportKind::UndergroundConduit) {
+            continue;
+        }
+        const auto& netP = mappedNetIndices_[netIdx];
         const auto& a = nodes[netP.first];
         const auto& b = nodes[netP.second];
         total += std::abs(a.x - b.x) + std::abs(a.y - b.y);
@@ -403,7 +409,7 @@ int CompactorSA::calcPowerPenalty() const {
 }
 
 int CompactorSA::calcPowerPenalty(const std::vector<FacilityNode>& nodes) const {
-    return OptimizerGeometry::calcPowerPenalty(nodes);
+    return OptimizerGeometry::calcPowerPenalty(nodes, ioLineConfig);
 }
 
 int CompactorSA::calcIOLinePenalty() const {
@@ -411,7 +417,11 @@ int CompactorSA::calcIOLinePenalty() const {
 }
 
 int CompactorSA::calcIOLinePenalty(const std::vector<FacilityNode>& nodes) const {
-    return OptimizerGeometry::calcIOLinePenalty(nodes, ioLineConfig);
+    return calcIOLinePenalty(nodes, grid ? grid->width : -1, grid ? grid->height : -1);
+}
+
+int CompactorSA::calcIOLinePenalty(const std::vector<FacilityNode>& nodes, int gridW, int gridH) const {
+    return OptimizerGeometry::calcIOLinePenalty(nodes, ioLineConfig, nets, gridW, gridH);
 }
 
 std::vector<RoutedNet> CompactorSA::evaluateRoutes(const std::vector<FacilityNode>& nodesToRoute,
@@ -444,7 +454,7 @@ void CompactorSA::syncState(const std::vector<FacilityNode>& externalNodes, cons
     portCache_.clear();
     currentState.curWireLen = calcActiveWireLength(currentState.nodes);
     currentState.curOverlap = calcOverlapArea();
-    currentState.curOOB = grid ? grid->calcOutOfBoundsPenalty(currentState.nodes) : 0;
+    currentState.curOOB = grid ? grid->calcOutOfBoundsPenalty(currentState.nodes, ioLineConfig) : 0;
     currentState.curPowerPenalty = calcPowerPenalty();
     currentState.curIOLinePenalty = calcIOLinePenalty();
     currentState.gridW = grid ? grid->width : -1;
@@ -523,10 +533,25 @@ bool CompactorSA::tryAutoShrinkStepLocked(int minGridSize, int alternationPeriod
 
     auto tryAxis = [&](bool shrinkWidth) {
         if ((shrinkWidth && !canShrinkW) || (!shrinkWidth && !canShrinkH)) return false;
+        currentState.nodes = originalState.nodes;
         grid->width = shrinkWidth ? (originalW - 1) : originalW;
         grid->height = shrinkWidth ? originalH : (originalH - 1);
         currentState.gridW = grid->width;
         currentState.gridH = grid->height;
+
+        // Keep East/South exterior Wolong fluid extractors flush against the shrinking grid edge.
+        if (ioLineConfig && ioLineConfig->isWolong()) {
+            for (auto& n : currentState.nodes) {
+                if (!isExternalFluidExtractorType(n.typeId)) continue;
+                if (shrinkWidth && n.x == originalW) {
+                    n.x = grid->width;
+                    n.invalidatePortCache();
+                } else if (!shrinkWidth && n.y == originalH) {
+                    n.y = grid->height;
+                    n.invalidatePortCache();
+                }
+            }
+        }
 
         refreshStateUnlocked();
         if (!currentState.isValid()) return false;
@@ -672,7 +697,7 @@ void CompactorSA::refreshStateUnlocked() {
     portCache_.clear();
     currentState.curWireLen = calcActiveWireLength(currentState.nodes);
     currentState.curOverlap = calcOverlapArea();
-    currentState.curOOB = grid ? grid->calcOutOfBoundsPenalty(currentState.nodes) : 0;
+    currentState.curOOB = grid ? grid->calcOutOfBoundsPenalty(currentState.nodes, ioLineConfig) : 0;
     currentState.curPowerPenalty = calcPowerPenalty();
     currentState.curIOLinePenalty = calcIOLinePenalty();
     currentState.gridW = grid ? grid->width : -1;
@@ -906,16 +931,15 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
             std::uniform_int_distribution<int> yDist(-2, localGrid.height + 4);
 
             if (ioLineConfig && isLoaderOrUnloaderType(state.nodes[idxA].typeId)) {
-                struct IOCandidate {
-                    int x;
-                    int y;
-                    int rotation;
-                };
-                std::vector<IOCandidate> ioCandidates;
+                std::vector<OptimizerGeometry::PoseCandidate> ioCandidates;
                 std::unordered_set<int64_t> seen;
                 seen.reserve(128);
 
                 auto addCandidate = [&](int x, int y, int rot) {
+                    const int w = (rot == 90 || rot == 270) ? state.nodes[idxA].baseH : state.nodes[idxA].baseW;
+                    const int h = (rot == 90 || rot == 270) ? state.nodes[idxA].baseW : state.nodes[idxA].baseH;
+                    if (localGrid.width > 0 && (x < 0 || x + w > localGrid.width)) return;
+                    if (localGrid.height > 0 && (y < 0 || y + h > localGrid.height)) return;
                     const int64_t key = ((static_cast<int64_t>(x) & 0xFFFF) << 32) ^
                                         ((static_cast<int64_t>(y) & 0xFFFF) << 16) ^
                                         (static_cast<int64_t>(rot) & 0xFFFF);
@@ -924,39 +948,64 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
                     }
                 };
 
-                const int longSide = std::max(state.nodes[idxA].baseW, state.nodes[idxA].baseH);
-
-                if (ioLineConfig->northLength() > 0) {
-                    const int northRot = OptimizerGeometry::preferredValleyRotation(state.nodes[idxA], /*isNorth=*/true);
-                    const int len = std::min(ioLineConfig->northLength(), localGrid.width);
-                    const int maxX = len - longSide;
-                    for (int x = 0; x <= maxX; ++x) {
-                        addCandidate(x, 0, northRot);
+                if (!ioLineConfig->isWolong()) {
+                    const int longSide = std::max(state.nodes[idxA].baseW, state.nodes[idxA].baseH);
+                    if (ioLineConfig->northLength() > 0) {
+                        const int northRot = OptimizerGeometry::preferredValleyRotation(state.nodes[idxA], /*isNorth=*/true);
+                        const int len = std::min(ioLineConfig->northLength(), localGrid.width);
+                        const int maxX = len - longSide;
+                        for (int x = 0; x <= maxX; ++x) {
+                            addCandidate(x, 0, northRot);
+                        }
                     }
-                }
 
-                if (ioLineConfig->westLength() > 0) {
-                    const int westRot = OptimizerGeometry::preferredValleyRotation(state.nodes[idxA], /*isNorth=*/false);
-                    const int len = std::min(ioLineConfig->westLength(), localGrid.height);
-                    const int maxY = len - longSide;
-                    for (int y = 0; y <= maxY; ++y) {
-                        addCandidate(0, y, westRot);
+                    if (ioLineConfig->westLength() > 0) {
+                        const int westRot = OptimizerGeometry::preferredValleyRotation(state.nodes[idxA], /*isNorth=*/false);
+                        const int len = std::min(ioLineConfig->westLength(), localGrid.height);
+                        const int maxY = len - longSide;
+                        for (int y = 0; y <= maxY; ++y) {
+                            addCandidate(0, y, westRot);
+                        }
                     }
-                }
-
-                const bool hasWolongBus = std::any_of(
-                    state.nodes.begin(), state.nodes.end(),
-                    [](const FacilityNode& node) { return isDepotBusType(node.typeId); });
-                if (hasWolongBus) {
+                } else {
                     const auto wolongCandidates = OptimizerGeometry::collectWolongLoaderMoveCandidates(state.nodes[idxA], state.nodes);
                     for (const auto& p : wolongCandidates) {
-                        addCandidate(p.first, p.second, state.nodes[idxA].rotation);
+                        addCandidate(p.x, p.y, p.rotation);
                     }
                 }
 
                 if (!ioCandidates.empty()) {
                     std::uniform_int_distribution<int> ioDist(0, static_cast<int>(ioCandidates.size()) - 1);
                     const auto selected = ioCandidates[ioDist(localRng)];
+                    state.nodes[idxA].x = selected.x;
+                    state.nodes[idxA].y = selected.y;
+                    state.nodes[idxA].rotation = selected.rotation;
+                } else {
+                    state.nodes[idxA].x = xDist(localRng);
+                    state.nodes[idxA].y = yDist(localRng);
+                }
+            } else if (ioLineConfig && ioLineConfig->isWolong() && isDepotBusSectionType(state.nodes[idxA].typeId)) {
+                std::uniform_int_distribution<int> snapRoll(0, 3);
+                const auto busCandidates = (snapRoll(localRng) != 0)
+                    ? OptimizerGeometry::collectWolongBusSectionMoveCandidates(
+                          state.nodes[idxA], state.nodes, localGrid.width, localGrid.height)
+                    : std::vector<OptimizerGeometry::PoseCandidate>{};
+                if (!busCandidates.empty()) {
+                    std::uniform_int_distribution<int> busDist(0, static_cast<int>(busCandidates.size()) - 1);
+                    const auto selected = busCandidates[busDist(localRng)];
+                    state.nodes[idxA].x = selected.x;
+                    state.nodes[idxA].y = selected.y;
+                    state.nodes[idxA].rotation = selected.rotation;
+                } else {
+                    state.nodes[idxA].x = xDist(localRng);
+                    state.nodes[idxA].y = yDist(localRng);
+                }
+            } else if (ioLineConfig && ioLineConfig->isWolong() && isExternalFluidExtractorType(state.nodes[idxA].typeId)) {
+                const auto pumpCandidates = OptimizerGeometry::collectWolongWaterPumpMoveCandidates(
+                    state.nodes[idxA], localGrid.width, localGrid.height, *ioLineConfig);
+                if (!pumpCandidates.empty()) {
+                    std::uniform_int_distribution<int> pumpDist(0, static_cast<int>(pumpCandidates.size()) - 1);
+                    const auto selected = pumpCandidates[pumpDist(localRng)];
                     state.nodes[idxA].x = selected.x;
                     state.nodes[idxA].y = selected.y;
                     state.nodes[idxA].rotation = selected.rotation;
@@ -1008,13 +1057,13 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
     }
 
     int nextOverlap = state.curOverlap - oldOverlapA + newOverlapA - oldOverlapB + newOverlapB;
-    int nextOOB = hasGrid ? localGrid.calcOutOfBoundsPenalty(state.nodes) : 0;
+    int nextOOB = hasGrid ? localGrid.calcOutOfBoundsPenalty(state.nodes, ioLineConfig) : 0;
     
     // Use thread-local portCache from state to avoid data races in MT mode
     int nextWireLen = calcActiveWireLength(state.nodes, &state.portCache);
     
     int nextPower = calcPowerPenalty(state.nodes);
-    int nextIOLine = calcIOLinePenalty(state.nodes);
+    int nextIOLine = calcIOLinePenalty(state.nodes, localGrid.width, localGrid.height);
 
     int nextUnrouted = 0;
     int nextBends = 0;
@@ -1162,10 +1211,10 @@ bool CompactorSA::LayoutState::validateState(const CompactorSA& optimizer) const
     const int activeW = (gridW > 0) ? gridW : (optimizer.grid ? optimizer.grid->width : -1);
     const int activeH = (gridH > 0) ? gridH : (optimizer.grid ? optimizer.grid->height : -1);
     const int expectedOOB = (activeW > 0 && activeH > 0)
-        ? FixedOutlineGrid(activeW, activeH).calcOutOfBoundsPenalty(nodes)
+        ? FixedOutlineGrid(activeW, activeH).calcOutOfBoundsPenalty(nodes, optimizer.ioLineConfig)
         : 0;
     const int expectedPower = optimizer.calcPowerPenalty(nodes);
-    const int expectedIO = optimizer.calcIOLinePenalty(nodes);
+    const int expectedIO = optimizer.calcIOLinePenalty(nodes, activeW, activeH);
 
     int expectedUnrouted = optimizer.nets ? static_cast<int>(optimizer.nets->size()) : 0;
     int expectedBends = 0;

@@ -8,6 +8,7 @@ import {
 } from '@/domain';
 import {
   computeFitCamera,
+  hitTestConduitSocket,
   hitTestPort,
   hitTestTopmost,
   screenToGrid,
@@ -33,6 +34,8 @@ export interface FactoryCanvasProps {
   onRemoveFacility: (nodeId: number) => void;
   onAddConnection: (srcNodeId: number, srcPortIdx: number, dstNodeId: number, dstPortIdx: number) => void;
   onRemoveConnectionsOnPort: (nodeId: number, portIdx: number, isOutput: boolean) => void;
+  onAddConduitLink: (inletNodeId: number, outletNodeId: number) => void;
+  onRemoveConduitLinksForNode: (nodeId: number) => void;
   onClearPaletteDrag: () => void;
   /** Checks whether client coordinates lie over the sidebar drop-to-delete area. */
   isOverDeleteZone?: (clientX: number, clientY: number) => boolean;
@@ -52,6 +55,8 @@ export function FactoryCanvas({
   onRemoveFacility,
   onAddConnection,
   onRemoveConnectionsOnPort,
+  onAddConduitLink,
+  onRemoveConduitLinksForNode,
   onClearPaletteDrag,
   isOverDeleteZone,
 }: FactoryCanvasProps) {
@@ -388,10 +393,14 @@ export function FactoryCanvas({
     const drag = dragStateRef.current;
 
     if (drag.button === 2 && !drag.moved) {
-      // Right-click tap: delete port connections or rotate facility
+      // Right-click tap: delete port/conduit connections or rotate facility
       const hit = hitTestTopmost(sessionRef.current.nodes, gx, gy, facilityMap, catalog.constants);
       if (hit.port) {
-        onRemoveConnectionsOnPort(hit.port.nodeId, hit.port.portIdx, hit.port.isOutput);
+        if (hit.port.kind === 'conduit') {
+          onRemoveConduitLinksForNode(hit.port.nodeId);
+        } else {
+          onRemoveConnectionsOnPort(hit.port.nodeId, hit.port.portIdx, hit.port.isOutput);
+        }
       } else if (hit.nodeId !== null) {
         onRotateFacility(hit.nodeId);
       }
@@ -405,23 +414,41 @@ export function FactoryCanvas({
     } else if (drag.mode === 'connect' && overlayRef.current.connectingFrom) {
       const from = overlayRef.current.connectingFrom;
       const targetOutput = !from.isOutput;
-      let dstNodeId = -1;
-      let dstPortIdx = -1;
       const nodes = sessionRef.current.nodes;
-      for (let i = nodes.length - 1; i >= 0; i--) {
-        const n = nodes[i];
-        const portIdx = hitTestPort(n, gx, gy, targetOutput, facilityMap, catalog.constants, from.kind);
-        if (portIdx !== -1) {
-          dstNodeId = n.id;
-          dstPortIdx = portIdx;
-          break;
+      if (from.kind === 'conduit') {
+        let dstNodeId = -1;
+        for (let i = nodes.length - 1; i >= 0; i--) {
+          const hitSocket = hitTestConduitSocket(nodes[i], gx, gy, catalog.constants, targetOutput);
+          if (hitSocket) {
+            dstNodeId = hitSocket.nodeId;
+            break;
+          }
         }
-      }
-      if (dstNodeId !== -1 && dstNodeId !== from.nodeId) {
-        if (from.isOutput) {
-          onAddConnection(from.nodeId, from.portIdx, dstNodeId, dstPortIdx);
-        } else {
-          onAddConnection(dstNodeId, dstPortIdx, from.nodeId, from.portIdx);
+        if (dstNodeId !== -1 && dstNodeId !== from.nodeId) {
+          if (from.isOutput) {
+            onAddConduitLink(from.nodeId, dstNodeId);
+          } else {
+            onAddConduitLink(dstNodeId, from.nodeId);
+          }
+        }
+      } else {
+        let dstNodeId = -1;
+        let dstPortIdx = -1;
+        for (let i = nodes.length - 1; i >= 0; i--) {
+          const n = nodes[i];
+          const portIdx = hitTestPort(n, gx, gy, targetOutput, facilityMap, catalog.constants, from.kind);
+          if (portIdx !== -1) {
+            dstNodeId = n.id;
+            dstPortIdx = portIdx;
+            break;
+          }
+        }
+        if (dstNodeId !== -1 && dstNodeId !== from.nodeId) {
+          if (from.isOutput) {
+            onAddConnection(from.nodeId, from.portIdx, dstNodeId, dstPortIdx);
+          } else {
+            onAddConnection(dstNodeId, dstPortIdx, from.nodeId, from.portIdx);
+          }
         }
       }
       overlayRef.current.connectingFrom = null;

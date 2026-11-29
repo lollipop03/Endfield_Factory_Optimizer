@@ -188,14 +188,18 @@ public:
                     int gridWidthOverride = -1,
                     int gridHeightOverride = -1,
                     int northIOOverride = -1,
-                    int westIOOverride = -1);
+                    int westIOOverride = -1,
+                    int regionOverride = -1,
+                    const std::array<bool, 4>* waterSidesOverride = nullptr);
 
     /** @brief Loads a layout from an in-memory JSON string with the same restore semantics as loadLayout(). */
     bool loadLayoutFromJson(const std::string& jsonText,
                             int gridWidthOverride = -1,
                             int gridHeightOverride = -1,
                             int northIOOverride = -1,
-                            int westIOOverride = -1);
+                            int westIOOverride = -1,
+                            int regionOverride = -1,
+                            const std::array<bool, 4>* waterSidesOverride = nullptr);
 
     /** @brief Re-routes, commits dynamic ports, syncs metadata, and writes layout JSON. */
     bool saveLayout(const std::string& path);
@@ -221,8 +225,22 @@ public:
     /** @brief Removes all connections attached to a specific node port. */
     bool removeConnectionsOnPort(int nodeId, int portIdx, bool isOutput);
 
+    /** @brief Links a Wolong Conduit Inlet node to a Conduit Outlet node (1-to-1 underground link). */
+    bool addConduitLink(int inletNodeId, int outletNodeId);
+
+    /** @brief Removes any underground conduit links attached to the given node. */
+    bool removeConduitLinksForNode(int nodeId);
+
     /** @brief Updates Valley IV North/West IO line lengths and refreshes optimizer when idle. */
     void setIOLineConfig(int northLen, int westLen);
+
+    /** @brief Switches active region mode (Valley IV vs Wolong) and refreshes optimizer when idle. */
+    void setRegionMode(RegionMode mode);
+
+    /** @brief Updates Wolong exterior water sides and Depot Bus caps, refreshing optimizer when idle. */
+    void setWolongConfig(const std::array<bool, 4>& waterSides,
+                         int maxBusPorts = 1,
+                         int maxBusSections = 12);
 
     /** @brief Returns whether multi-threaded MT-SA is supported in the current build target. */
     [[nodiscard]] static constexpr bool supportsParallel() noexcept {
@@ -293,7 +311,9 @@ private:
                            int gridWidthOverride,
                            int gridHeightOverride,
                            int northIOOverride,
-                           int westIOOverride);
+                           int westIOOverride,
+                           int regionOverride = -1,
+                           const std::array<bool, 4>* waterSidesOverride = nullptr);
     BlueprintParser::Layout buildExportLayout();
     void applyLPAndFinalize(FinishSummary& summary);
     void updateBestStatesFromCurrent(bool syncSamePlacement);

@@ -570,6 +570,23 @@ Color AppWindow::getFacilityColor(const std::string& typeId) const {
 }
 
 void AppWindow::drawIOLines(const IOLineConfig& cfg, const FixedOutlineGrid& grid) {
+    if (cfg.isWolong()) {
+        const Color waterFill   = {14, 165, 233, 38};
+        const Color waterBorder = {56, 189, 248, 190};
+        auto drawBand = [&](float x0, float y0, float wCells, float hCells, const char* label) {
+            Vector2 tl = gridToScreen(x0, y0);
+            Rectangle rect = {tl.x, tl.y, wCells * CELL_SIZE, hCells * CELL_SIZE};
+            DrawRectangleRec(rect, waterFill);
+            DrawRectangleLinesEx(rect, 1.5f, waterBorder);
+            DrawText(label, (int)(tl.x + 4), (int)(tl.y + 4), 10, waterBorder);
+        };
+        if (cfg.hasWaterSide(IOLineConfig::WATER_N)) drawBand(0.0f, -3.0f, (float)grid.width, 3.0f, "WATER N");
+        if (cfg.hasWaterSide(IOLineConfig::WATER_E)) drawBand((float)grid.width, 0.0f, 3.0f, (float)grid.height, "WATER E");
+        if (cfg.hasWaterSide(IOLineConfig::WATER_S)) drawBand(0.0f, (float)grid.height, (float)grid.width, 3.0f, "WATER S");
+        if (cfg.hasWaterSide(IOLineConfig::WATER_W)) drawBand(-3.0f, 0.0f, 3.0f, (float)grid.height, "WATER W");
+        return;
+    }
+
     if (cfg.northLength() <= 0 && cfg.westLength() <= 0) return;
 
     // IO line visuals: translucent cyan fill + solid border, plus per-cell tick marks

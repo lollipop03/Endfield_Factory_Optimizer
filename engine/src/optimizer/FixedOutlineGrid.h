@@ -4,6 +4,7 @@
  */
 #pragma once
 #include "core/FacilityNode.h"
+#include "core/IOLineConfig.h"
 #include <vector>
 #include <algorithm>
 
@@ -37,13 +38,19 @@ public:
         , height(std::clamp(h, MIN_DIMENSION, MAX_DIMENSION)) {}
 
     /**
-     * @brief Calculates total out-of-bounds penalty for all nodes.
+     * @brief Calculates total out-of-bounds penalty for all interior nodes.
+     *        In Wolong mode, external fluid extractors dock outside the grid boundary
+     *        and are validated by OptimizerGeometry::calcWaterEntryPenalty instead.
      * @param nodes Vector of facility nodes to check
-     * @return Sum of Manhattan distances all nodes extend beyond grid bounds
+     * @param ioCfg Optional regional configuration
+     * @return Sum of Manhattan distances interior nodes extend beyond grid bounds
      */
-    [[nodiscard]] int calcOutOfBoundsPenalty(const std::vector<FacilityNode>& nodes) const {
+    [[nodiscard]] int calcOutOfBoundsPenalty(const std::vector<FacilityNode>& nodes,
+                                             const IOLineConfig* ioCfg = nullptr) const {
+        const bool isWolong = (ioCfg != nullptr && ioCfg->isWolong());
         int penalty = 0;
         for (const auto& n : nodes) {
+            if (isWolong && isExternalFluidExtractorType(n.typeId)) continue;
             penalty += calcOutOfBoundsPenalty(n);
         }
         return penalty;
