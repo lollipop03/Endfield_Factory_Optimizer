@@ -56,6 +56,9 @@ jobs:
       - name: Build
         run: cmake --build build --config Release -j 2
 
+      - name: Run C++ optimizer unit tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
       - name: Package (Linux/macOS)
         id: package_unix
         if: runner.os != 'Windows'

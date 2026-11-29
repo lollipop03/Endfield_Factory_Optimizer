@@ -11,8 +11,10 @@
     "web:typecheck": "npm --prefix web run typecheck",
     "web:build": "npm --prefix web run build",
     "test:lp": "ctest --test-dir build/headless --output-on-failure",
+    "test:engine": "ctest --test-dir build/headless --output-on-failure",
     "test:wasm": "node tests/wasm/verify-wasm.mjs",
     "benchmark": "node tests/benchmarks/run-benchmarks.mjs",
+    "benchmark:router": "./build/headless/engine/endfield_router_bench",
     "benchmark:full": "node tests/benchmarks/run-benchmarks.mjs --native-cli build/headless/Endfield_Factory_Optimizer",
     "docs:generate": "bash docs/generate_docs.sh"
   }

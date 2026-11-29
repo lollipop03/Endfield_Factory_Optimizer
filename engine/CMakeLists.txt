@@ -188,7 +188,7 @@ if(NOT EMSCRIPTEN)
         )
 
         add_executable(endfield_router_bench
-            ${CMAKE_SOURCE_DIR}/tests/engine/RouterBenchmark.cpp
+            ${CMAKE_SOURCE_DIR}/tests/benchmarks/RouterBenchmark.cpp
         )
         target_link_libraries(endfield_router_bench PRIVATE endfield_core)
     endif()
