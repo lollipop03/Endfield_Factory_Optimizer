@@ -7,8 +7,20 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <limits>
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
 
 namespace {
+inline int ctz32(uint32_t mask) noexcept {
+#if defined(_MSC_VER)
+    unsigned long idx = 0;
+    _BitScanForward(&idx, mask);
+    return static_cast<int>(idx);
+#else
+    return __builtin_ctz(mask);
+#endif
+}
 constexpr int kDirDx[4] = {1, -1, 0, 0};
 constexpr int kDirDy[4] = {0, 0, 1, -1};
 constexpr int kDenseIdLimit = 4096;
@@ -124,6 +136,291 @@ struct PortUseKeyHash {
         return h1 ^ (h2 << 1) ^ (h3 << 2);
     }
 };
+struct ActivePort {
+    Port port;
+    int portIdx = -1;
+    int exitX = 0;
+    int exitY = 0;
+    int dir = 0; // src: startDir, dst: enterDstDir
+    bool preferred = false;
+};
+
+inline bool pathRevisitsCell(const std::vector<int>& parentState,
+                             int endState,
+                             int maxW,
+                             int checkX,
+                             int checkY) noexcept {
+    int curr = parentState[endState];
+    while (curr >= 0) {
+        const int cell = curr >> 2;
+        if ((cell % maxW) == checkX && (cell / maxW) == checkY) {
+            return true;
+        }
+        curr = parentState[curr];
+    }
+    return false;
+}
+
+inline int computePathBends(const std::vector<Port>& path) noexcept {
+    int bends = 0;
+    if (path.size() >= 3) {
+        for (size_t i = 1; i + 1 < path.size(); ++i) {
+            const int px = path[i - 1].x;
+            const int py = path[i - 1].y;
+            const int cx = path[i].x;
+            const int cy = path[i].y;
+            const int nx = path[i + 1].x;
+            const int ny = path[i + 1].y;
+            if ((cx - px) * (ny - cy) - (cy - py) * (nx - cx) != 0) {
+                ++bends;
+            }
+        }
+    }
+    return bends;
+}
+
+inline bool isCachedPathSafe(const std::vector<CellState>& gridMap,
+                             int maxW, int maxH,
+                             const FacilityNode& src,
+                             const FacilityNode& dst,
+                             const Port& bestSrc,
+                             const Port& bestDst,
+                             TransportKind netKind,
+                             const std::vector<Port>& path) noexcept {
+    if (path.size() < 2 || !(path.front() == bestSrc) || !(path.back() == bestDst)) {
+        return false;
+    }
+    if (path.size() == 2) {
+        return allowsDirectIOAttachment(src.typeId, dst.typeId);
+    }
+    for (size_t pathIdx = 1; pathIdx + 1 < path.size(); ++pathIdx) {
+        const auto& point = path[pathIdx];
+        const auto& prev = path[pathIdx - 1];
+        const auto& next = path[pathIdx + 1];
+        const int inAxis = (point.x != prev.x) ? 0 : 1;
+        const int outAxis = (next.x != point.x) ? 0 : 1;
+        if (point.x < 0 || point.x >= maxW || point.y < 0 || point.y >= maxH) {
+            return false;
+        }
+        const auto& cell = gridMap[point.y * maxW + point.x];
+        if (cell.hasBuilding(netKind) || cell.hasTurn(netKind)) {
+            return false;
+        }
+        if (inAxis != outAxis && (cell.hasHorz(netKind) || cell.hasVert(netKind))) {
+            return false;
+        }
+        if ((inAxis == 0 && cell.hasHorz(netKind)) || (inAxis == 1 && cell.hasVert(netKind))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+inline bool tryDirectAttachment(const std::vector<ActivePort>& srcs,
+                                const std::vector<ActivePort>& dsts,
+                                const FacilityNode& src,
+                                const FacilityNode& dst,
+                                int& outSrcPos,
+                                int& outDstPos) noexcept {
+    if (!allowsDirectIOAttachment(src.typeId, dst.typeId)) return false;
+    int bestPref = -1;
+    outSrcPos = -1;
+    outDstPos = -1;
+    for (size_t i = 0; i < srcs.size(); ++i) {
+        const auto& s = srcs[i];
+        for (size_t j = 0; j < dsts.size(); ++j) {
+            const auto& d = dsts[j];
+            const bool adj = (s.exitX == d.port.x && s.exitY == d.port.y) ||
+                             (d.exitX == s.port.x && d.exitY == s.port.y);
+            if (!adj) continue;
+            const int pref = (s.preferred ? 1 : 0) + (d.preferred ? 1 : 0);
+            if (pref > bestPref) {
+                bestPref = pref;
+                outSrcPos = static_cast<int>(i);
+                outDstPos = static_cast<int>(j);
+            }
+        }
+    }
+    return outSrcPos >= 0;
+}
+
+bool runMultiSourceTargetAStar(RouterWorkspace& ws,
+                               int maxW, int maxH,
+                               TransportKind netKind,
+                               float bendWeight,
+                               const std::vector<ActivePort>& routableSrcs,
+                               const std::vector<ActivePort>& routableDsts,
+                               RoutedNet& outRoute) {
+    if (routableSrcs.empty() || routableDsts.empty()) return false;
+
+    auto cellIdx = [maxW](int x, int y) noexcept { return y * maxW + x; };
+    auto stateIdx = [maxW](int x, int y, int dir) noexcept { return ((y * maxW + x) << 2) | dir; };
+
+    const auto& gridMap = ws.gridMap;
+    const size_t dstCount = std::min<size_t>(routableDsts.size(), 32);
+    const uint32_t gGen = ws.nextGoalGen();
+
+    bool dstAllowsTurn[32] = {};
+    for (size_t j = 0; j < dstCount; ++j) {
+        const auto& d = routableDsts[j];
+        const int cIdx = cellIdx(d.exitX, d.exitY);
+        if (ws.goalStamp[cIdx] != gGen) {
+            ws.goalStamp[cIdx] = gGen;
+            ws.goalMask[cIdx] = 0;
+        }
+        ws.goalMask[cIdx] |= (1u << j);
+        const auto& endCell = gridMap[cIdx];
+        dstAllowsTurn[j] = !endCell.hasHorz(netKind) && !endCell.hasVert(netKind);
+    }
+
+    auto calcMultiH = [&](int x, int y, int dir) noexcept -> float {
+        float bestH = std::numeric_limits<float>::infinity();
+        for (size_t j = 0; j < dstCount; ++j) {
+            const auto& d = routableDsts[j];
+            const float h = calcBendHeuristic(x, y, dir, d.exitX, d.exitY, d.dir, bendWeight);
+            if (h < bestH) bestH = h;
+        }
+        return bestH;
+    };
+
+    const uint32_t gen = ws.nextSearchGen();
+    auto& openHeap = ws.openHeap;
+    openHeap.clear();
+    auto& visitGen = ws.visitGen;
+    auto& costSoFar = ws.costSoFar;
+    auto& parentState = ws.parentState;
+
+    for (size_t i = 0; i < routableSrcs.size(); ++i) {
+        const auto& s = routableSrcs[i];
+        const int sState = stateIdx(s.exitX, s.exitY, s.dir);
+        if (visitGen[sState] == gen) continue;
+        visitGen[sState] = gen;
+        costSoFar[sState] = 0.0f;
+        parentState[sState] = -(static_cast<int>(i) + 2); // Encodes source index i
+        const float h = calcMultiH(s.exitX, s.exitY, s.dir);
+        openHeap.push_back({s.exitX, s.exitY, s.dir, 0.0f, h});
+    }
+    constexpr OpenNodeGreater heapCmp{};
+    std::make_heap(openHeap.begin(), openHeap.end(), heapCmp);
+
+    bool found = false;
+    int bestEndState = -1;
+    int bestDstPos = -1;
+    float bestGoalCost = std::numeric_limits<float>::infinity();
+
+    while (!openHeap.empty()) {
+        std::pop_heap(openHeap.begin(), openHeap.end(), heapCmp);
+        const AStarOpenNode current = openHeap.back();
+        openHeap.pop_back();
+
+        if (current.f >= bestGoalCost) {
+            break;
+        }
+
+        const int curState = stateIdx(current.x, current.y, current.dir);
+        if (visitGen[curState] == gen && current.g > costSoFar[curState]) continue;
+        ws.lastExpandedNodes++;
+
+        const int curCellIdx = cellIdx(current.x, current.y);
+        if (ws.goalStamp[curCellIdx] == gGen) {
+            uint32_t mask = ws.goalMask[curCellIdx];
+            bool straightGoalReached = false;
+            while (mask != 0) {
+                const int j = ctz32(mask);
+                mask &= (mask - 1u);
+                const auto& d = routableDsts[j];
+
+                float candCost = std::numeric_limits<float>::infinity();
+                bool isStraight = false;
+                if (current.dir == d.dir) {
+                    candCost = current.g;
+                    isStraight = true;
+                } else if (current.dir != oppositeDir(d.dir) && dstAllowsTurn[j]) {
+                    candCost = current.g + bendWeight;
+                }
+
+                if (candCost < bestGoalCost) {
+                    if (current.g == 0.0f || !pathRevisitsCell(parentState, curState, maxW, current.x, current.y)) {
+                        bestGoalCost = candCost;
+                        bestEndState = curState;
+                        bestDstPos = j;
+                        found = true;
+                        if (isStraight) straightGoalReached = true;
+                    }
+                }
+            }
+            if (straightGoalReached || dstCount == 1) {
+                continue;
+            }
+        }
+
+        const auto& currentCell = gridMap[curCellIdx];
+        const bool canTurnHere = !currentCell.hasHorz(netKind) && !currentCell.hasVert(netKind);
+
+        for (int nextDir = 0; nextDir < 4; ++nextDir) {
+            if (nextDir == oppositeDir(current.dir)) continue;
+
+            const int nx = current.x + kDirDx[nextDir];
+            const int ny = current.y + kDirDy[nextDir];
+            if (nx < 0 || nx >= maxW || ny < 0 || ny >= maxH) continue;
+
+            const bool isTurn = (nextDir != current.dir);
+            if (isTurn && !canTurnHere) continue;
+
+            const auto& nextCell = gridMap[cellIdx(nx, ny)];
+            if (nextCell.hasBuilding(netKind)) continue;
+            if (nextCell.hasTurn(netKind)) continue;
+            if (hasSameAxisLine(nextCell, netKind, nextDir)) continue;
+
+            const float addedCost = isTurn ? (1.0f + bendWeight) : 1.0f;
+            const float newCost = current.g + addedCost;
+            const int nextState = stateIdx(nx, ny, nextDir);
+            if (visitGen[nextState] != gen || newCost < costSoFar[nextState]) {
+                visitGen[nextState] = gen;
+                costSoFar[nextState] = newCost;
+                parentState[nextState] = curState;
+                const float h = calcMultiH(nx, ny, nextDir);
+                const float nextF = newCost + h;
+                if (nextF < bestGoalCost) {
+                    openHeap.push_back({nx, ny, nextDir, newCost, nextF});
+                    std::push_heap(openHeap.begin(), openHeap.end(), heapCmp);
+                }
+            }
+        }
+    }
+
+    if (!found || bestDstPos < 0) return false;
+
+    const auto& winDst = routableDsts[bestDstPos];
+    std::vector<Port> path;
+    path.push_back(winDst.port);
+    int curr = bestEndState;
+    int winSrcPos = -1;
+    while (curr >= 0) {
+        const int cell = curr >> 2;
+        path.push_back({cell % maxW, cell / maxW, 0, 0, netKind});
+        const int next = parentState[curr];
+        if (next < -1) {
+            winSrcPos = -next - 2;
+            break;
+        }
+        curr = next;
+    }
+    if (winSrcPos < 0 || winSrcPos >= static_cast<int>(routableSrcs.size())) return false;
+
+    const auto& winSrc = routableSrcs[winSrcPos];
+    path.push_back(winSrc.port);
+    std::reverse(path.begin(), path.end());
+
+    outRoute.success = true;
+    outRoute.transport = netKind;
+    outRoute.srcPortIdx = winSrc.portIdx;
+    outRoute.dstPortIdx = winDst.portIdx;
+    outRoute.path = std::move(path);
+    outRoute.length = static_cast<int>(outRoute.path.size());
+    outRoute.bends = computePathBends(outRoute.path);
+    return true;
+}
 } // namespace
 
 std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
@@ -133,6 +430,20 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                                         bool enableDynamicPorts,
                                         RouteCache* cache,
                                         RouterWorkspace* workspace) {
+    RouterOptions opts;
+    opts.bendWeight = bendWeight;
+    opts.enableDynamicPorts = enableDynamicPorts;
+    return routeAll(nodes, nets, gridW, gridH, opts, cache, workspace);
+}
+
+std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
+                                        const std::vector<LogicNet>& nets,
+                                        int gridW, int gridH,
+                                        const RouterOptions& options,
+                                        RouteCache* cache,
+                                        RouterWorkspace* workspace) {
+    const float bendWeight = options.bendWeight;
+    const bool enableDynamicPorts = options.enableDynamicPorts;
     DEBUG_LOG("ROUTER", "Starting routing for " << nets.size() << " nets on " << gridW << "x" << gridH << " grid");
 
     std::vector<RoutedNet> results(nets.size());
@@ -272,6 +583,10 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         float score;
     };
     std::vector<PortCandidate> candidates;
+    std::vector<ActivePort> validSrcs;
+    std::vector<ActivePort> validDsts;
+    std::vector<ActivePort> routableSrcs;
+    std::vector<ActivePort> routableDsts;
 
     for (int netIdx : netOrder) {
         const auto& net = nets[netIdx];
@@ -285,6 +600,127 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         const auto& srcOuts = src->getWorldOutputs();
         const auto& dstIns = dst->getWorldInputs();
 
+        auto& currentRoute = results[netIdx];
+        currentRoute.success = false;
+        currentRoute.transport = netKind;
+
+        if (options.portSearchMode == PortSearchMode::MultiSourceTarget) {
+            validSrcs.clear();
+            validDsts.clear();
+            for (size_t i = 0; i < srcOuts.size(); ++i) {
+                const auto& po = srcOuts[i];
+                if (po.kind != netKind) continue;
+                if (!enableDynamicPorts && net.srcPortIdx != -1 && net.srcPortIdx != (int)i) continue;
+                auto itSrc = srcPortItem.find({net.srcId, (int)i});
+                if (itSrc != srcPortItem.end() && itSrc->second != net.itemId) continue;
+                if (isPortUsed(srcNodeIdx, net.srcId, (int)i, true)) continue;
+                if (po.x < 0 || po.y < 0 || po.x >= maxW || po.y >= maxH) continue;
+                validSrcs.push_back({po, (int)i, po.x + po.dx, po.y + po.dy,
+                                     dirFromDelta(po.dx, po.dy), net.srcPortIdx == (int)i});
+            }
+            for (size_t j = 0; j < dstIns.size(); ++j) {
+                const auto& pi = dstIns[j];
+                if (pi.kind != netKind) continue;
+                if (!enableDynamicPorts && net.dstPortIdx != -1 && net.dstPortIdx != (int)j) continue;
+                auto itDst = dstPortItem.find({net.dstId, (int)j});
+                if (itDst != dstPortItem.end() && itDst->second != net.itemId) continue;
+                if (isPortUsed(dstNodeIdx, net.dstId, (int)j, false)) continue;
+                if (pi.x < 0 || pi.y < 0 || pi.x >= maxW || pi.y >= maxH) continue;
+                validDsts.push_back({pi, (int)j, pi.x + pi.dx, pi.y + pi.dy,
+                                     dirFromDelta(-pi.dx, -pi.dy), net.dstPortIdx == (int)j});
+            }
+            if (validSrcs.empty() || validDsts.empty()) continue;
+
+            // Preferred ports first for deterministic tie-breaking.
+            std::stable_partition(validSrcs.begin(), validSrcs.end(), [](const ActivePort& p) { return p.preferred; });
+            std::stable_partition(validDsts.begin(), validDsts.end(), [](const ActivePort& p) { return p.preferred; });
+
+            currentRoute.srcPortIdx = validSrcs.front().portIdx;
+            currentRoute.dstPortIdx = validDsts.front().portIdx;
+
+            // Check direct IO attachment first.
+            int directSrcPos = -1, directDstPos = -1;
+            if (tryDirectAttachment(validSrcs, validDsts, *src, *dst, directSrcPos, directDstPos)) {
+                const auto& ds = validSrcs[directSrcPos];
+                const auto& dd = validDsts[directDstPos];
+                currentRoute.success = true;
+                currentRoute.srcPortIdx = ds.portIdx;
+                currentRoute.dstPortIdx = dd.portIdx;
+                currentRoute.path = {ds.port, dd.port};
+                currentRoute.length = 2;
+                currentRoute.bends = 0;
+                currentRoute.intersections = 0;
+                markPortUsed(srcNodeIdx, net.srcId, ds.portIdx, true);
+                markPortUsed(dstNodeIdx, net.dstId, dd.portIdx, false);
+                if (cache != nullptr) {
+                    const RouteCacheKey key{netIdx, src->x, src->y, src->rotation,
+                                            dst->x, dst->y, dst->rotation,
+                                            ds.portIdx, dd.portIdx, maxW, maxH,
+                                            static_cast<uint8_t>(netKind), bendWeightFixed};
+                    cache->put(key, currentRoute);
+                }
+                continue;
+            }
+
+            // Optional RouteCache check for the preferred / primary port pair.
+            if (cache != nullptr) {
+                const auto& ps = validSrcs.front();
+                const auto& pd = validDsts.front();
+                const RouteCacheKey key{netIdx, src->x, src->y, src->rotation,
+                                        dst->x, dst->y, dst->rotation,
+                                        ps.portIdx, pd.portIdx, maxW, maxH,
+                                        static_cast<uint8_t>(netKind), bendWeightFixed};
+                auto cachedResult = cache->get(key);
+                if (cachedResult.has_value() && cachedResult.value().success &&
+                    isCachedPathSafe(gridMap, maxW, maxH, *src, *dst, ps.port, pd.port,
+                                     netKind, cachedResult.value().path)) {
+                    currentRoute = cachedResult.value();
+                    currentRoute.netIdx = netIdx;
+                    currentRoute.srcPortIdx = ps.portIdx;
+                    currentRoute.dstPortIdx = pd.portIdx;
+                    currentRoute.transport = netKind;
+                    currentRoute.intersections = commitPathToGrid(gridMap, maxW, currentRoute.path, netKind);
+                    markPortUsed(srcNodeIdx, net.srcId, ps.portIdx, true);
+                    markPortUsed(dstNodeIdx, net.dstId, pd.portIdx, false);
+                    continue;
+                }
+            }
+
+            // Filter to ports whose exit/entry cells are open on the current grid.
+            routableSrcs.clear();
+            for (const auto& s : validSrcs) {
+                if (s.exitX < 0 || s.exitY < 0 || s.exitX >= maxW || s.exitY >= maxH) continue;
+                const auto& cell = gridMap[cellIdx(s.exitX, s.exitY)];
+                if (cell.hasBuilding(netKind) || cell.hasTurn(netKind) ||
+                    hasSameAxisLine(cell, netKind, s.dir)) continue;
+                routableSrcs.push_back(s);
+            }
+            routableDsts.clear();
+            for (const auto& d : validDsts) {
+                if (d.exitX < 0 || d.exitY < 0 || d.exitX >= maxW || d.exitY >= maxH) continue;
+                const auto& cell = gridMap[cellIdx(d.exitX, d.exitY)];
+                if (cell.hasBuilding(netKind) || cell.hasTurn(netKind) ||
+                    hasSameAxisLine(cell, netKind, d.dir)) continue;
+                routableDsts.push_back(d);
+            }
+
+            if (runMultiSourceTargetAStar(ws, maxW, maxH, netKind, bendWeight,
+                                          routableSrcs, routableDsts, currentRoute)) {
+                currentRoute.intersections = commitPathToGrid(gridMap, maxW, currentRoute.path, netKind);
+                markPortUsed(srcNodeIdx, net.srcId, currentRoute.srcPortIdx, true);
+                markPortUsed(dstNodeIdx, net.dstId, currentRoute.dstPortIdx, false);
+                if (cache != nullptr) {
+                    const RouteCacheKey key{netIdx, src->x, src->y, src->rotation,
+                                            dst->x, dst->y, dst->rotation,
+                                            currentRoute.srcPortIdx, currentRoute.dstPortIdx, maxW, maxH,
+                                            static_cast<uint8_t>(netKind), bendWeightFixed};
+                    cache->put(key, currentRoute);
+                }
+            }
+            continue;
+        }
+
+        // PairwiseBounded / PairwiseAdaptiveExpand modes
         candidates.clear();
         candidates.reserve(srcOuts.size() * dstIns.size());
 
@@ -330,10 +766,10 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
             return a.score < b.score;
         });
 
-        auto& currentRoute = results[netIdx];
-        currentRoute.success = false;
-        currentRoute.transport = netKind;
-        const size_t maxPortAttempts = std::min<size_t>(12, candidates.size());
+        const size_t maxPortAttempts =
+            (options.portSearchMode == PortSearchMode::PairwiseAdaptiveExpand)
+                ? candidates.size()
+                : std::min<size_t>(std::max<size_t>(1, options.maxPairwiseAttempts), candidates.size());
         bool routed = false;
 
         for (size_t attempt = 0; attempt < maxPortAttempts; ++attempt) {

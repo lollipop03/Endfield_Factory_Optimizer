@@ -234,7 +234,7 @@ struct RouterWorkspace {
     std::vector<int> parentState;       ///< Predecessor state (>=0) or root sentinel (<-1)
     std::vector<CellState> gridMap;     ///< Reusable per-cell occupancy grid
     std::vector<uint32_t> goalStamp;    ///< Generation stamp for O(1) multi-target cell lookup
-    std::vector<uint16_t> goalMask;     ///< Bitmask of target port indices at each goal cell
+    std::vector<uint32_t> goalMask;     ///< Bitmask of target port indices (up to 32) at each goal cell
     std::vector<AStarOpenNode> openHeap;
     std::vector<int> netOrder;
     std::vector<int> idToNodeIdx;       ///< Dense lookup for node IDs in [0, 4096)
@@ -287,9 +287,43 @@ struct RouteVerificationResult {
     int verifiedIntersections = 0;
 };
 
+/** @brief Port candidate search strategy for Router::routeAll. */
+enum class PortSearchMode : uint8_t {
+    PairwiseBounded = 0,     ///< Bounded top-K port pair loop (default K=12)
+    PairwiseAdaptiveExpand,  ///< Try top-K first; expand remaining pairs only on failure
+    MultiSourceTarget        ///< Single unified Multi-Source / Multi-Target A* search
+};
+
+/** @brief Net routing order strategy for Router::routeAll. */
+enum class NetOrderingMode : uint8_t {
+    ShortestFirst = 0,       ///< Shortest center-to-center Manhattan distance first
+    ConstrainedFirst,        ///< Static constrained-first proxy (fewer ports, pipe priority, distance)
+    AdaptiveFailFirst        ///< Promote failed nets to front and retry up to maxFailFirstRetries
+};
+
+/** @brief Configuration options controlling Router search & ordering behavior. */
+struct RouterOptions {
+    float bendWeight = 10.0f;
+    bool enableDynamicPorts = true;
+    PortSearchMode portSearchMode = PortSearchMode::MultiSourceTarget;
+    NetOrderingMode netOrderingMode = NetOrderingMode::ShortestFirst;
+    size_t maxPairwiseAttempts = 12;
+    int maxFailFirstRetries = 1;
+};
+
 /** @brief Global A* pathfinder for orthogonal conveyor belt routing. */
 class Router {
 public:
+    /**
+     * @brief Routes all connections in the layout with explicit RouterOptions.
+     */
+    [[nodiscard]] static std::vector<RoutedNet> routeAll(const std::vector<FacilityNode>& nodes,
+                                           const std::vector<LogicNet>& nets,
+                                           int gridW, int gridH,
+                                           const RouterOptions& options,
+                                           RouteCache* cache = nullptr,
+                                           RouterWorkspace* workspace = nullptr);
+
     /**
      * @brief Routes all connections in the layout, avoiding buildings
      * @param nodes Vector of facility nodes to route between

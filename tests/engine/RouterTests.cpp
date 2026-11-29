@@ -354,6 +354,75 @@ void testWorkspaceReuseAndBendHeuristicOptimality() {
               << ws.lastExpandedNodes << ")\n";
 }
 
+void testMultiSourceTargetOptimalityAndCapBypass() {
+    // Scenario A: Closest port pair is blocked straight ahead (requires detour), while another
+    // port pair 1 cell further has a straight 0-bend path. MultiSourceTarget must pick the 0-bend route.
+    std::vector<FacilityNode> optNodes = {
+        makeNode(0, "ITEM_PORT_FURNANCE_1", 1, 2, 270), // East outputs at (3,2), (3,3), (3,4)
+        makeNode(1, "ITEM_PORT_GRINDER_1", 10, 2, 270), // West inputs at (10,2), (10,3), (10,4)
+        makeNode(2, "ITEM_LOG_CONVERGER", 5, 2, 0),     // Blocks y=2 straight corridor
+    };
+    std::vector<LogicNet> optNets = {
+        {0, 1, "manual_link", 0, 0, TransportKind::Conveyor}, // Preferred (0,0) is on y=2 (blocked)
+    };
+    RouterOptions msOpts;
+    msOpts.portSearchMode = PortSearchMode::MultiSourceTarget;
+    RouterOptions pwOpts;
+    pwOpts.portSearchMode = PortSearchMode::PairwiseBounded;
+
+    RouterWorkspace wsMs, wsPw;
+    auto msRoutes = Router::routeAll(optNodes, optNets, 16, 10, msOpts, nullptr, &wsMs);
+    auto pwRoutes = Router::routeAll(optNodes, optNets, 16, 10, pwOpts, nullptr, &wsPw);
+    CHECK(msRoutes[0].success && pwRoutes[0].success);
+    CHECK(msRoutes[0].bends == 0);
+    CHECK(msRoutes[0].bends <= pwRoutes[0].bends);
+    CHECK(Router::verifyRouting(optNodes, optNets, msRoutes, 16, 10, true).valid);
+
+    // Scenario B: High-port facility (Gearing 6-out -> PAC 14-in = 84 pairs) where closest pairs
+    // are blocked so a tight cap fails, while MultiSourceTarget & AdaptiveExpand succeed.
+    std::vector<FacilityNode> capNodes = {
+        makeNode(0, "ITEM_PORT_WINDER_1", 1, 2, 0),    // 6x4 -> South outputs along y=5 (x=1..6), exit y=6
+        makeNode(1, "ITEM_PORT_SP_HUB_1", 10, 2, 0),   // 9x9 -> 14 inputs
+        // Block the 4 rightmost Winder output exit cells (x=3,4,5,6 at y=6), blocking the closest 4*14=56 pairs!
+        makeNode(2, "ITEM_LOG_CONVERGER", 3, 6, 0),
+        makeNode(3, "ITEM_LOG_CONVERGER", 4, 6, 0),
+        makeNode(4, "ITEM_LOG_CONVERGER", 5, 6, 0),
+        makeNode(5, "ITEM_LOG_CONVERGER", 6, 6, 0),
+    };
+    std::vector<LogicNet> capNets = {
+        {0, 1, "manual_link", -1, -1, TransportKind::Conveyor},
+    };
+    RouterOptions bounded12Opts;
+    bounded12Opts.portSearchMode = PortSearchMode::PairwiseBounded;
+    bounded12Opts.maxPairwiseAttempts = 12;
+
+    RouterOptions adaptiveOpts;
+    adaptiveOpts.portSearchMode = PortSearchMode::PairwiseAdaptiveExpand;
+
+    auto rBounded = Router::routeAll(capNodes, capNets, 22, 15, bounded12Opts, nullptr, &wsPw);
+    auto rAdaptive = Router::routeAll(capNodes, capNets, 22, 15, adaptiveOpts, nullptr, &wsPw);
+    auto rMulti = Router::routeAll(capNodes, capNets, 22, 15, msOpts, nullptr, &wsMs);
+    CHECK(!rBounded[0].success);
+    CHECK(rAdaptive[0].success);
+    CHECK(rMulti[0].success);
+    CHECK(rMulti[0].bends <= rAdaptive[0].bends);
+    CHECK(Router::verifyRouting(capNodes, capNets, rMulti, 22, 15, true).valid);
+
+    // Scenario C: Overlapping multi-port nodes under MultiSourceTarget must remain physically valid.
+    std::vector<FacilityNode> ovNodes = {
+        makeNode(0, "ITEM_PORT_FURNANCE_1", 4, 4, 270),
+        makeNode(1, "ITEM_PORT_GRINDER_1", 4, 4, 90),
+    };
+    std::vector<LogicNet> ovNets = {
+        {0, 1, "manual_link", -1, -1, TransportKind::Conveyor},
+    };
+    auto rOv = Router::routeAll(ovNodes, ovNets, 14, 14, msOpts, nullptr, &wsMs);
+    CHECK(Router::verifyRouting(ovNodes, ovNets, rOv, 14, 14, true).valid);
+
+    std::cout << "[PASS] testMultiSourceTargetOptimalityAndCapBypass (msBends=" << msRoutes[0].bends
+              << ", pwBends=" << pwRoutes[0].bends << ", msExpanded=" << wsMs.lastExpandedNodes << ")\n";
+}
+
 } // namespace
 
 int main() {
@@ -365,6 +434,7 @@ int main() {
     testCompactorSAMetricInvariants(false);
     testHighPortPairRoutingValidity();
     testWorkspaceReuseAndBendHeuristicOptimality();
+    testMultiSourceTargetOptimalityAndCapBypass();
     std::cout << "All RouterTests passed.\n";
     return 0;
 }
