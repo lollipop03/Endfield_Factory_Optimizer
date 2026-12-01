@@ -1,5 +1,11 @@
 set(ENGINE_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
+if(MSVC)
+    set(ENDFIELD_WARNING_FLAGS /W4)
+else()
+    set(ENDFIELD_WARNING_FLAGS -Wall -Wextra)
+endif()
+
 # --- Core + Optimizer Static Library (zero GUI/graphics dependencies) ---
 set(CORE_SOURCES
     ${ENGINE_SRC_DIR}/core/BlueprintParser.cpp
@@ -15,6 +21,7 @@ set(CORE_SOURCES
 add_library(endfield_core STATIC ${CORE_SOURCES})
 target_include_directories(endfield_core PUBLIC "${ENGINE_SRC_DIR}")
 target_link_libraries(endfield_core PUBLIC ${JSON_LIB})
+target_compile_options(endfield_core PRIVATE ${ENDFIELD_WARNING_FLAGS})
 
 # Linux-specific libs for native builds
 if(UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
@@ -35,7 +42,7 @@ if(EMSCRIPTEN)
         ${ENGINE_SRC_DIR}/wasm/WasmBindings.cpp
     )
     target_link_libraries(endfield_wasm PRIVATE endfield_core)
-    target_compile_options(endfield_wasm PRIVATE -fwasm-exceptions)
+    target_compile_options(endfield_wasm PRIVATE -fwasm-exceptions ${ENDFIELD_WARNING_FLAGS})
 
     set_target_properties(endfield_wasm PROPERTIES
         SUFFIX ".js"
@@ -113,11 +120,11 @@ if(NOT EMSCRIPTEN)
             endif()
         endif()
 
-        # Dear ImGui (docking branch)
+        # Dear ImGui (docking branch, pinned release tag)
         FetchContent_Declare(
             imgui
             GIT_REPOSITORY https://github.com/ocornut/imgui.git
-            GIT_TAG         docking
+            GIT_TAG         v1.92.9b-docking
             GIT_SHALLOW     TRUE
         )
         FetchContent_MakeAvailable(imgui)
@@ -129,21 +136,20 @@ if(NOT EMSCRIPTEN)
             ${imgui_SOURCE_DIR}/imgui_widgets.cpp
             ${imgui_SOURCE_DIR}/imgui_demo.cpp
         )
-        target_include_directories(imgui_lib PUBLIC ${imgui_SOURCE_DIR})
+        target_include_directories(imgui_lib SYSTEM PUBLIC ${imgui_SOURCE_DIR})
 
-        # rlImGui (Raylib ImGui binding)
+        # rlImGui (Raylib ImGui binding, pinned commit)
         FetchContent_Declare(
             rlimgui
             GIT_REPOSITORY https://github.com/raylib-extras/rlImGui.git
-            GIT_TAG         main
-            GIT_SHALLOW     TRUE
+            GIT_TAG         5c17e70e98ae9f50ca94bdcad0e3b3536b46a203
         )
         FetchContent_MakeAvailable(rlimgui)
 
         add_library(rlimgui_lib STATIC
             ${rlimgui_SOURCE_DIR}/rlImGui.cpp
         )
-        target_include_directories(rlimgui_lib PUBLIC ${rlimgui_SOURCE_DIR})
+        target_include_directories(rlimgui_lib SYSTEM PUBLIC ${rlimgui_SOURCE_DIR})
         target_link_libraries(rlimgui_lib PUBLIC raylib imgui_lib)
 
         list(APPEND APP_SOURCES
@@ -158,6 +164,7 @@ if(NOT EMSCRIPTEN)
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
     )
     target_link_libraries(${PROJECT_NAME} PRIVATE endfield_core)
+    target_compile_options(${PROJECT_NAME} PRIVATE ${ENDFIELD_WARNING_FLAGS})
 
     if(BUILD_NATIVE_GUI)
         target_compile_definitions(${PROJECT_NAME} PRIVATE BUILD_NATIVE_GUI=1)
@@ -173,6 +180,7 @@ if(NOT EMSCRIPTEN)
             ${CMAKE_SOURCE_DIR}/tests/engine/CompactorLPTests.cpp
         )
         target_link_libraries(endfield_compactor_lp_tests PRIVATE endfield_core)
+        target_compile_options(endfield_compactor_lp_tests PRIVATE ${ENDFIELD_WARNING_FLAGS})
         add_test(NAME CompactorLPTests
             COMMAND endfield_compactor_lp_tests
             WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
@@ -182,6 +190,7 @@ if(NOT EMSCRIPTEN)
             ${CMAKE_SOURCE_DIR}/tests/engine/RouterTests.cpp
         )
         target_link_libraries(endfield_router_tests PRIVATE endfield_core)
+        target_compile_options(endfield_router_tests PRIVATE ${ENDFIELD_WARNING_FLAGS})
         add_test(NAME RouterTests
             COMMAND endfield_router_tests
             WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
@@ -191,5 +200,6 @@ if(NOT EMSCRIPTEN)
             ${CMAKE_SOURCE_DIR}/tests/benchmarks/RouterBenchmark.cpp
         )
         target_link_libraries(endfield_router_bench PRIVATE endfield_core)
+        target_compile_options(endfield_router_bench PRIVATE ${ENDFIELD_WARNING_FLAGS})
     endif()
 endif()

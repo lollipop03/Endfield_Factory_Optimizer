@@ -1218,6 +1218,7 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         results = std::move(bestResults);
     }
 
+#ifdef DEBUG_OUTPUT
     // Summary
     int successful = 0, failed = 0;
     for (const auto& r : results) {
@@ -1226,6 +1227,7 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
     }
     DEBUG_LOG("ROUTER", "Routing complete | Success: " << successful << " | Failed: " << failed
               << " | Total: " << nets.size());
+#endif
 
     return results;
 }
