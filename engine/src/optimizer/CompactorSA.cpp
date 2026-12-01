@@ -908,7 +908,9 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
         oldOverlapB = calcLocalOverlapForNode(oldNodeB, idxB);
     }
 
+#ifdef DEBUG_OUTPUT
     const char* actionName = (action == 0) ? "SWAP" : (action == 1) ? "ROTATE" : "MOVE";
+#endif
     
     switch (action) {
         case 0: {

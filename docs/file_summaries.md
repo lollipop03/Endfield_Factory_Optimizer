@@ -9,7 +9,7 @@ This document summarizes the current repository files and key directories.
 ### Build and project configuration
 - **`CMakeLists.txt`**: Root CMake configuration (C++17, global options, shared `nlohmann_json`, delegates to `engine/`).
 - **`CMakePresets.json`**: Standard CMake presets (`headless`, `native-gui`, `debug`) outputting under `build/<preset>`.
-- **`package.json`**: Root task runner scripts (`build:cli`, `build:wasm`, `web:dev`, `web:typecheck`, `web:build`, `test:lp`, `test:wasm`, `benchmark`, `benchmark:full`, `docs:generate`).
+- **`package.json`**: Root task runner scripts (`build:cli`, `build:wasm`, `web:dev`, `web:typecheck`, `web:build`, `test:engine`, `test:lp`, `test:wasm`, `benchmark`, `benchmark:router`, `benchmark:full`, `docs:generate`).
 - **`.gitignore`**: Ignore patterns for local build outputs, generated WASM artifacts, caches, and editor files.
 
 ### Core documentation and policy files
@@ -73,17 +73,20 @@ This document summarizes the current repository files and key directories.
 ## Tests & Benchmarks (`tests/`)
 
 - **`tests/engine/CompactorLPTests.cpp`**: Deterministic C++ unit tests for `CompactorLP` (CTest target `endfield_compactor_lp_tests`).
+- **`tests/engine/RouterTests.cpp`**: Correctness, invariant, and differential C++ unit tests for `Router`, `RouteCache`, `FacilityNode`, `CompactorSA`, and `CompactorMT` (CTest target `endfield_router_tests`).
 - **`tests/wasm/verify-wasm.mjs`**: Automated WASM smoke test checking embedded game data, edits, ST-SA run, routing, and JSON round-trip.
+- **`tests/benchmarks/RouterBenchmark.cpp`**: Native C++ microbenchmark comparing incremental vs. full routing (target `endfield_router_bench`).
 - **`tests/benchmarks/cases.json`**: Timed optimization benchmark cases verifying layout validity and final bounding box size.
 - **`tests/benchmarks/run-benchmarks.mjs`**: Timed WASM benchmark runner with optional native CLI round-trip verification.
 
 ---
 
-## Data Files (`data/`)
+## Data Files (`data/`) & Scripts (`scripts/`)
 
 - **`facilities.json`**: Facility definitions (id, display metadata, dimensions, power/tier).
 - **`items.json`**: Item definitions and attributes.
 - **`recipes.json`**: Production recipe definitions and facility compatibility.
+- **`scripts/sync_game_data.py`**: Syncs and validates `data/*.json` against upstream community game-data repositories (`--check` for offline validation).
 
 ---
 

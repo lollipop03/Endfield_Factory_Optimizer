@@ -8,7 +8,7 @@ Factory layout optimizer for **Arknights: Endfield** blueprints, with GUI and he
 - Optional LP compaction and A* routing refinement
 - GUI mode for interactive iteration and headless mode for automation/CI
 - JSON import/export pipeline for layout persistence
-- Logistics validation script for regression-style scenario checks
+- Automated C++ engine unit tests, WASM smoke tests, and timed optimization benchmarks
 
 ## Quick start
 
@@ -59,10 +59,10 @@ npm run build:wasm:threads
 
 ## Validation
 
-Run the C++ LP unit tests, WASM smoke test, and timed optimization benchmarks (checks layout validity, bounding box size against `tests/benchmarks/cases.json`, and optional native CLI round-trip compatibility):
+Run the C++ engine unit tests, WASM smoke test, and timed optimization benchmarks (checks layout validity, bounding box size against `tests/benchmarks/cases.json`, and optional native CLI round-trip compatibility):
 
 ```bash
-npm run test:lp
+npm run test:engine
 npm run test:wasm
 npm run benchmark:full
 ```
@@ -71,8 +71,9 @@ npm run benchmark:full
 
 ### Linux package (tar.gz)
 ```bash
+# Use build/headless/Endfield_Factory_Optimizer for a headless-only package
 tar czvf Endfield_Factory_Optimizer-vX.Y.Z-linux.tar.gz \
-  build/Endfield_Factory_Optimizer data/ README.md LICENSE
+  build/native-gui/Endfield_Factory_Optimizer data/ README.md LICENSE
 ```
 
 ### Windows executable (.exe)
@@ -95,7 +96,7 @@ git push origin vX.Y.Z
 
 ## Documentation
 
-- **[Contributing Guide](CONTRIBUTING.md)** - Commits, code style, and git worktree workflow
+- **[Contributing Guide](CONTRIBUTING.md)** - Commits, code style, and pull request checklist
 - **[Code of Conduct](CODE_OF_CONDUCT.md)** - Community standards and expected behavior
 - **[File Summaries](docs/file_summaries.md)** - Overview of project files
 - **[Doxygen Guide](docs/doxygen_guide.md)** - API documentation generation
@@ -107,6 +108,11 @@ npm run docs:generate
 ```
 
 Then open `docs/doxygen/html/index.html`.
+
+## Data Sources & Disclaimer
+
+- Static game data in `data/` (`facilities.json`, `items.json`, `recipes.json`) is synchronized via `scripts/sync_game_data.py` from community repositories [`JamboChen/endfield-calc`](https://github.com/JamboChen/endfield-calc) (items, recipes, locales) and [`rmxlinux/EndfieldData`](https://github.com/rmxlinux/EndfieldData) (facility, logistics, and power tables). Validate local data integrity with `python3 scripts/sync_game_data.py --check`.
+- This is an **unofficial fan-made project** and is not affiliated with, endorsed by, or associated with Hypergryph or Gryphline. *Arknights: Endfield* and all related game names, data, and trademarks belong to their respective owners.
 
 ## License
 

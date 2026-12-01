@@ -806,6 +806,7 @@ void OptimizerSession::applyLPAndFinalize(FinishSummary& summary) {
 
     const bool hadValidBeforeLP = sa.currentState.isValid();
     std::vector<FacilityNode> preLPNodes;
+    std::vector<LogicNet> preLPNets;
     const int preLPGridW = grid.width;
     const int preLPGridH = grid.height;
 
@@ -814,6 +815,7 @@ void OptimizerSession::applyLPAndFinalize(FinishSummary& summary) {
         const int oob = grid.calcOutOfBoundsPenalty(nodes, &ioLineConfig);
         if (overlap == 0 && oob == 0) {
             preLPNodes = nodes;
+            preLPNets = nets;
 
             CompactorLP::Options lpOpts;
             lpOpts.initialRoutes = hadValidBeforeLP ? &routedNets : nullptr;
@@ -854,6 +856,7 @@ void OptimizerSession::applyLPAndFinalize(FinishSummary& summary) {
     if (summary.lpApplied && hadValidBeforeLP && !sa.currentState.isValid()) {
         DEBUG_LOG("SESSION", "LP compaction invalidated layout; restoring pre-LP valid state");
         nodes = std::move(preLPNodes);
+        nets = std::move(preLPNets);
         grid.width = preLPGridW;
         grid.height = preLPGridH;
         summary.lpApplied = false;
