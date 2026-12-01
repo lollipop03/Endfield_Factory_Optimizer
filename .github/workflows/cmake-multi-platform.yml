@@ -22,15 +22,12 @@ jobs:
           - os: ubuntu-latest
             target: linux
             artifact_name: release-linux
-            use_prebuilt_raylib: OFF
           - os: windows-latest
             target: windows
             artifact_name: release-windows
-            use_prebuilt_raylib: OFF
           - os: macos-latest
             target: macos
             artifact_name: release-macos
-            use_prebuilt_raylib: OFF
 
     steps:
       - name: Checkout
@@ -51,7 +48,7 @@ jobs:
             pkg-config
 
       - name: Configure
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DUSE_PREBUILT_RAYLIB=${{ matrix.use_prebuilt_raylib }} .
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release .
 
       - name: Build
         run: cmake --build build --config Release -j 2

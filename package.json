@@ -10,7 +10,7 @@
     "web:dev": "npm --prefix web run dev",
     "web:typecheck": "npm --prefix web run typecheck",
     "web:build": "npm --prefix web run build",
-    "test:lp": "ctest --test-dir build/headless --output-on-failure",
+    "test:lp": "ctest --test-dir build/headless -R CompactorLPTests --output-on-failure",
     "test:engine": "ctest --test-dir build/headless --output-on-failure",
     "test:wasm": "node tests/wasm/verify-wasm.mjs",
     "benchmark": "node tests/benchmarks/run-benchmarks.mjs",
