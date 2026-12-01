@@ -21,6 +21,7 @@ For headless usage:
 Run local validation before opening a pull request:
 
 ```bash
+npm run test:engine
 npm run test:wasm
 npm run benchmark:full
 npm run web:typecheck && npm run web:build
@@ -29,7 +30,7 @@ npm run web:typecheck && npm run web:build
 ## Issue guide
 
 Please open issues using the templates under `.github/ISSUE_TEMPLATE/`:
-You can use it by Create new issue Templete.
+You can select the appropriate template when creating a new issue.
 If you have any idea for new feature, open issue with enhancement tag to discuss with everyone for its need, implementation method, etc. 
 
 1. Bug reports: `.github/ISSUE_TEMPLATE/bug_report.md`

@@ -38,8 +38,8 @@ npm run web:install && npm run test:wasm && npm run benchmark:full && npm run we
 
 ### Testing
 ```bash
-# C++ LP unit tests (requires headless build)
-npm run test:lp
+# C++ engine unit tests (requires headless build; use npm run test:lp for LP-only)
+npm run test:engine
 
 # WASM smoke test
 npm run test:wasm
@@ -77,9 +77,9 @@ web/                         # TypeScript + React + HTML5 Canvas Web GUI (Vite +
 
 data/                        # Shared immutable game data (facilities, items, recipes JSON)
 tests/
-├── engine/                  # C++ unit tests (CompactorLPTests.cpp, CTest)
+├── engine/                  # C++ unit tests (CompactorLPTests.cpp, RouterTests.cpp, CTest)
 ├── wasm/                    # Automated WASM smoke tests (verify-wasm.mjs)
-└── benchmarks/              # Timed optimization benchmark cases & runner (cases.json, run-benchmarks.mjs)
+└── benchmarks/              # Router microbenchmark & timed optimization suite (RouterBenchmark.cpp, cases.json, run-benchmarks.mjs)
 docs/                        # Doxyfile, generate_docs.sh, and project documentation
 ```
 
@@ -177,10 +177,10 @@ DEBUG_LOG("SA", "Iteration " << iter << ", Energy: " << energy);
 ## Dependencies
 
 ### External Libraries (managed via CMake FetchContent)
-- **Raylib**: Graphics and windowing (pre-compiled from `vendor/raylib_lib/`)
-- **Dear ImGui** (docking branch): UI framework
-- **rlImGui**: Raylib-ImGui integration
-- **nlohmann-json**: JSON parsing/serialization
+- **Raylib** (5.5): Graphics and windowing (pre-compiled from `vendor/raylib_lib/`, system package, or FetchContent)
+- **Dear ImGui** (pinned `v1.92.9b-docking` tag): UI framework
+- **rlImGui** (pinned commit): Raylib-ImGui integration
+- **nlohmann-json** (`v3.11.3`, SHA-256 verified): JSON parsing/serialization
 
 ### System Requirements
 - C++17 compiler
