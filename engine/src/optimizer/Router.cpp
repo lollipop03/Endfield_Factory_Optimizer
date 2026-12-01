@@ -27,7 +27,11 @@ constexpr int kDenseIdLimit = 4096;
 
 struct OpenNodeGreater {
     bool operator()(const AStarOpenNode& a, const AStarOpenNode& b) const noexcept {
-        return a.f > b.f;
+        if (a.f != b.f) return a.f > b.f;
+        if (a.g != b.g) return a.g < b.g; // Prefer deeper states (lower h) on f-ties
+        if (a.y != b.y) return a.y > b.y;
+        if (a.x != b.x) return a.x > b.x;
+        return a.dir > b.dir;
     }
 };
 
