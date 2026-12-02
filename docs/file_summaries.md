@@ -35,12 +35,12 @@ This document summarizes the current repository files and key directories.
 - **`Debug.h/cpp`**: Compile-time-guarded debug logging utilities.
 
 ### Optimizer (`engine/src/optimizer/`)
-- **`CompactorSA.h/cpp`**: Single-threaded simulated annealing engine (including in-progress LP compaction step).
+- **`CompactorSA.h/cpp`**, **`CompactorSAInternal.h`**, **`CompactorSAMetrics.cpp`**, **`CompactorSAPerturb.cpp`**: Single-threaded simulated annealing engine split across lifecycle/LP-bridge, energy/route metrics, and perturbation moves.
 - **`CompactorMT.h/cpp`**: Multi-threaded simulated annealing engine.
-- **`CompactorLP.h/cpp`**: Mixed difference-constraint LP compactor (fast in-progress and multi-stage final compaction with bounded empty-line folding).
-- **`ConstraintGeometry.h`**: Shared Pylon electrical coverage, Valley IV IO, and Wolong Depot Bus attachment geometry helpers.
-- **`Router.h/cpp`**: Grid routing/pathfinding for logic nets.
-- **`StateHelpers.h/cpp`**: State calculation and conversion helpers.
+- **`CompactorLP.h/cpp`**, **`CompactorLPInternal.h`**, **`CompactorLP1D.cpp`**: Mixed difference-constraint LP compactor split across the 1D difference-constraint solver and multi-stage orchestrator / empty-line folding.
+- **`ConstraintGeometry.h/cpp`**, **`WolongGeometry.cpp`**: Shared Pylon electrical coverage, Valley IV IO, conduit, and Wolong Depot Bus / exterior water docking geometry helpers.
+- **`Router.h/cpp`**, **`RouterInternal.h`**, **`RouterVerify.cpp`**, **`IncrementalRouter.cpp`**: Dual-layer orthogonal A* router split across full routing, physical route verification, and 3-stage incremental SA routing.
+- **`StateHelpers.h/cpp`**, **`OptimizerSessionEdits.cpp`**: Shared `OptimizerSession` lifecycle/finalization and interactive layout editing helpers.
 - **`FixedOutlineGrid.h`**: Grid boundary/placement constraints.
 
 ### CLI (`engine/src/cli/`)

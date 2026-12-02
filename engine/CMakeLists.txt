@@ -28,10 +28,18 @@ set(CORE_SOURCES
     ${ENGINE_SRC_DIR}/core/Debug.cpp
     ${ENGINE_SRC_DIR}/core/GameData.cpp
     ${ENGINE_SRC_DIR}/optimizer/CompactorLP.cpp
+    ${ENGINE_SRC_DIR}/optimizer/CompactorLP1D.cpp
     ${ENGINE_SRC_DIR}/optimizer/CompactorMT.cpp
     ${ENGINE_SRC_DIR}/optimizer/CompactorSA.cpp
+    ${ENGINE_SRC_DIR}/optimizer/CompactorSAMetrics.cpp
+    ${ENGINE_SRC_DIR}/optimizer/CompactorSAPerturb.cpp
+    ${ENGINE_SRC_DIR}/optimizer/ConstraintGeometry.cpp
+    ${ENGINE_SRC_DIR}/optimizer/IncrementalRouter.cpp
+    ${ENGINE_SRC_DIR}/optimizer/OptimizerSessionEdits.cpp
     ${ENGINE_SRC_DIR}/optimizer/Router.cpp
+    ${ENGINE_SRC_DIR}/optimizer/RouterVerify.cpp
     ${ENGINE_SRC_DIR}/optimizer/StateHelpers.cpp
+    ${ENGINE_SRC_DIR}/optimizer/WolongGeometry.cpp
 )
 
 add_library(endfield_core STATIC ${CORE_SOURCES})

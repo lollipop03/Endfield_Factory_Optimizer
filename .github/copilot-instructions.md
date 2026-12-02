@@ -200,7 +200,7 @@ DEBUG_LOG("SA", "Iteration " << iter << ", Energy: " << energy);
 ### Adding a new penalty term
 1. Add weight to `CompactorSA::SAConfig`
 2. Add penalty value to `LayoutState` struct
-3. Implement calculation in `ConstraintGeometry.h` or `CompactorSA.*`
+3. Implement calculation in `ConstraintGeometry.*` / `WolongGeometry.cpp` or `CompactorSA*`
 4. Update `perturbLocal()`, `refreshStateUnlocked()`, and `syncState()` to include the new term in energy computation
 
 ### Adding a new perturbation type
