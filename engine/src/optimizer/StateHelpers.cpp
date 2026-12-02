@@ -595,9 +595,12 @@ void OptimizerSession::setWolongConfig(const std::array<bool, 4>& waterSides,
 
 void OptimizerSession::updateRoutes(bool force) {
     if (!force && !routingDirty) return;
-    routedNets = Router::routeAll(nodes, nets, grid.width, grid.height,
-                                  static_cast<float>(sa.config.zeta),
-                                  sa.config.enableDynamicPorts);
+    RouterOptions routeOpts;
+    routeOpts.bendWeight = static_cast<float>(sa.config.zeta);
+    routeOpts.enableDynamicPorts = sa.config.enableDynamicPorts;
+    routeOpts.netOrderingMode = NetOrderingMode::AdaptiveFailFirst;
+    routeOpts.maxFailFirstRetries = 2;
+    routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, routeOpts);
     sa.syncState(nodes, routedNets);
     routingDirty = false;
 }
@@ -799,10 +802,31 @@ FinishSummary OptimizerSession::finishOptimization() {
 }
 
 void OptimizerSession::applyLPAndFinalize(FinishSummary& summary) {
-    // Always establish exact uncached routing and committed ports before LP compaction.
+    // Always establish exact uncached routing and committed ports before LP compaction,
+    // without regressing an already-verified valid SA routing if net-ordering differs.
+    std::vector<RoutedNet> preservedValidRoutes;
+    if (sa.currentState.isValid() && sa.currentState.routing.size() == nets.size()) {
+        preservedValidRoutes = sa.currentState.routing;
+    }
     routingDirty = true;
     updateRoutes(true);
     commitRoutedPorts();
+    if (!sa.currentState.isValid() && !preservedValidRoutes.empty()) {
+        const auto check = Router::verifyRouting(nodes, nets, preservedValidRoutes,
+                                                 grid.width, grid.height, sa.config.enableDynamicPorts);
+        if (check.valid && check.verifiedSuccessCount == static_cast<int>(nets.size())) {
+            routedNets = std::move(preservedValidRoutes);
+            for (const auto& rNet : routedNets) {
+                if (rNet.success &&
+                    rNet.netIdx >= 0 && rNet.netIdx < static_cast<int>(nets.size()) &&
+                    rNet.srcPortIdx >= 0 && rNet.dstPortIdx >= 0) {
+                    nets[rNet.netIdx].srcPortIdx = rNet.srcPortIdx;
+                    nets[rNet.netIdx].dstPortIdx = rNet.dstPortIdx;
+                }
+            }
+            sa.syncState(nodes, routedNets);
+        }
+    }
 
     const bool hadValidBeforeLP = sa.currentState.isValid();
     std::vector<FacilityNode> preLPNodes;
