@@ -6,6 +6,22 @@ else()
     set(ENDFIELD_WARNING_FLAGS -Wall -Wextra)
 endif()
 
+set(ENDFIELD_SANITIZER_COMPILE_FLAGS "")
+set(ENDFIELD_SANITIZER_LINK_FLAGS "")
+if(NOT EMSCRIPTEN AND NOT MSVC AND ENABLE_SANITIZER AND NOT ENABLE_SANITIZER STREQUAL "OFF")
+    string(TOLOWER "${ENABLE_SANITIZER}" SANITIZER_MODE)
+    if(SANITIZER_MODE STREQUAL "asan")
+        set(ENDFIELD_SANITIZER_COMPILE_FLAGS -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer)
+        set(ENDFIELD_SANITIZER_LINK_FLAGS -fsanitize=address,undefined)
+    elseif(SANITIZER_MODE STREQUAL "tsan")
+        set(ENDFIELD_SANITIZER_COMPILE_FLAGS -O1 -g -fsanitize=thread -fno-omit-frame-pointer)
+        set(ENDFIELD_SANITIZER_LINK_FLAGS -fsanitize=thread)
+    else()
+        message(FATAL_ERROR "Unsupported ENABLE_SANITIZER='${ENABLE_SANITIZER}' (expected OFF, asan, or tsan)")
+    endif()
+    message(STATUS "Sanitizer enabled: ${SANITIZER_MODE}")
+endif()
+
 # --- Core + Optimizer Static Library (zero GUI/graphics dependencies) ---
 set(CORE_SOURCES
     ${ENGINE_SRC_DIR}/core/BlueprintParser.cpp
@@ -22,6 +38,10 @@ add_library(endfield_core STATIC ${CORE_SOURCES})
 target_include_directories(endfield_core PUBLIC "${ENGINE_SRC_DIR}")
 target_link_libraries(endfield_core PUBLIC ${JSON_LIB})
 target_compile_options(endfield_core PRIVATE ${ENDFIELD_WARNING_FLAGS})
+if(ENDFIELD_SANITIZER_COMPILE_FLAGS)
+    target_compile_options(endfield_core PUBLIC ${ENDFIELD_SANITIZER_COMPILE_FLAGS})
+    target_link_options(endfield_core PUBLIC ${ENDFIELD_SANITIZER_LINK_FLAGS})
+endif()
 
 # Linux-specific libs for native builds
 if(UNIX AND NOT APPLE AND NOT EMSCRIPTEN)

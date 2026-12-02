@@ -13,10 +13,13 @@
 #include "optimizer/Router.h"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <iostream>
 #include <random>
 #include <string>
+#include <thread>
 #include <vector>
 
 #define CHECK(cond)                                                                                   \
@@ -665,6 +668,99 @@ void testWolongExteriorPumpAndConduitIncrementalRouting() {
     std::cout << "[PASS] testWolongExteriorPumpAndConduitIncrementalRouting\n";
 }
 
+void testCompactorMTConcurrencyStress() {
+    IOLineConfig io;
+    io.enabled = true;
+    io.region = RegionMode::ValleyIV;
+    io.lengths = {0, 20, 0, 18, 0, 0, 0, 0, 0};
+
+    std::vector<FacilityNode> nodes = {
+        makeNode(0, "ITEM_PORT_UNLOADER_1", 1, 0, 0),
+        makeNode(1, "ITEM_PORT_FURNANCE_1", 1, 3, 0),
+        makeNode(2, "ITEM_PORT_GRINDER_1", 1, 8, 0),
+        makeNode(3, "ITEM_PORT_SHAPER_1", 6, 8, 0),
+        makeNode(4, "ITEM_PORT_LOADER_1", 10, 0, 180),
+        makeNode(5, "ITEM_PORT_FURNANCE_1", 10, 4, 0),
+        makeNode(6, "ITEM_PORT_CMPT_MC_1", 14, 4, 0),
+        makeNode(7, "ITEM_PORT_GRINDER_1", 14, 9, 0),
+        makeNode(8, "ITEM_PORT_POWER_DIFFUSER_1", 5, 5, 0),
+        makeNode(9, "ITEM_PORT_POWER_DIFFUSER_1", 12, 8, 0),
+    };
+    std::vector<LogicNet> nets = {
+        {0, 1, "manual_link", 0, 0, TransportKind::Conveyor},
+        {1, 2, "manual_link", 0, 0, TransportKind::Conveyor},
+        {2, 3, "manual_link", 0, 0, TransportKind::Conveyor},
+        {3, 4, "manual_link", 0, 0, TransportKind::Conveyor},
+        {5, 6, "manual_link", 0, 0, TransportKind::Conveyor},
+        {6, 7, "manual_link", 0, 0, TransportKind::Conveyor},
+    };
+
+    FixedOutlineGrid grid(20, 18);
+    CompactorSA sa;
+    sa.config.initialTemp = 40.0f;
+    sa.config.coolingRate = 0.998f;
+    sa.config.enableDynamicPorts = true;
+    sa.init(nodes, nets, grid, &io);
+
+    CompactorMT mt;
+
+    // Phase 1: 4-worker parallel SA with concurrent UI-style snapshot/state reads.
+    std::atomic<bool> donePhase1{false};
+    std::atomic<int> snapshotsRead{0};
+    std::thread reader1([&]() {
+        std::vector<FacilityNode> snapNodes;
+        std::vector<RoutedNet> snapRoutes;
+        while (!donePhase1.load(std::memory_order_acquire)) {
+            const auto stats = sa.getStatsSnapshot();
+            CHECK(stats.gridW == 20 && stats.gridH == 18);
+            sa.getLatestState(snapNodes, snapRoutes);
+            CHECK(snapNodes.size() == nodes.size());
+            (void)sa.hasBestValidState();
+            snapshotsRead.fetch_add(1, std::memory_order_relaxed);
+            std::this_thread::yield();
+        }
+    });
+
+    mt.runParallel(sa, 4, 1600);
+    donePhase1.store(true, std::memory_order_release);
+    reader1.join();
+
+    CHECK(!mt.isRunning());
+    CHECK(sa.iterationCount.load() > 0);
+    CHECK(sa.currentState.validateState(sa));
+
+    // Phase 2: Mid-run stopAndWait() cancellation while concurrent reader is active.
+    mt.clearAbort();
+    std::atomic<bool> donePhase2{false};
+    std::thread runner2([&]() {
+        mt.runParallel(sa, 4, 40000);
+        donePhase2.store(true, std::memory_order_release);
+    });
+    std::thread reader2([&]() {
+        while (!donePhase2.load(std::memory_order_acquire)) {
+            (void)sa.getStatsSnapshot();
+            std::this_thread::yield();
+        }
+    });
+
+    // Wait briefly until workers have started, then trigger graceful abort.
+    const auto waitDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (!mt.isRunning() && !donePhase2.load(std::memory_order_acquire) &&
+           std::chrono::steady_clock::now() < waitDeadline) {
+        std::this_thread::yield();
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    mt.stopAndWait();
+    runner2.join();
+    reader2.join();
+
+    CHECK(!mt.isRunning());
+    CHECK(sa.currentState.validateState(sa));
+
+    std::cout << "[PASS] testCompactorMTConcurrencyStress (snapshots=" << snapshotsRead.load()
+              << ", iters=" << sa.iterationCount.load() << ")\n";
+}
+
 } // namespace
 
 int main() {
@@ -680,6 +776,7 @@ int main() {
     testIncrementalRoutingStagesAndRollback();
     testNetOrderingModesAndAdaptiveFailFirst();
     testWolongExteriorPumpAndConduitIncrementalRouting();
+    testCompactorMTConcurrencyStress();
     std::cout << "All RouterTests passed.\n";
     return 0;
 }

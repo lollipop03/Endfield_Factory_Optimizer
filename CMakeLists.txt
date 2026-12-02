@@ -23,6 +23,10 @@ if(EMSCRIPTEN)
     set(BUILD_NATIVE_GUI OFF CACHE BOOL "Native Raylib/ImGui GUI is disabled for Emscripten builds" FORCE)
 endif()
 
+# Optional sanitizer mode for native GCC/Clang builds: OFF, asan (ASan+UBSan), or tsan (TSan)
+set(ENABLE_SANITIZER "OFF" CACHE STRING "Enable sanitizer instrumentation (OFF, asan, tsan)")
+set_property(CACHE ENABLE_SANITIZER PROPERTY STRINGS "OFF" "asan" "tsan")
+
 # --- Shared C++ Dependencies ---
 include(FetchContent)
 
