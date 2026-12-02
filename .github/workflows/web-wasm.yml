@@ -56,8 +56,10 @@ jobs:
       - name: Run timed optimization benchmarks (validity + box size + CLI round-trip)
         run: npm run benchmark:full
 
-      - name: Typecheck and build production Web GUI
+      - name: Lint, test, typecheck, and build production Web GUI
         run: |
+          npm run web:lint
+          npm run web:test
           npm run web:typecheck
           npm run web:build
 

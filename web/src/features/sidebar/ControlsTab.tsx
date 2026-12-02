@@ -67,8 +67,8 @@ export function ControlsTab({
     event.target.value = '';
   };
 
-  let statusLabel = 'NO';
-  let statusClass = 'status-muted';
+  let statusLabel: string;
+  let statusClass: string;
   if (liveStats.isSingleThreadRunning) {
     statusLabel = 'OPTIMIZING (ST)';
     statusClass = 'status-warn';
