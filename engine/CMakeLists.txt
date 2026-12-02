@@ -31,6 +31,8 @@ set(CORE_SOURCES
     ${ENGINE_SRC_DIR}/optimizer/CompactorLP1D.cpp
     ${ENGINE_SRC_DIR}/optimizer/CompactorMT.cpp
     ${ENGINE_SRC_DIR}/optimizer/CompactorSA.cpp
+    ${ENGINE_SRC_DIR}/optimizer/CompactorSAMetrics.cpp
+    ${ENGINE_SRC_DIR}/optimizer/CompactorSAPerturb.cpp
     ${ENGINE_SRC_DIR}/optimizer/ConstraintGeometry.cpp
     ${ENGINE_SRC_DIR}/optimizer/IncrementalRouter.cpp
     ${ENGINE_SRC_DIR}/optimizer/Router.cpp
