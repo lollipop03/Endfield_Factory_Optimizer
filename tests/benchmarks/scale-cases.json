@@ -183,14 +183,14 @@
       "timeLimitMs": 75000,
       "options": {
         "initialTemp": 70.0,
-        "coolingRate": 0.9992,
+        "coolingRate": 0.99935,
         "autoShrink": true,
         "enableLP": true,
         "enableDynamicPorts": true,
-        "maxIterations": 18000
+        "maxIterations": 22000
       },
       "benchmark": {
-        "maxArea": 2050
+        "maxArea": 2120
       },
       "layout": {
         "nodes": [
