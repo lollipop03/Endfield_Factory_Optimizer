@@ -19,11 +19,11 @@ const CONSTANTS: CatalogConstants = {
   pylonId: 'ITEM_PORT_POWER_DIFFUSER_1',
   xiranitePylonId: 'ITEM_PORT_POWER_DIFFUSER_2',
   pylonRange: 12,
-  logBridgeId: 'ITEM_LOG_BRIDGE',
+  logBridgeId: 'ITEM_LOG_CONNECTOR',
   logConvergerId: 'ITEM_LOG_CONVERGER',
   logSplitterId: 'ITEM_LOG_SPLITTER',
   logConditionerId: 'ITEM_LOG_CONDITIONER',
-  logPipeBridgeId: 'ITEM_LOG_PIPE_BRIDGE',
+  logPipeBridgeId: 'ITEM_LOG_PIPE_CONNECTOR',
   logPipeConvergerId: 'ITEM_LOG_PIPE_CONVERGER',
   logPipeSplitterId: 'ITEM_LOG_PIPE_SPLITTER',
   logPipeConditionerId: 'ITEM_LOG_PIPE_CONDITIONER',
@@ -38,7 +38,7 @@ const CONSTANTS: CatalogConstants = {
   pipeLoader2Id: 'ITEM_PORT_UDPIPE_LOADER_2',
   pipeUnloader1Id: 'ITEM_PORT_UDPIPE_UNLOADER_1',
   pipeUnloader2Id: 'ITEM_PORT_UDPIPE_UNLOADER_2',
-  udPipeMaxDistance: 12,
+  udPipeMaxDistance: 300,
 };
 
 function makeFacilityType(overrides: Partial<FacilityType> & Pick<FacilityType, 'id'>): FacilityType {

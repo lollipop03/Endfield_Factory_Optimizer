@@ -70,7 +70,7 @@ fix: prevent same-axis overlap at route endpoints
 ## Pull request checklist
 
 1. Native/WASM/Web builds succeed for your change.
-2. `npm run test:wasm`, `npm run benchmark:full`, and `npm run web:typecheck` pass when relevant.
+2. `npm run test:engine`, `npm run test:wasm`, `npm run benchmark:full`, `npm run web:lint`, `npm run web:test`, and `npm run web:typecheck` pass when relevant.
 3. Documentation is updated if behavior or workflow changed.
 4. No unrelated files are modified.
 

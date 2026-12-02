@@ -64,9 +64,9 @@ This document summarizes the current repository files and key directories.
 - **`web/generated/wasm/`** *(gitignored)*: Emscripten-compiled `endfield_wasm.js` and `endfield_wasm.wasm` outputs (kept outside `web/src/`).
 - **`web/src/main.tsx`**: React entry point.
 - **`web/src/app/App.tsx`**: Top-level application shell and optimizer session coordination.
-- **`web/src/domain/`**: Pure TypeScript domain types (`types.ts`), port/node geometry helpers (`geometry.ts`), and live-frame state transforms (`stateTransforms.ts`).
+- **`web/src/domain/`**: Pure TypeScript domain types (`types.ts`), port/node geometry helpers (`geometry.ts`, `geometry.test.ts`), and live-frame state transforms (`stateTransforms.ts`, `stateTransforms.test.ts`).
 - **`web/src/engine/`**: Unified WASM & Worker RPC boundary (`backend.ts`, `protocol.ts`, `workerClient.ts`, `optimizer.worker.ts`, `wasm.types.ts`, `wasm-env.d.ts`, `index.ts`).
-- **`web/src/features/canvas/`**: Interactive 2D HTML5 Canvas viewport (`FactoryCanvas.tsx`, `renderer.ts`, `viewportGeometry.ts`, `colors.ts`).
+- **`web/src/features/canvas/`**: Interactive 2D HTML5 Canvas viewport (`FactoryCanvas.tsx`, `renderer.ts`, `viewportGeometry.ts`, `viewportGeometry.test.ts`, `colors.ts`).
 - **`web/src/features/sidebar/`**: Tabbed sidebar panels (`Sidebar.tsx`, `FacilitiesTab.tsx`, `IOLinesTab.tsx`, `ControlsTab.tsx`).
 - **`web/src/styles/index.css`**: Application stylesheet.
 

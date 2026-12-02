@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <sstream>
+#include <string>
 #include <type_traits>
 
 namespace TestAssertDetail {
@@ -47,7 +48,7 @@ template <typename A, typename B>
     std::exit(1);
 }
 
-inline void failCondition(const char* condExpr, const char* file, int line) {
+[[noreturn]] inline void failCondition(const char* condExpr, const char* file, int line) {
     std::cerr << "CHECK failed at " << file << ":" << line << ": " << condExpr << "\n";
     std::exit(1);
 }
@@ -63,11 +64,11 @@ inline void failCondition(const char* condExpr, const char* file, int line) {
 
 #define CHECK_BINARY_OP(macroName, lhs, rhs, op)                                   \
     do {                                                                           \
-        const auto& _testLhs = (lhs);                                              \
-        const auto& _testRhs = (rhs);                                              \
-        if (!(_testLhs op _testRhs)) {                                             \
+        const auto& testAssertLhs = (lhs);                                         \
+        const auto& testAssertRhs = (rhs);                                         \
+        if (!(testAssertLhs op testAssertRhs)) {                                   \
             ::TestAssertDetail::failBinary(                                        \
-                macroName, #lhs, #rhs, #op, _testLhs, _testRhs, __FILE__, __LINE__); \
+                macroName, #lhs, #rhs, #op, testAssertLhs, testAssertRhs, __FILE__, __LINE__); \
         }                                                                          \
     } while (0)
 
