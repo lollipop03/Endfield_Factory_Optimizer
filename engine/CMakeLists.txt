@@ -28,6 +28,7 @@ set(CORE_SOURCES
     ${ENGINE_SRC_DIR}/core/Debug.cpp
     ${ENGINE_SRC_DIR}/core/GameData.cpp
     ${ENGINE_SRC_DIR}/optimizer/CompactorLP.cpp
+    ${ENGINE_SRC_DIR}/optimizer/CompactorLP1D.cpp
     ${ENGINE_SRC_DIR}/optimizer/CompactorMT.cpp
     ${ENGINE_SRC_DIR}/optimizer/CompactorSA.cpp
     ${ENGINE_SRC_DIR}/optimizer/ConstraintGeometry.cpp
