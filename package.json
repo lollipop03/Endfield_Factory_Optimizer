@@ -12,10 +12,13 @@
     "web:build": "npm --prefix web run build",
     "test:lp": "ctest --test-dir build/headless -R CompactorLPTests --output-on-failure",
     "test:engine": "ctest --test-dir build/headless --output-on-failure",
+    "test:asan": "cmake --preset headless-asan && cmake --build --preset headless-asan --target endfield_compactor_lp_tests endfield_router_tests -j && ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ctest --test-dir build/headless-asan --output-on-failure",
+    "test:tsan": "cmake --preset headless-tsan && cmake --build --preset headless-tsan --target endfield_compactor_lp_tests endfield_router_tests -j && sh -c 'if command -v setarch >/dev/null 2>&1; then TSAN_OPTIONS=halt_on_error=1 setarch \"$(uname -m)\" -R ctest --test-dir build/headless-tsan --output-on-failure; else TSAN_OPTIONS=halt_on_error=1 ctest --test-dir build/headless-tsan --output-on-failure; fi'",
     "test:wasm": "node tests/wasm/verify-wasm.mjs",
     "benchmark": "node tests/benchmarks/run-benchmarks.mjs",
     "benchmark:router": "./build/headless/engine/endfield_router_bench",
     "benchmark:full": "node tests/benchmarks/run-benchmarks.mjs --native-cli build/headless/Endfield_Factory_Optimizer",
+    "benchmark:scale": "node tests/benchmarks/run-scale-benchmarks.mjs",
     "docs:generate": "bash docs/generate_docs.sh"
   }
 }

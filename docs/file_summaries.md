@@ -7,9 +7,9 @@ This document summarizes the current repository files and key directories.
 ## Root Directory
 
 ### Build and project configuration
-- **`CMakeLists.txt`**: Root CMake configuration (C++17, global options, shared `nlohmann_json`, delegates to `engine/`).
-- **`CMakePresets.json`**: Standard CMake presets (`headless`, `native-gui`, `debug`) outputting under `build/<preset>`.
-- **`package.json`**: Root task runner scripts (`build:cli`, `build:wasm`, `web:dev`, `web:typecheck`, `web:build`, `test:engine`, `test:lp`, `test:wasm`, `benchmark`, `benchmark:router`, `benchmark:full`, `docs:generate`).
+- **`CMakeLists.txt`**: Root CMake configuration (C++17, global options including `ENABLE_SANITIZER`, shared `nlohmann_json`, delegates to `engine/`).
+- **`CMakePresets.json`**: Standard CMake presets (`headless`, `native-gui`, `debug`, `headless-asan`, `headless-tsan`) outputting under `build/<preset>`.
+- **`package.json`**: Root task runner scripts (`build:cli`, `build:wasm`, `web:dev`, `web:typecheck`, `web:build`, `test:engine`, `test:lp`, `test:asan`, `test:tsan`, `test:wasm`, `benchmark`, `benchmark:router`, `benchmark:full`, `benchmark:scale`, `docs:generate`).
 - **`.gitignore`**: Ignore patterns for local build outputs, generated WASM artifacts, caches, and editor files.
 
 ### Core documentation and policy files
@@ -78,6 +78,8 @@ This document summarizes the current repository files and key directories.
 - **`tests/benchmarks/RouterBenchmark.cpp`**: Native C++ microbenchmark comparing incremental vs. full routing (target `endfield_router_bench`).
 - **`tests/benchmarks/cases.json`**: Timed optimization benchmark cases verifying layout validity and final bounding box size.
 - **`tests/benchmarks/run-benchmarks.mjs`**: Timed WASM benchmark runner with optional native CLI round-trip verification.
+- **`tests/benchmarks/scale-cases.json`**: Large-scale (32–50 facility) Valley IV and Wolong benchmark cases comparing ST-SA vs. MT-SA.
+- **`tests/benchmarks/run-scale-benchmarks.mjs`**: Native CLI large-scale and MT-SA benchmark runner.
 
 ---
 
@@ -104,7 +106,7 @@ This document summarizes the current repository files and key directories.
 
 - **`.github/copilot-instructions.md`**: Repository-specific coding instructions.
 - **`.github/workflows/cmake-multi-platform.yml`**: Multi-platform CMake CI/CD workflow building Linux/Windows/macOS release artifacts.
-- **`.github/workflows/web-wasm.yml`**: CI workflow building headless CLI, Emscripten WASM module, WASM smoke tests, timed benchmarks, and production Web GUI bundle.
+- **`.github/workflows/web-wasm.yml`**: CI workflow building headless CLI, Emscripten WASM module, C++ ASan/UBSan & TSan sanitizer suites, WASM smoke tests, timed benchmarks, native large-scale ST vs. MT-SA benchmarks, and production Web GUI bundle.
 - **`.github/ISSUE_TEMPLATE/`**: Bug report and feature request templates.
 
 ---
