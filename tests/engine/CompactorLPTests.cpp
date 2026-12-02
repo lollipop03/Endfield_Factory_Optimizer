@@ -12,18 +12,11 @@
 #include "optimizer/Router.h"
 #include "optimizer/StateHelpers.h"
 
-#include <cstdlib>
+#include "TestAssert.h"
+
 #include <iostream>
 #include <string>
 #include <vector>
-
-#define CHECK(cond)                                                                                   \
-    do {                                                                                              \
-        if (!(cond)) {                                                                                \
-            std::cerr << "CHECK failed at " << __FILE__ << ":" << __LINE__ << ": " #cond << "\n";    \
-            std::exit(1);                                                                             \
-        }                                                                                             \
-    } while (0)
 
 namespace {
 
@@ -61,14 +54,16 @@ void verifyLayoutValid(const std::vector<FacilityNode>& nodes,
                        int gridH,
                        const IOLineConfig* ioCfg,
                        bool enableDynamicPorts = true) {
-    CHECK(calcOverlapArea(nodes) == 0);
+    CHECK_EQ(calcOverlapArea(nodes), 0);
     for (const auto& n : nodes) {
         if (OptimizerGeometry::isExteriorWaterExtractor(n, ioCfg)) continue;
-        CHECK(n.x >= 0 && n.y >= 0);
-        CHECK(n.x + n.getW() <= gridW && n.y + n.getH() <= gridH);
+        CHECK_GE(n.x, 0);
+        CHECK_GE(n.y, 0);
+        CHECK_LE(n.x + n.getW(), gridW);
+        CHECK_LE(n.y + n.getH(), gridH);
     }
-    CHECK(calcPowerPenalty(nodes, ioCfg) == 0);
-    CHECK(calcIOLinePenalty(nodes, ioCfg, &nets, gridW, gridH) == 0);
+    CHECK_EQ(calcPowerPenalty(nodes, ioCfg), 0);
+    CHECK_EQ(calcIOLinePenalty(nodes, ioCfg, &nets, gridW, gridH), 0);
     auto routes = Router::routeAll(nodes, nets, gridW, gridH, 10.0f, enableDynamicPorts, nullptr);
     CHECK(areAllRoutesValid(routes, nets.size()));
     CHECK(Router::verifyRouting(nodes, nets, routes, gridW, gridH, enableDynamicPorts).valid);
