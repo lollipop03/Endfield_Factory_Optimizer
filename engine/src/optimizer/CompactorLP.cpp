@@ -6,12 +6,10 @@
 #include "optimizer/ConstraintGeometry.h"
 #include "optimizer/FixedOutlineGrid.h"
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <limits>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 
 namespace {
@@ -23,6 +21,8 @@ using OptimizerGeometry::calcIOLinePenalty;
 using OptimizerGeometry::calcOverlapArea;
 using OptimizerGeometry::calcPowerPenalty;
 using OptimizerGeometry::isExteriorWaterExtractor;
+
+constexpr int kMaxFoldRouterChecks = 16;
 
 int64_t calcValidEnergy(const std::vector<FacilityNode>& nodes,
                         const std::vector<LogicNet>& nets,

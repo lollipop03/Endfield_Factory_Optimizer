@@ -1,11 +1,11 @@
 /** @file RouterVerify.cpp - Physical-validity verification for routed belt, pipe, and conduit layouts. */
 #include "optimizer/Router.h"
 #include "optimizer/RouterInternal.h"
-#include <algorithm>
-#include <cmath>
+#include <cstdlib>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 using namespace RouterDetail;
 

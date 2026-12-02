@@ -21,7 +21,7 @@ using `vMAJOR.MINOR.PATCH` release tags (pre-releases use suffixes such as `-alp
 - Pinned all FetchContent and CI dependencies (`nlohmann/json` SHA-256, Dear ImGui `v1.92.9b-docking`, `rlImGui` commit, `emsdk` `7.0.1`) and enabled `-Wall -Wextra` (`/W4`) warnings on engine/test targets (#50).
 - Unified CLI and GUI optimizer session lifecycle and defaults via `OptimizerHelpers::OptimizerSession` (#42).
 - Consolidated repository layout into `engine/`, `web/`, `data/`, `tests/`, `scripts/`, and `docs/` (#44, #46).
-- Split large optimizer implementation files (`Router`, `CompactorLP`, `CompactorSA`, `StateHelpers`, and `ConstraintGeometry`) into smaller single-responsibility translation units with no public API changes.
+- Split large optimizer implementation files (`Router`, `CompactorLP`, `CompactorSA`, `StateHelpers`, and `ConstraintGeometry`) into smaller single-responsibility translation units with no public API changes (#53).
 
 ### Fixed
 - Acquired `std::shared_lock<std::shared_mutex>` in `CompactorSA::hasBestValidState()` to eliminate data races under `CompactorMT` (#51).

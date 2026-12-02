@@ -188,43 +188,6 @@ inline int computePathBends(const std::vector<Port>& path) noexcept {
     return bends;
 }
 
-inline bool isCachedPathSafe(const std::vector<CellState>& gridMap,
-                             int maxW, int maxH,
-                             const FacilityNode& src,
-                             const FacilityNode& dst,
-                             const Port& bestSrc,
-                             const Port& bestDst,
-                             TransportKind netKind,
-                             const std::vector<Port>& path) noexcept {
-    if (path.size() < 2 || !(path.front() == bestSrc) || !(path.back() == bestDst)) {
-        return false;
-    }
-    if (path.size() == 2) {
-        return allowsDirectIOAttachment(src.typeId, dst.typeId);
-    }
-    for (size_t pathIdx = 1; pathIdx + 1 < path.size(); ++pathIdx) {
-        const auto& point = path[pathIdx];
-        const auto& prev = path[pathIdx - 1];
-        const auto& next = path[pathIdx + 1];
-        const int inAxis = (point.x != prev.x) ? 0 : 1;
-        const int outAxis = (next.x != point.x) ? 0 : 1;
-        if (point.x < 0 || point.x >= maxW || point.y < 0 || point.y >= maxH) {
-            return false;
-        }
-        const auto& cell = gridMap[point.y * maxW + point.x];
-        if (cell.hasBuilding(netKind) || cell.hasTurn(netKind)) {
-            return false;
-        }
-        if (inAxis != outAxis && (cell.hasHorz(netKind) || cell.hasVert(netKind))) {
-            return false;
-        }
-        if ((inAxis == 0 && cell.hasHorz(netKind)) || (inAxis == 1 && cell.hasVert(netKind))) {
-            return false;
-        }
-    }
-    return true;
-}
-
 template <typename PortT>
 inline bool tryDirectAttachment(const std::vector<PortT>& srcs,
                                 const std::vector<PortT>& dsts,

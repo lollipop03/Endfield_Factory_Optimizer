@@ -11,9 +11,8 @@
 #include "optimizer/ConstraintGeometry.h"
 #include "optimizer/Router.h"
 #include <algorithm>
-#include <chrono>
 #include <cmath>
-#include <unordered_map>
+#include <limits>
 #include <utility>
 
 using CompactorSADetail::computeRouteMetrics;

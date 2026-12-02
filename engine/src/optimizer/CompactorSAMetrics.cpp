@@ -3,10 +3,10 @@
 #include "optimizer/CompactorSAInternal.h"
 #include "optimizer/ConstraintGeometry.h"
 #include "optimizer/Router.h"
-#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 using CompactorSADetail::computeRouteMetrics;

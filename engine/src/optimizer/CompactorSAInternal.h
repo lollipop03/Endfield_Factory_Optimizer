@@ -10,9 +10,9 @@
 namespace CompactorSADetail {
 
 inline void computeRouteMetrics(const std::vector<RoutedNet>& routes,
-                         int totalNets,
-                         int& outUnrouted,
-                         int& outBends) {
+                                int totalNets,
+                                int& outUnrouted,
+                                int& outBends) {
     outUnrouted = 0;
     outBends = 0;
 

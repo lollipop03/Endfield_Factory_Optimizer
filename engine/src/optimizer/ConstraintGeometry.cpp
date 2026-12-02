@@ -4,6 +4,7 @@
  */
 
 #include "optimizer/ConstraintGeometry.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <limits>

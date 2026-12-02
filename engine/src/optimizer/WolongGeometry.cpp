@@ -4,6 +4,7 @@
  */
 
 #include "optimizer/ConstraintGeometry.h"
+#include <algorithm>
 #include <cstdlib>
 #include <limits>
 #include <queue>
