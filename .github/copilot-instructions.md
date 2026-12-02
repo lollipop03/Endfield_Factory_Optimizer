@@ -54,8 +54,8 @@ npm run benchmark:full
 # Native CLI large-scale (32-50 facility) ST vs MT-SA benchmarks
 npm run benchmark:scale
 
-# Frontend typecheck & production build
-npm run web:typecheck && npm run web:build
+# Frontend lint, unit tests, typecheck & production build
+npm run web:lint && npm run web:test && npm run web:typecheck && npm run web:build
 ```
 
 ## High-Level Architecture

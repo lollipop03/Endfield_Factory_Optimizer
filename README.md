@@ -66,6 +66,8 @@ npm run test:engine
 npm run test:asan
 npm run test:tsan
 npm run test:wasm
+npm run web:lint
+npm run web:test
 npm run benchmark:full
 npm run benchmark:scale
 ```
@@ -99,6 +101,7 @@ git push origin vX.Y.Z
 
 ## Documentation
 
+- **[Changelog](CHANGELOG.md)** - Release history and Semantic Versioning policy
 - **[Contributing Guide](CONTRIBUTING.md)** - Commits, code style, and pull request checklist
 - **[Code of Conduct](CODE_OF_CONDUCT.md)** - Community standards and expected behavior
 - **[File Summaries](docs/file_summaries.md)** - Overview of project files
@@ -114,8 +117,8 @@ Then open `docs/doxygen/html/index.html`.
 
 ## Data Sources & Disclaimer
 
-- Static game data in `data/` (`facilities.json`, `items.json`, `recipes.json`) is synchronized via `scripts/sync_game_data.py` from community repositories [`JamboChen/endfield-calc`](https://github.com/JamboChen/endfield-calc) (items, recipes, locales) and [`rmxlinux/EndfieldData`](https://github.com/rmxlinux/EndfieldData) (facility, logistics, and power tables). Validate local data integrity with `python3 scripts/sync_game_data.py --check`.
-- This is an **unofficial fan-made project** and is not affiliated with, endorsed by, or associated with Hypergryph or Gryphline. *Arknights: Endfield* and all related game names, data, and trademarks belong to their respective owners.
+- Static game data in `data/` (`facilities.json`, `items.json`, `recipes.json`) is synchronized via `scripts/sync_game_data.py` from community repositories [`JamboChen/endfield-calc`](https://github.com/JamboChen/endfield-calc) (items, recipes, locales — MIT License) and [`rmxlinux/EndfieldData`](https://github.com/rmxlinux/EndfieldData) (facility, logistics, and power tables — no upstream repository license declared). Validate local data integrity with `python3 scripts/sync_game_data.py --check`.
+- This repository's MIT License applies to the original source code; underlying *Arknights: Endfield* game data, names, and trademarks belong to Hypergryph / Gryphline. This is an **unofficial fan-made project** and is not affiliated with, endorsed by, or associated with Hypergryph or Gryphline.
 
 ## License
 

@@ -27,7 +27,7 @@ npm run test:tsan
 npm run test:wasm
 npm run benchmark:full
 npm run benchmark:scale
-npm run web:typecheck && npm run web:build
+npm run web:lint && npm run web:test && npm run web:typecheck && npm run web:build
 ```
 
 ## Issue guide
@@ -43,12 +43,13 @@ Good issues include reproducible steps, expected behavior, actual behavior, and 
 
 ## Code style and implementation rules
 
-1. Use **C++17** and follow existing project patterns.
+1. Use **C++17** and follow `.clang-format` and existing project patterns.
 2. Use `#pragma once` in headers.
 3. Keep const-correctness (`const` member functions and references where applicable).
 4. For debug logs, use `DEBUG_LOG(...)` guarded by `DEBUG_OUTPUT` behavior (enabled via CMake `ENABLE_DEBUG_OUTPUT`).
 5. Keep GUI and optimizer concerns separated (GUI sets intent/flags; optimizer performs computation).
-6. Make focused, surgical changes. Do not mix unrelated refactors with feature/fix work.
+6. For Web GUI TypeScript changes, keep `npm run web:lint`, `npm run web:test`, and `npm run web:typecheck` green.
+7. Make focused, surgical changes. Do not mix unrelated refactors with feature/fix work.
 
 ## Commit guidance
 
