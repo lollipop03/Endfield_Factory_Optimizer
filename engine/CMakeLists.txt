@@ -31,7 +31,9 @@ set(CORE_SOURCES
     ${ENGINE_SRC_DIR}/optimizer/CompactorMT.cpp
     ${ENGINE_SRC_DIR}/optimizer/CompactorSA.cpp
     ${ENGINE_SRC_DIR}/optimizer/ConstraintGeometry.cpp
+    ${ENGINE_SRC_DIR}/optimizer/IncrementalRouter.cpp
     ${ENGINE_SRC_DIR}/optimizer/Router.cpp
+    ${ENGINE_SRC_DIR}/optimizer/RouterVerify.cpp
     ${ENGINE_SRC_DIR}/optimizer/StateHelpers.cpp
     ${ENGINE_SRC_DIR}/optimizer/WolongGeometry.cpp
 )

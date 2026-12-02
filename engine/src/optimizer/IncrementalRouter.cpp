@@ -1,0 +1,726 @@
+/** @file IncrementalRouter.cpp - 3-stage dependency-based incremental A* routing state for SA workers. */
+#include "optimizer/Router.h"
+#include "optimizer/RouterInternal.h"
+#include "core/Debug.h"
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <unordered_map>
+#include <unordered_set>
+
+using namespace RouterDetail;
+
+// ============================================================================
+// IncrementalRoutingState (3-stage dependency-based incremental SA router)
+// ============================================================================
+
+void IncrementalRoutingState::initTopology(const std::vector<FacilityNode>& nodes,
+                                           const std::vector<LogicNet>& nets,
+                                           int gridW, int gridH,
+                                           const RouterOptions& options) {
+    gridW_ = gridW;
+    gridH_ = gridH;
+    nodeCount_ = nodes.size();
+    netCount_ = nets.size();
+    options_ = options;
+    pendingActive_ = false;
+    pendingUsedFullFallback_ = false;
+    pendingNodeCount_ = 0;
+
+    int maxDenseId = -1;
+    hasFallbackIds_ = false;
+    for (const auto& n : nodes) {
+        if (n.id >= 0 && n.id < kDenseIdLimit) {
+            if (n.id > maxDenseId) maxDenseId = n.id;
+        } else {
+            hasFallbackIds_ = true;
+        }
+    }
+    idToNodeIdx_.assign((maxDenseId >= 0) ? (static_cast<size_t>(maxDenseId) + 1) : 0, -1);
+    fallbackIdToIdx_.clear();
+    for (size_t idx = 0; idx < nodes.size(); ++idx) {
+        if (nodes[idx].id >= 0 && nodes[idx].id < kDenseIdLimit) {
+            idToNodeIdx_[nodes[idx].id] = static_cast<int>(idx);
+        } else {
+            fallbackIdToIdx_[nodes[idx].id] = static_cast<int>(idx);
+        }
+    }
+
+    auto findNodeIdx = [&](int nodeId) noexcept -> int {
+        if (nodeId >= 0 && nodeId < static_cast<int>(idToNodeIdx_.size())) {
+            return idToNodeIdx_[nodeId];
+        }
+        if (hasFallbackIds_) {
+            auto it = fallbackIdToIdx_.find(nodeId);
+            if (it != fallbackIdToIdx_.end()) return it->second;
+        }
+        return -1;
+    };
+
+    netNodeIndices_.resize(nets.size());
+    nodeIdxToNets_.assign(nodes.size(), {});
+    srcPortItems_.assign(nodes.size() * 32, {});
+    dstPortItems_.assign(nodes.size() * 32, {});
+
+    for (size_t i = 0; i < nets.size(); ++i) {
+        const int sIdx = findNodeIdx(nets[i].srcId);
+        const int dIdx = findNodeIdx(nets[i].dstId);
+        netNodeIndices_[i] = {sIdx, dIdx};
+        if (sIdx >= 0) {
+            nodeIdxToNets_[sIdx].push_back(static_cast<int>(i));
+            if (nets[i].srcPortIdx >= 0 && nets[i].srcPortIdx < 32) {
+                srcPortItems_[static_cast<size_t>(sIdx) * 32 + nets[i].srcPortIdx] = nets[i].itemId;
+            }
+        }
+        if (dIdx >= 0) {
+            if (dIdx != sIdx) nodeIdxToNets_[dIdx].push_back(static_cast<int>(i));
+            if (nets[i].dstPortIdx >= 0 && nets[i].dstPortIdx < 32) {
+                dstPortItems_[static_cast<size_t>(dIdx) * 32 + nets[i].dstPortIdx] = nets[i].itemId;
+            }
+        }
+    }
+
+    const size_t cells = (gridW > 0 && gridH > 0)
+        ? static_cast<size_t>(gridW) * static_cast<size_t>(gridH)
+        : 0;
+    buildingBeltCount_.assign(cells, 0);
+    buildingPipeCount_.assign(cells, 0);
+    gridMap_.assign(cells, CellState{});
+    owners_.assign(cells, CellNetOwners{});
+    usedOutMask_.assign(nodes.size(), 0u);
+    usedInMask_.assign(nodes.size(), 0u);
+    netAffectedStamp_.assign(nets.size(), 0);
+    affectedGen_ = 0;
+    netMeta_.assign(nets.size(), NetMeta{});
+
+    for (const auto& n : nodes) {
+        applyBuildingDelta(n, +1, nullptr, nullptr);
+    }
+}
+
+void IncrementalRoutingState::applyBuildingDelta(const FacilityNode& node, int delta,
+                                                 std::vector<int>* outVacatedCells,
+                                                 std::vector<int>* outNewlyBlockedCells) {
+    if (gridW_ <= 0 || gridH_ <= 0) return;
+    const bool blocksBelt = !isBeltBridgeType(node.typeId);
+    const bool blocksPipe = !isPipeBridgeType(node.typeId);
+    if (!blocksBelt && !blocksPipe) return;
+
+    const int y0 = std::max(0, node.y);
+    const int y1 = std::min(gridH_, node.y + node.getH());
+    const int x0 = std::max(0, node.x);
+    const int x1 = std::min(gridW_, node.x + node.getW());
+
+    for (int y = y0; y < y1; ++y) {
+        const int rowBase = y * gridW_;
+        for (int x = x0; x < x1; ++x) {
+            const int cIdx = rowBase + x;
+            bool becameBlocked = false;
+            bool becameVacated = false;
+
+            if (blocksBelt) {
+                const uint16_t prev = buildingBeltCount_[cIdx];
+                const uint16_t next = static_cast<uint16_t>(static_cast<int>(prev) + delta);
+                buildingBeltCount_[cIdx] = next;
+                if (prev == 0 && next > 0) {
+                    gridMap_[cIdx].flags |= CellState::BELT_BUILDING;
+                    becameBlocked = true;
+                } else if (prev > 0 && next == 0) {
+                    gridMap_[cIdx].flags &= ~CellState::BELT_BUILDING;
+                    becameVacated = true;
+                }
+            }
+            if (blocksPipe) {
+                const uint16_t prev = buildingPipeCount_[cIdx];
+                const uint16_t next = static_cast<uint16_t>(static_cast<int>(prev) + delta);
+                buildingPipeCount_[cIdx] = next;
+                if (prev == 0 && next > 0) {
+                    gridMap_[cIdx].flags |= CellState::PIPE_BUILDING;
+                    becameBlocked = true;
+                } else if (prev > 0 && next == 0) {
+                    gridMap_[cIdx].flags &= ~CellState::PIPE_BUILDING;
+                    becameVacated = true;
+                }
+            }
+
+            if (becameBlocked && outNewlyBlockedCells) {
+                outNewlyBlockedCells->push_back(cIdx);
+            }
+            if (becameVacated && outVacatedCells) {
+                outVacatedCells->push_back(cIdx);
+            }
+        }
+    }
+}
+
+void IncrementalRoutingState::commitRouteToGrid(int netIdx) {
+    auto& r = routes_[netIdx];
+    auto& meta = netMeta_[netIdx];
+    meta = NetMeta{};
+
+    if (!r.success) {
+        r.intersections = 0;
+        return;
+    }
+
+    const auto [srcNodeIdx, dstNodeIdx] = netNodeIndices_[netIdx];
+    if (srcNodeIdx >= 0 && r.srcPortIdx >= 0 && r.srcPortIdx < 32) {
+        usedOutMask_[srcNodeIdx] |= (1u << r.srcPortIdx);
+    }
+    if (dstNodeIdx >= 0 && r.dstPortIdx >= 0 && r.dstPortIdx < 32) {
+        usedInMask_[dstNodeIdx] |= (1u << r.dstPortIdx);
+    }
+
+    r.intersections = 0;
+    const TransportKind kind = r.transport;
+    const bool isPipe = (kind == TransportKind::Pipe);
+
+    if (!r.path.empty()) {
+        if (kind == TransportKind::UndergroundConduit) {
+            meta.isDetoured = false;
+        } else {
+            meta.minX = meta.maxX = r.path.front().x;
+            meta.minY = meta.maxY = r.path.front().y;
+            for (const auto& pt : r.path) {
+                if (pt.x < meta.minX) meta.minX = pt.x;
+                if (pt.x > meta.maxX) meta.maxX = pt.x;
+                if (pt.y < meta.minY) meta.minY = pt.y;
+                if (pt.y > meta.maxY) meta.maxY = pt.y;
+            }
+            const int manhattan = std::abs(r.path.front().x - r.path.back().x) +
+                                  std::abs(r.path.front().y - r.path.back().y);
+            meta.isDetoured = (r.bends > 1) || (r.length > manhattan + 3);
+        }
+    }
+
+    if (r.path.size() > 2) {
+        for (size_t i = 1; i + 1 < r.path.size(); ++i) {
+            const int curX = r.path[i].x;
+            const int curY = r.path[i].y;
+            const int pX = r.path[i - 1].x;
+            const int nX = r.path[i + 1].x;
+            const int inAxis = (curX != pX) ? 0 : 1;
+            const int outAxis = (nX != curX) ? 0 : 1;
+            const int cIdx = curY * gridW_ + curX;
+            auto& cell = gridMap_[cIdx];
+            auto& own = owners_[cIdx];
+
+            if (inAxis != outAxis) {
+                cell.setHorz(kind);
+                cell.setVert(kind);
+                cell.setTurn(kind);
+                if (isPipe) {
+                    own.pipeHorz = netIdx;
+                    own.pipeVert = netIdx;
+                } else {
+                    own.beltHorz = netIdx;
+                    own.beltVert = netIdx;
+                }
+            } else if (inAxis == 0) {
+                cell.setHorz(kind);
+                if (isPipe) {
+                    own.pipeHorz = netIdx;
+                    if (own.pipeVert >= 0) {
+                        own.pipeCrossOwner = 0;
+                        r.intersections++;
+                    }
+                } else {
+                    own.beltHorz = netIdx;
+                    if (own.beltVert >= 0) {
+                        own.beltCrossOwner = 0;
+                        r.intersections++;
+                    }
+                }
+            } else {
+                cell.setVert(kind);
+                if (isPipe) {
+                    own.pipeVert = netIdx;
+                    if (own.pipeHorz >= 0) {
+                        own.pipeCrossOwner = 1;
+                        r.intersections++;
+                    }
+                } else {
+                    own.beltVert = netIdx;
+                    if (own.beltHorz >= 0) {
+                        own.beltCrossOwner = 1;
+                        r.intersections++;
+                    }
+                }
+            }
+        }
+    }
+
+    unroutedCount_--;
+    totalBends_ += r.bends;
+}
+
+void IncrementalRoutingState::uncommitRouteFromGrid(int netIdx) {
+    auto& r = routes_[netIdx];
+    if (!r.success) return;
+
+    const auto [srcNodeIdx, dstNodeIdx] = netNodeIndices_[netIdx];
+    if (srcNodeIdx >= 0 && r.srcPortIdx >= 0 && r.srcPortIdx < 32) {
+        usedOutMask_[srcNodeIdx] &= ~(1u << r.srcPortIdx);
+    }
+    if (dstNodeIdx >= 0 && r.dstPortIdx >= 0 && r.dstPortIdx < 32) {
+        usedInMask_[dstNodeIdx] &= ~(1u << r.dstPortIdx);
+    }
+
+    const TransportKind kind = r.transport;
+    const bool isPipe = (kind == TransportKind::Pipe);
+
+    if (r.path.size() > 2) {
+        for (size_t i = 1; i + 1 < r.path.size(); ++i) {
+            const int curX = r.path[i].x;
+            const int curY = r.path[i].y;
+            const int pX = r.path[i - 1].x;
+            const int nX = r.path[i + 1].x;
+            const int inAxis = (curX != pX) ? 0 : 1;
+            const int outAxis = (nX != curX) ? 0 : 1;
+            const int cIdx = curY * gridW_ + curX;
+            auto& cell = gridMap_[cIdx];
+            auto& own = owners_[cIdx];
+
+            if (inAxis != outAxis) {
+                if (isPipe) {
+                    cell.flags &= ~(CellState::HORZ_PIPE | CellState::VERT_PIPE | CellState::TURN_PIPE);
+                    own.pipeHorz = -1;
+                    own.pipeVert = -1;
+                } else {
+                    cell.flags &= ~(CellState::HORZ_BELT | CellState::VERT_BELT | CellState::TURN_BELT);
+                    own.beltHorz = -1;
+                    own.beltVert = -1;
+                }
+            } else if (inAxis == 0) {
+                if (isPipe) {
+                    if (own.pipeVert >= 0) {
+                        const int creditNet = (own.pipeCrossOwner == 0) ? netIdx : own.pipeVert;
+                        if (routes_[creditNet].intersections > 0) routes_[creditNet].intersections--;
+                    }
+                    own.pipeHorz = -1;
+                    cell.flags &= ~CellState::HORZ_PIPE;
+                } else {
+                    if (own.beltVert >= 0) {
+                        const int creditNet = (own.beltCrossOwner == 0) ? netIdx : own.beltVert;
+                        if (routes_[creditNet].intersections > 0) routes_[creditNet].intersections--;
+                    }
+                    own.beltHorz = -1;
+                    cell.flags &= ~CellState::HORZ_BELT;
+                }
+            } else {
+                if (isPipe) {
+                    if (own.pipeHorz >= 0) {
+                        const int creditNet = (own.pipeCrossOwner == 1) ? netIdx : own.pipeHorz;
+                        if (routes_[creditNet].intersections > 0) routes_[creditNet].intersections--;
+                    }
+                    own.pipeVert = -1;
+                    cell.flags &= ~CellState::VERT_PIPE;
+                } else {
+                    if (own.beltHorz >= 0) {
+                        const int creditNet = (own.beltCrossOwner == 1) ? netIdx : own.beltHorz;
+                        if (routes_[creditNet].intersections > 0) routes_[creditNet].intersections--;
+                    }
+                    own.beltVert = -1;
+                    cell.flags &= ~CellState::VERT_BELT;
+                }
+            }
+        }
+    }
+
+    unroutedCount_++;
+    totalBends_ -= r.bends;
+    r.success = false;
+    r.intersections = 0;
+    netMeta_[netIdx] = NetMeta{};
+}
+
+bool IncrementalRoutingState::routeSingleNet(int netIdx,
+                                             const std::vector<FacilityNode>& nodes,
+                                             const std::vector<LogicNet>& nets,
+                                             RouterWorkspace& workspace,
+                                             bool* outBlockedByRouteOnly) {
+    if (outBlockedByRouteOnly) *outBlockedByRouteOnly = false;
+    const auto& net = nets[netIdx];
+    const auto [srcNodeIdx, dstNodeIdx] = netNodeIndices_[netIdx];
+    auto& r = routes_[netIdx];
+    r.netIdx = netIdx;
+    r.transport = net.transport;
+    r.success = false;
+    r.path.clear();
+    r.length = 0;
+    r.bends = 0;
+    r.intersections = 0;
+    r.srcPortIdx = -1;
+    r.dstPortIdx = -1;
+
+    if (srcNodeIdx < 0 || dstNodeIdx < 0 || gridW_ <= 0 || gridH_ <= 0) return false;
+    const FacilityNode& src = nodes[srcNodeIdx];
+    const FacilityNode& dst = nodes[dstNodeIdx];
+    const TransportKind netKind = net.transport;
+    if (netKind == TransportKind::UndergroundConduit) {
+        if (evaluateUndergroundConduitNet(nets, netIdx, src, dst, r)) {
+            commitRouteToGrid(netIdx);
+            return true;
+        }
+        return false;
+    }
+    const auto& srcOuts = src.getWorldOutputs();
+    const auto& dstIns = dst.getWorldInputs();
+
+    auto& validSrcs = scratchValidSrcs_;
+    auto& validDsts = scratchValidDsts_;
+    validSrcs.clear();
+    validDsts.clear();
+
+    for (size_t i = 0; i < srcOuts.size(); ++i) {
+        const auto& po = srcOuts[i];
+        if (po.kind != netKind) continue;
+        if (!options_.enableDynamicPorts && net.srcPortIdx != -1 && net.srcPortIdx != (int)i) continue;
+        if (i < 32) {
+            const auto& item = srcPortItems_[static_cast<size_t>(srcNodeIdx) * 32 + i];
+            if (!item.empty() && item != net.itemId) continue;
+            if ((usedOutMask_[srcNodeIdx] & (1u << i)) != 0u) continue;
+        }
+        if (!isSourcePortInBounds(src, po, gridW_, gridH_)) continue;
+        validSrcs.push_back({po, (int)i, po.x + po.dx, po.y + po.dy,
+                             dirFromDelta(po.dx, po.dy), net.srcPortIdx == (int)i});
+    }
+    for (size_t j = 0; j < dstIns.size(); ++j) {
+        const auto& pi = dstIns[j];
+        if (pi.kind != netKind) continue;
+        if (!options_.enableDynamicPorts && net.dstPortIdx != -1 && net.dstPortIdx != (int)j) continue;
+        if (j < 32) {
+            const auto& item = dstPortItems_[static_cast<size_t>(dstNodeIdx) * 32 + j];
+            if (!item.empty() && item != net.itemId) continue;
+            if ((usedInMask_[dstNodeIdx] & (1u << j)) != 0u) continue;
+        }
+        if (pi.x < 0 || pi.y < 0 || pi.x >= gridW_ || pi.y >= gridH_) continue;
+        validDsts.push_back({pi, (int)j, pi.x + pi.dx, pi.y + pi.dy,
+                             dirFromDelta(-pi.dx, -pi.dy), net.dstPortIdx == (int)j});
+    }
+    if (validSrcs.empty() || validDsts.empty()) return false;
+
+    std::stable_partition(validSrcs.begin(), validSrcs.end(),
+                          [](const ScratchActivePort& p) { return p.preferred; });
+    std::stable_partition(validDsts.begin(), validDsts.end(),
+                          [](const ScratchActivePort& p) { return p.preferred; });
+    r.srcPortIdx = validSrcs.front().portIdx;
+    r.dstPortIdx = validDsts.front().portIdx;
+
+    int directSrcPos = -1, directDstPos = -1;
+    if (tryDirectAttachment(validSrcs, validDsts, src, dst, directSrcPos, directDstPos)) {
+        const auto& ds = validSrcs[directSrcPos];
+        const auto& dd = validDsts[directDstPos];
+        r.success = true;
+        r.srcPortIdx = ds.portIdx;
+        r.dstPortIdx = dd.portIdx;
+        r.path.push_back(ds.port);
+        r.path.push_back(dd.port);
+        r.length = 2;
+        r.bends = 0;
+        r.intersections = 0;
+        commitRouteToGrid(netIdx);
+        return true;
+    }
+
+    auto& routableSrcs = scratchRoutableSrcs_;
+    auto& routableDsts = scratchRoutableDsts_;
+    routableSrcs.clear();
+    routableDsts.clear();
+
+    bool srcHasNonBuildingExit = false;
+    bool dstHasNonBuildingExit = false;
+    for (const auto& s : validSrcs) {
+        if (s.exitX < 0 || s.exitY < 0 || s.exitX >= gridW_ || s.exitY >= gridH_) continue;
+        const auto& cell = gridMap_[s.exitY * gridW_ + s.exitX];
+        if (cell.hasBuilding(netKind)) continue;
+        srcHasNonBuildingExit = true;
+        if (cell.hasTurn(netKind) || hasSameAxisLine(cell, netKind, s.dir)) continue;
+        routableSrcs.push_back(s);
+    }
+    for (const auto& d : validDsts) {
+        if (d.exitX < 0 || d.exitY < 0 || d.exitX >= gridW_ || d.exitY >= gridH_) continue;
+        const auto& cell = gridMap_[d.exitY * gridW_ + d.exitX];
+        if (cell.hasBuilding(netKind)) continue;
+        dstHasNonBuildingExit = true;
+        if (cell.hasTurn(netKind) || hasSameAxisLine(cell, netKind, d.dir)) continue;
+        routableDsts.push_back(d);
+    }
+    if (routableSrcs.empty() || routableDsts.empty()) {
+        // Only plausible for reordering fallback if both sides have building-free exits blocked by routes.
+        if (outBlockedByRouteOnly && srcHasNonBuildingExit && dstHasNonBuildingExit) {
+            *outBlockedByRouteOnly = true;
+        }
+        return false;
+    }
+
+    workspace.ensureCapacity(gridW_, gridH_);
+    if (runMultiSourceTargetAStar(workspace, gridMap_, gridW_, gridH_, netKind,
+                                  options_.bendWeight, routableSrcs, routableDsts, r)) {
+        commitRouteToGrid(netIdx);
+        return true;
+    }
+    // A* had open exits on both ends but was blocked mid-grid (could be fixed by reordering routes).
+    if (outBlockedByRouteOnly) *outBlockedByRouteOnly = true;
+    return false;
+}
+
+void IncrementalRoutingState::syncFromRoutes(const std::vector<FacilityNode>& nodes,
+                                             const std::vector<LogicNet>& nets,
+                                             const std::vector<RoutedNet>& existingRoutes,
+                                             int gridW, int gridH,
+                                             const RouterOptions& options) {
+    initTopology(nodes, nets, gridW, gridH, options);
+    routes_.resize(nets.size());
+    unroutedCount_ = static_cast<int>(nets.size());
+    totalBends_ = 0;
+
+    for (size_t i = 0; i < nets.size(); ++i) {
+        if (i < existingRoutes.size()) {
+            routes_[i] = existingRoutes[i];
+            routes_[i].netIdx = static_cast<int>(i);
+            routes_[i].transport = nets[i].transport;
+            if (routes_[i].success) {
+                commitRouteToGrid(static_cast<int>(i));
+            }
+        } else {
+            routes_[i] = RoutedNet{};
+            routes_[i].netIdx = static_cast<int>(i);
+            routes_[i].transport = nets[i].transport;
+        }
+    }
+    initialized_ = true;
+}
+
+void IncrementalRoutingState::rebuildFull(const std::vector<FacilityNode>& nodes,
+                                          const std::vector<LogicNet>& nets,
+                                          int gridW, int gridH,
+                                          const RouterOptions& options,
+                                          RouterWorkspace& workspace) {
+    auto fresh = Router::routeAll(nodes, nets, gridW, gridH, options, nullptr, &workspace);
+    syncFromRoutes(nodes, nets, fresh, gridW, gridH, options);
+}
+
+IncrementalMoveResult IncrementalRoutingState::evaluateMove(const std::vector<FacilityNode>& nodes,
+                                                            const std::vector<LogicNet>& nets,
+                                                            const int* changedNodeIndices,
+                                                            const FacilityNode* oldNodes,
+                                                            int changedCount,
+                                                            bool allowFullFallbackIfBlocked,
+                                                            RouterWorkspace& workspace) {
+    IncrementalMoveResult res;
+    if (!initialized_ || changedCount <= 0) {
+        res.unrouted = unroutedCount_;
+        res.bends = totalBends_;
+        return res;
+    }
+
+    pendingActive_ = true;
+    pendingUsedFullFallback_ = false;
+    pendingNodeCount_ = std::min(changedCount, 2);
+    vacatedCells_.clear();
+    newlyBlockedCells_.clear();
+    affectedNets_.clear();
+    undoSavedNets_.clear();
+
+    // Update building occupancy refcounts for moved/rotated/swapped nodes.
+    for (int k = 0; k < pendingNodeCount_; ++k) {
+        const int idx = changedNodeIndices[k];
+        pendingNodes_[k] = {idx, oldNodes[k], nodes[idx]};
+        applyBuildingDelta(oldNodes[k], -1, &vacatedCells_, nullptr);
+    }
+    for (int k = 0; k < pendingNodeCount_; ++k) {
+        applyBuildingDelta(pendingNodes_[k].newNode, +1, nullptr, &newlyBlockedCells_);
+    }
+
+    if (++affectedGen_ == 0) {
+        std::fill(netAffectedStamp_.begin(), netAffectedStamp_.end(), 0);
+        affectedGen_ = 1;
+    }
+    const uint32_t gen = affectedGen_;
+    auto markAffected = [&](int netIdx) {
+        if (netIdx >= 0 && netIdx < static_cast<int>(netCount_) && netAffectedStamp_[netIdx] != gen) {
+            netAffectedStamp_[netIdx] = gen;
+            affectedNets_.push_back(netIdx);
+        }
+    };
+
+    // Stage 1a: Directly connected endpoint nets.
+    for (int k = 0; k < pendingNodeCount_; ++k) {
+        const int idx = pendingNodes_[k].nodeIdx;
+        if (idx >= 0 && idx < static_cast<int>(nodeIdxToNets_.size())) {
+            for (int netIdx : nodeIdxToNets_[idx]) {
+                markAffected(netIdx);
+            }
+        }
+    }
+
+    // Stage 1b: Existing routes intersecting newly blocked building cells.
+    for (int cIdx : newlyBlockedCells_) {
+        const auto& cell = gridMap_[cIdx];
+        const auto& own = owners_[cIdx];
+        if (cell.hasBuilding(TransportKind::Conveyor)) {
+            if (own.beltHorz >= 0) markAffected(own.beltHorz);
+            if (own.beltVert >= 0) markAffected(own.beltVert);
+        }
+        if (cell.hasBuilding(TransportKind::Pipe)) {
+            if (own.pipeHorz >= 0) markAffected(own.pipeHorz);
+            if (own.pipeVert >= 0) markAffected(own.pipeVert);
+        }
+    }
+
+    // Stage 1c: Previously failed nets (freed space/ports may allow routing now).
+    if (unroutedCount_ > 0) {
+        for (size_t i = 0; i < netCount_; ++i) {
+            if (!routes_[i].success) markAffected(static_cast<int>(i));
+        }
+    }
+
+    // Stage 2: Dependency-aware vacated-cell refinement for detoured nets (bounded budget).
+    if (!vacatedCells_.empty()) {
+        constexpr int kMaxVacatedRefinements = 8;
+        int refined = 0;
+        for (size_t i = 0; i < netCount_ && refined < kMaxVacatedRefinements; ++i) {
+            if (netAffectedStamp_[i] == gen || !routes_[i].success || !netMeta_[i].isDetoured) continue;
+            const auto& meta = netMeta_[i];
+            for (int cIdx : vacatedCells_) {
+                if (buildingBeltCount_[cIdx] > 0 && buildingPipeCount_[cIdx] > 0) continue;
+                const int cx = cIdx % gridW_;
+                const int cy = cIdx / gridW_;
+                if (cx >= meta.minX && cx <= meta.maxX && cy >= meta.minY && cy <= meta.maxY) {
+                    markAffected(static_cast<int>(i));
+                    ++refined;
+                    break;
+                }
+            }
+        }
+    }
+
+    // Order affected nets shortest-first with deterministic netIdx tie-break.
+    std::sort(affectedNets_.begin(), affectedNets_.end(), [&](int a, int b) {
+        const auto [aS, aD] = netNodeIndices_[a];
+        const auto [bS, bD] = netNodeIndices_[b];
+        const float distA = (aS >= 0 && aD >= 0)
+            ? std::abs(nodes[aS].centerX() - nodes[aD].centerX()) + std::abs(nodes[aS].centerY() - nodes[aD].centerY())
+            : 0.0f;
+        const float distB = (bS >= 0 && bD >= 0)
+            ? std::abs(nodes[bS].centerX() - nodes[bD].centerX()) + std::abs(nodes[bS].centerY() - nodes[bD].centerY())
+            : 0.0f;
+        if (distA == distB) return a < b;
+        return distA < distB;
+    });
+
+    // Save (via move, zero path copies) & uncommit only the affected subset.
+    const int preMoveUnrouted = unroutedCount_;
+    undoSavedNets_.reserve(affectedNets_.size());
+    for (int netIdx : affectedNets_) {
+        const bool wasSuccess = routes_[netIdx].success;
+        const NetMeta savedMeta = netMeta_[netIdx];
+        uncommitRouteFromGrid(netIdx);
+        routes_[netIdx].success = wasSuccess;
+        undoSavedNets_.push_back({netIdx, std::move(routes_[netIdx]), savedMeta});
+        routes_[netIdx].success = false;
+    }
+
+    // Re-route only the affected subset.
+    bool anyBlockedByRoute = false;
+    for (int netIdx : affectedNets_) {
+        bool blockedByRoute = false;
+        if (!routeSingleNet(netIdx, nodes, nets, workspace, &blockedByRoute) && blockedByRoute) {
+            anyBlockedByRoute = true;
+        }
+    }
+
+    totalIncrementalSteps_++;
+    totalAffectedNetsRerouted_ += affectedNets_.size();
+
+    // Stage 3: Hybrid full fallback ONLY when a non-overlapping, in-bounds candidate failed
+    // due to another route (not building/OOB wall) and fixed unaffected nets exist to reorder.
+    const bool hasUnaffectedRouted = (affectedNets_.size() < netCount_) &&
+                                     ((static_cast<int>(netCount_) - unroutedCount_) > 0);
+    if (allowFullFallbackIfBlocked && unroutedCount_ > 0 && anyBlockedByRoute &&
+        hasUnaffectedRouted && (unroutedCount_ >= preMoveUnrouted)) {
+        fallbackBackupRoutes_ = routes_;
+        for (const auto& saved : undoSavedNets_) {
+            fallbackBackupRoutes_[saved.netIdx] = saved.route;
+        }
+        RouterOptions fallbackOpts = options_;
+        fallbackOpts.netOrderingMode = NetOrderingMode::ShortestFirst;
+        auto fullRoutes = Router::routeAll(nodes, nets, gridW_, gridH_, fallbackOpts, nullptr, &workspace);
+        int fullUnrouted = 0;
+        int fullBends = 0;
+        for (const auto& r : fullRoutes) {
+            if (r.success) fullBends += r.bends;
+            else fullUnrouted++;
+        }
+        if (fullUnrouted < unroutedCount_ || (fullUnrouted == unroutedCount_ && fullBends < totalBends_)) {
+            const PendingNodeChange savedChanges[2] = {pendingNodes_[0], pendingNodes_[1]};
+            const int savedCount = pendingNodeCount_;
+            syncFromRoutes(nodes, nets, fullRoutes, gridW_, gridH_, options_);
+            pendingNodes_[0] = savedChanges[0];
+            pendingNodes_[1] = savedChanges[1];
+            pendingNodeCount_ = savedCount;
+            pendingActive_ = true;
+            pendingUsedFullFallback_ = true;
+            totalFullFallbacks_++;
+            res.usedFullFallback = true;
+        } else {
+            fallbackBackupRoutes_.clear();
+        }
+    }
+
+    res.unrouted = unroutedCount_;
+    res.bends = totalBends_;
+    res.affectedNetCount = static_cast<int>(affectedNets_.size());
+    return res;
+}
+
+void IncrementalRoutingState::commitPendingMove() {
+    if (!pendingActive_) return;
+    undoSavedNets_.clear();
+    fallbackBackupRoutes_.clear();
+    pendingActive_ = false;
+    pendingUsedFullFallback_ = false;
+    pendingNodeCount_ = 0;
+}
+
+void IncrementalRoutingState::rollbackPendingMove(const std::vector<FacilityNode>& restoredNodes,
+                                                  const std::vector<LogicNet>& nets) {
+    if (!pendingActive_) return;
+
+    if (pendingUsedFullFallback_) {
+        syncFromRoutes(restoredNodes, nets, fallbackBackupRoutes_, gridW_, gridH_, options_);
+        fallbackBackupRoutes_.clear();
+        pendingActive_ = false;
+        pendingUsedFullFallback_ = false;
+        pendingNodeCount_ = 0;
+        return;
+    }
+
+    // 1. Uncommit newly routed affected nets.
+    for (int netIdx : affectedNets_) {
+        uncommitRouteFromGrid(netIdx);
+    }
+
+    // 2. Reverse building occupancy changes.
+    for (int k = 0; k < pendingNodeCount_; ++k) {
+        applyBuildingDelta(pendingNodes_[k].newNode, -1, nullptr, nullptr);
+    }
+    for (int k = 0; k < pendingNodeCount_; ++k) {
+        applyBuildingDelta(pendingNodes_[k].oldNode, +1, nullptr, nullptr);
+    }
+
+    // 3. Re-commit exact original routes for the affected subset via move (0 copies, 0 A* calls!).
+    for (auto& saved : undoSavedNets_) {
+        routes_[saved.netIdx] = std::move(saved.route);
+        if (routes_[saved.netIdx].success) {
+            commitRouteToGrid(saved.netIdx);
+        } else {
+            netMeta_[saved.netIdx] = NetMeta{};
+        }
+    }
+
+    undoSavedNets_.clear();
+    pendingActive_ = false;
+    pendingNodeCount_ = 0;
+}
