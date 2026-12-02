@@ -59,12 +59,15 @@ npm run build:wasm:threads
 
 ## Validation
 
-Run the C++ engine unit tests, WASM smoke test, and timed optimization benchmarks (checks layout validity, bounding box size against `tests/benchmarks/cases.json`, and optional native CLI round-trip compatibility):
+Run the C++ engine unit tests, sanitizer suites (ASan+UBSan and TSan), WASM smoke test, timed optimization benchmarks (`tests/benchmarks/cases.json`), and native CLI large-scale ST vs. MT-SA benchmarks (`tests/benchmarks/scale-cases.json`, 32–50 facilities):
 
 ```bash
 npm run test:engine
+npm run test:asan
+npm run test:tsan
 npm run test:wasm
 npm run benchmark:full
+npm run benchmark:scale
 ```
 
 ## Release notes

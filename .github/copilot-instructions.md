@@ -41,11 +41,18 @@ npm run web:install && npm run test:wasm && npm run benchmark:full && npm run we
 # C++ engine unit tests (requires headless build; use npm run test:lp for LP-only)
 npm run test:engine
 
+# C++ sanitizer suites (ASan + UBSan, and TSan with MT-SA concurrency stress test)
+npm run test:asan
+npm run test:tsan
+
 # WASM smoke test
 npm run test:wasm
 
 # Timed optimization benchmarks + native CLI round-trip check
 npm run benchmark:full
+
+# Native CLI large-scale (32-50 facility) ST vs MT-SA benchmarks
+npm run benchmark:scale
 
 # Frontend typecheck & production build
 npm run web:typecheck && npm run web:build
@@ -79,7 +86,7 @@ data/                        # Shared immutable game data (facilities, items, re
 tests/
 ├── engine/                  # C++ unit tests (CompactorLPTests.cpp, RouterTests.cpp, CTest)
 ├── wasm/                    # Automated WASM smoke tests (verify-wasm.mjs)
-└── benchmarks/              # Router microbenchmark & timed optimization suite (RouterBenchmark.cpp, cases.json, run-benchmarks.mjs)
+└── benchmarks/              # Router microbenchmark, WASM suite & native scale suite (RouterBenchmark.cpp, cases.json, run-benchmarks.mjs, scale-cases.json, run-scale-benchmarks.mjs)
 docs/                        # Doxyfile, generate_docs.sh, and project documentation
 ```
 

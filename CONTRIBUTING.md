@@ -22,8 +22,11 @@ Run local validation before opening a pull request:
 
 ```bash
 npm run test:engine
+npm run test:asan
+npm run test:tsan
 npm run test:wasm
 npm run benchmark:full
+npm run benchmark:scale
 npm run web:typecheck && npm run web:build
 ```
 
