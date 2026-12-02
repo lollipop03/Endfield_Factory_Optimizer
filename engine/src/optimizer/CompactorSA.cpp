@@ -213,6 +213,7 @@ void CompactorSA::restoreSnapshot() {
 }
 
 bool CompactorSA::hasBestValidState() const {
+    std::shared_lock<std::shared_mutex> lock(stateMutex_);
     return !bestValidState.nodes.empty() && bestValidState.isValid();
 }
 
