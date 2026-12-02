@@ -12,23 +12,16 @@
 #include "optimizer/FixedOutlineGrid.h"
 #include "optimizer/Router.h"
 
+#include "TestAssert.h"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <cstdlib>
 #include <iostream>
 #include <random>
 #include <string>
 #include <thread>
 #include <vector>
-
-#define CHECK(cond)                                                                                   \
-    do {                                                                                              \
-        if (!(cond)) {                                                                                \
-            std::cerr << "CHECK failed at " << __FILE__ << ":" << __LINE__ << ": " #cond << "\n";    \
-            std::exit(1);                                                                             \
-        }                                                                                             \
-    } while (0)
 
 namespace {
 
@@ -712,9 +705,10 @@ void testCompactorMTConcurrencyStress() {
         std::vector<RoutedNet> snapRoutes;
         while (!donePhase1.load(std::memory_order_acquire)) {
             const auto stats = sa.getStatsSnapshot();
-            CHECK(stats.gridW == 20 && stats.gridH == 18);
+            CHECK_EQ(stats.gridW, 20);
+            CHECK_EQ(stats.gridH, 18);
             sa.getLatestState(snapNodes, snapRoutes);
-            CHECK(snapNodes.size() == nodes.size());
+            CHECK_EQ(snapNodes.size(), nodes.size());
             (void)sa.hasBestValidState();
             snapshotsRead.fetch_add(1, std::memory_order_relaxed);
             std::this_thread::yield();

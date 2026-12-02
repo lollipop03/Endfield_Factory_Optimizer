@@ -9,11 +9,13 @@ This document summarizes the current repository files and key directories.
 ### Build and project configuration
 - **`CMakeLists.txt`**: Root CMake configuration (C++17, global options including `ENABLE_SANITIZER`, shared `nlohmann_json`, delegates to `engine/`).
 - **`CMakePresets.json`**: Standard CMake presets (`headless`, `native-gui`, `debug`, `headless-asan`, `headless-tsan`) outputting under `build/<preset>`.
-- **`package.json`**: Root task runner scripts (`build:cli`, `build:wasm`, `web:dev`, `web:typecheck`, `web:build`, `test:engine`, `test:lp`, `test:asan`, `test:tsan`, `test:wasm`, `benchmark`, `benchmark:router`, `benchmark:full`, `benchmark:scale`, `docs:generate`).
+- **`package.json`**: Root task runner scripts (`build:cli`, `build:wasm`, `web:dev`, `web:lint`, `web:test`, `web:typecheck`, `web:build`, `test:engine`, `test:lp`, `test:asan`, `test:tsan`, `test:wasm`, `benchmark`, `benchmark:router`, `benchmark:full`, `benchmark:scale`, `docs:generate`).
+- **`.clang-format`**: C++17 formatting configuration for `engine/` and `tests/`.
 - **`.gitignore`**: Ignore patterns for local build outputs, generated WASM artifacts, caches, and editor files.
 
 ### Core documentation and policy files
 - **`README.md`**: Project overview, key features, quick start, validation, release packaging, and license pointer.
+- **`CHANGELOG.md`**: Keep a Changelog release history and SemVer versioning policy.
 - **`CONTRIBUTING.md`**: Contribution workflow, issue guide, coding and commit guidance, and pull request checklist.
 - **`CODE_OF_CONDUCT.md`**: Community behavior expectations and reporting guidance.
 - **`LICENSE`**: MIT license text.
@@ -58,7 +60,7 @@ This document summarizes the current repository files and key directories.
 
 ## Web GUI (`web/`)
 
-- **`web/package.json`**, **`web/vite.config.ts`**, **`web/tsconfig.json`**, **`web/index.html`**: React + TypeScript + Vite configuration with `@/` (`src/`) and `@wasm/` (`generated/wasm/`) path aliases.
+- **`web/package.json`**, **`web/vite.config.ts`**, **`web/tsconfig.json`**, **`web/eslint.config.js`**, **`web/index.html`**: React + TypeScript + Vite + ESLint + Vitest configuration with `@/` (`src/`) and `@wasm/` (`generated/wasm/`) path aliases.
 - **`web/generated/wasm/`** *(gitignored)*: Emscripten-compiled `endfield_wasm.js` and `endfield_wasm.wasm` outputs (kept outside `web/src/`).
 - **`web/src/main.tsx`**: React entry point.
 - **`web/src/app/App.tsx`**: Top-level application shell and optimizer session coordination.
@@ -72,9 +74,11 @@ This document summarizes the current repository files and key directories.
 
 ## Tests & Benchmarks (`tests/`)
 
+- **`tests/engine/TestAssert.h`**: Shared C++ test assertion macros (`CHECK`, `CHECK_EQ`, `CHECK_LE`, `CHECK_GE`, etc.) with value diagnostics.
 - **`tests/engine/CompactorLPTests.cpp`**: Deterministic C++ unit tests for `CompactorLP` (CTest target `endfield_compactor_lp_tests`).
 - **`tests/engine/RouterTests.cpp`**: Correctness, invariant, and differential C++ unit tests for `Router`, `RouteCache`, `FacilityNode`, `CompactorSA`, and `CompactorMT` (CTest target `endfield_router_tests`).
 - **`tests/wasm/verify-wasm.mjs`**: Automated WASM smoke test checking embedded game data, edits, ST-SA run, routing, and JSON round-trip.
+- **`tests/web/`**: Vitest pure TypeScript unit tests (`geometry.test.ts`, `stateTransforms.test.ts`, `viewportGeometry.test.ts`) for Web domain and viewport geometry helpers (`npm run web:test`).
 - **`tests/benchmarks/RouterBenchmark.cpp`**: Native C++ microbenchmark comparing incremental vs. full routing (target `endfield_router_bench`).
 - **`tests/benchmarks/cases.json`**: Timed optimization benchmark cases verifying layout validity and final bounding box size.
 - **`tests/benchmarks/run-benchmarks.mjs`**: Timed WASM benchmark runner with optional native CLI round-trip verification.

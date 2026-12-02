@@ -1,0 +1,36 @@
+# Changelog
+
+All notable changes to **Endfield Factory Optimizer** will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
+using `vMAJOR.MINOR.PATCH` release tags (pre-releases use suffixes such as `-alpha`, `-beta`, or `-b`).
+
+## [Unreleased]
+
+### Added
+- **Wolong (Wuling) factory logic (#49)**: Dual-region mode (`valley_iv` / `wolong`), Depot Bus + Section attachment constraints, exterior Fluid Pump / Gas Extractor water-side rules, and Underground Conduit manifolds.
+- **Dual-layer water-pipe transport & v1.5 game data (#47)**: Separate belt/pipe occupancy layers in the A* router, pipe junctions/bridges, and updated `data/*.json` sync script (`scripts/sync_game_data.py`).
+- **Multi-Source/Target A* & incremental SA routing (#48)**: Unified multi-port A* search, 3-stage dependency-based `IncrementalRoutingState` with O(affected cells) undo rollback, adaptive fail-first ordering, and `endfield_router_bench` microbenchmark.
+- **Constraint-aware mixed difference-constraint LP compaction (#45)**: Fast in-progress compaction during SA auto-shrink and multi-stage post-SA final compaction with bounded empty-line folding (`CompactorLP` + `CompactorLPTests`).
+- **TypeScript + WebAssembly Web GUI & timed benchmarks (#43, #44)**: Layered `web/` React + TypeScript + HTML5 Canvas frontend, Emscripten `endfield_wasm` Web Worker backend, WASM smoke test (`npm run test:wasm`), and timed optimization benchmark suite (`npm run benchmark:full`).
+- **C++ Sanitizers & 32–50 facility native scale benchmarks (#51)**: `ENABLE_SANITIZER` CMake option (`asan` / `tsan`), `headless-asan` / `headless-tsan` presets, 4-thread `CompactorMT` concurrency stress test, and native ST vs. MT-SA scale benchmarks (`npm run benchmark:scale`).
+- **Developer tooling & frontend tests (#52)**: Root `.clang-format`, shared value-printing C++ assertions (`tests/engine/TestAssert.h`), ESLint flat config (`npm run web:lint`), and Vitest unit tests (`npm run web:test`) for pure TypeScript geometry/state helpers.
+
+### Changed
+- Pinned all FetchContent and CI dependencies (`nlohmann/json` SHA-256, Dear ImGui `v1.92.9b-docking`, `rlImGui` commit, `emsdk` `7.0.1`) and enabled `-Wall -Wextra` (`/W4`) warnings on engine/test targets (#50).
+- Unified CLI and GUI optimizer session lifecycle and defaults via `OptimizerHelpers::OptimizerSession` (#42).
+- Consolidated repository layout into `engine/`, `web/`, `data/`, `tests/`, `scripts/`, and `docs/` (#44, #46).
+
+### Fixed
+- Acquired `std::shared_lock<std::shared_mutex>` in `CompactorSA::hasBestValidState()` to eliminate data races under `CompactorMT` (#51).
+- Switched `OptimizerSession::updateRoutes()` to `AdaptiveFailFirst` and preserved verified SA routes during `applyLPAndFinalize()` so tight layouts do not regress on finalization (#51).
+- Made A* open-heap tie-breaking deterministic across platforms and restored net port assignments on LP revert (#50).
+
+## [1.0.0-b] - 2026-04-13
+
+### Added
+- Native C++17 factory layout optimizer with single-threaded (`CompactorSA`) and multi-threaded (`CompactorMT`) Simulated Annealing, A* orthogonal routing, auto-shrink, and JSON layout import/export.
+- Interactive Raylib + Dear ImGui native desktop GUI and `--headless` CLI mode.
+- Multi-platform GitHub Actions CI/CD release workflow (Linux, Windows, macOS) and Doxygen API documentation setup (#33, #35, #36).
+- Sub PAC custom port orientation mapping (#32).
