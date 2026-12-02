@@ -17,8 +17,9 @@
     "noFallthroughCasesInSwitch": true,
     "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": ["src/*"],
+      "vitest": ["./node_modules/vitest"]
     }
   },
-  "include": ["src"]
+  "include": ["src", "../tests/web"]
 }

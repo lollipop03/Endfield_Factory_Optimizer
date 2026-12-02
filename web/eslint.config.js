@@ -5,9 +5,11 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig(
-  { ignores: ['dist', 'generated', 'node_modules'] },
   {
-    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['web/dist/**', 'web/generated/**', 'web/node_modules/**'],
+  },
+  {
+    files: ['web/src/**/*.{ts,tsx}', 'tests/web/**/*.ts'],
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     languageOptions: {
       ecmaVersion: 2022,

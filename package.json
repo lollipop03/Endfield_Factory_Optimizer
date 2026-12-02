@@ -9,7 +9,7 @@
     "web:install": "npm --prefix web install",
     "web:dev": "npm --prefix web run dev",
     "web:typecheck": "npm --prefix web run typecheck",
-    "web:lint": "npm --prefix web run lint",
+    "web:lint": "node web/node_modules/eslint/bin/eslint.js --config web/eslint.config.js web/src tests/web",
     "web:test": "npm --prefix web run test",
     "web:build": "npm --prefix web run build",
     "test:lp": "ctest --test-dir build/headless -R CompactorLPTests --output-on-failure",

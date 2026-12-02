@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { applyLiveFrameToState } from './stateTransforms';
-import type { LiveFrame, OptimizerStats, SessionState } from './types';
+import { applyLiveFrameToState } from '@/domain/stateTransforms';
+import type { LiveFrame, OptimizerStats, SessionState } from '@/domain/types';
 
 function makeStats(overrides: Partial<OptimizerStats> = {}): OptimizerStats {
   return {

@@ -84,8 +84,9 @@ web/                         # TypeScript + React + HTML5 Canvas Web GUI (Vite +
 
 data/                        # Shared immutable game data (facilities, items, recipes JSON)
 tests/
-├── engine/                  # C++ unit tests (CompactorLPTests.cpp, RouterTests.cpp, CTest)
+├── engine/                  # C++ unit tests (TestAssert.h, CompactorLPTests.cpp, RouterTests.cpp, CTest)
 ├── wasm/                    # Automated WASM smoke tests (verify-wasm.mjs)
+├── web/                     # Vitest pure TypeScript unit tests (geometry.test.ts, stateTransforms.test.ts, viewportGeometry.test.ts)
 └── benchmarks/              # Router microbenchmark, WASM suite & native scale suite (RouterBenchmark.cpp, cases.json, run-benchmarks.mjs, scale-cases.json, run-scale-benchmarks.mjs)
 docs/                        # Doxyfile, generate_docs.sh, and project documentation
 ```

@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src",
+    "lint": "npm --prefix .. run web:lint",
     "test": "vitest run",
     "test:wasm": "node ../tests/wasm/verify-wasm.mjs",
     "benchmark": "node ../tests/benchmarks/run-benchmarks.mjs"

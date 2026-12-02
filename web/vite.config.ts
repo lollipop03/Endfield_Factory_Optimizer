@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
 const enableCOI = process.env.VITE_ENABLE_COI === '1';
@@ -26,5 +26,9 @@ export default defineConfig({
           'Cross-Origin-Embedder-Policy': 'require-corp',
         }
       : undefined,
+  },
+  test: {
+    dir: '../tests/web',
+    include: ['**/*.test.ts'],
   },
 });

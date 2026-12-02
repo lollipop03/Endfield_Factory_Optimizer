@@ -13,7 +13,7 @@ import {
   isCompactLogisticsJunction,
   screenToGrid,
   screenToWorld,
-} from './viewportGeometry';
+} from '@/features/canvas/viewportGeometry';
 
 const CONSTANTS: CatalogConstants = {
   pylonId: 'ITEM_PORT_POWER_DIFFUSER_1',

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { getNodeHeight, getNodeWidth, getNodeWorldPorts } from './geometry';
-import type { FacilityNode, Port } from './types';
+import { getNodeHeight, getNodeWidth, getNodeWorldPorts } from '@/domain/geometry';
+import type { FacilityNode, Port } from '@/domain/types';
 
 function makeNode(overrides: Partial<FacilityNode> = {}): FacilityNode {
   return {
