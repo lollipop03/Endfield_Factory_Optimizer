@@ -1,7 +1,6 @@
 [
   {
     "id": "ITEM_PORT_FURNANCE_1",
-    "displayName": "Refining Unit",
     "powerConsumption": 5,
     "tier": 1,
     "gridW": 3,
@@ -65,7 +64,6 @@
   },
   {
     "id": "ITEM_PORT_GRINDER_1",
-    "displayName": "Shredding Unit",
     "powerConsumption": 5,
     "tier": 1,
     "gridW": 3,
@@ -113,7 +111,6 @@
   },
   {
     "id": "ITEM_PORT_SHAPER_1",
-    "displayName": "Moulding Unit",
     "powerConsumption": 10,
     "tier": 2,
     "gridW": 3,
@@ -169,7 +166,6 @@
   },
   {
     "id": "ITEM_PORT_WINDER_1",
-    "displayName": "Gearing Unit",
     "powerConsumption": 10,
     "tier": 1,
     "gridW": 6,
@@ -253,7 +249,6 @@
   },
   {
     "id": "ITEM_PORT_CMPT_MC_1",
-    "displayName": "Fitting Unit",
     "powerConsumption": 20,
     "tier": 2,
     "gridW": 3,
@@ -301,7 +296,6 @@
   },
   {
     "id": "ITEM_PORT_SEEDCOL_1",
-    "displayName": "Seed-Picking Unit",
     "powerConsumption": 10,
     "tier": 3,
     "gridW": 5,
@@ -373,7 +367,6 @@
   },
   {
     "id": "ITEM_PORT_PLANTER_1",
-    "displayName": "Planting Unit",
     "powerConsumption": 20,
     "tier": 3,
     "gridW": 5,
@@ -453,7 +446,6 @@
   },
   {
     "id": "ITEM_PORT_FILLING_PD_MC_1",
-    "displayName": "Filling Unit",
     "powerConsumption": 20,
     "tier": 3,
     "gridW": 6,
@@ -545,7 +537,6 @@
   },
   {
     "id": "ITEM_PORT_TOOLS_ASM_MC_1",
-    "displayName": "Packaging Unit",
     "powerConsumption": 20,
     "tier": 3,
     "gridW": 6,
@@ -629,7 +620,6 @@
   },
   {
     "id": "ITEM_PORT_DISMANTLER_1",
-    "displayName": "Separating Unit",
     "powerConsumption": 20,
     "tier": 3,
     "gridW": 6,
@@ -722,7 +712,6 @@
   },
   {
     "id": "ITEM_PORT_LIQUID_CLEANER_1",
-    "displayName": "Waste Treatment Unit",
     "powerConsumption": 50,
     "tier": 3,
     "gridW": 3,
@@ -739,7 +728,6 @@
   },
   {
     "id": "ITEM_PORT_MIX_POOL_1",
-    "displayName": "Reactor Crucible",
     "powerConsumption": 50,
     "tier": 3,
     "gridW": 5,
@@ -804,7 +792,6 @@
   },
   {
     "id": "ITEM_PORT_THICKENER_1",
-    "displayName": "Grinding Unit",
     "powerConsumption": 50,
     "tier": 4,
     "gridW": 6,
@@ -888,7 +875,6 @@
   },
   {
     "id": "ITEM_PORT_XIRANITE_OVEN_1",
-    "displayName": "Forge of the Sky",
     "powerConsumption": 50,
     "tier": 4,
     "gridW": 5,
@@ -969,7 +955,6 @@
   },
   {
     "id": "ITEM_PORT_LIQUID_PURIFIER_1",
-    "displayName": "Purification Unit",
     "powerConsumption": 50,
     "tier": 4,
     "gridW": 5,
@@ -1044,7 +1029,6 @@
   },
   {
     "id": "ITEM_PORT_MIX_POOL_2",
-    "displayName": "Expanded Crucible",
     "powerConsumption": 100,
     "tier": 3,
     "gridW": 6,
@@ -1133,7 +1117,6 @@
   },
   {
     "id": "ITEM_PORT_PHASE_TRANS_1",
-    "displayName": "Fluid-Gas Transmuting Unit",
     "powerConsumption": 50,
     "tier": 4,
     "gridW": 5,
@@ -1176,7 +1159,6 @@
   },
   {
     "id": "ITEM_PORT_PHASE_TRANS_2",
-    "displayName": "Solid-Gas Transmuting Unit",
     "powerConsumption": 50,
     "tier": 4,
     "gridW": 5,
@@ -1247,7 +1229,6 @@
   },
   {
     "id": "ITEM_PORT_GAS_REACTOR_1",
-    "displayName": "Gas Reactor Globe",
     "powerConsumption": 50,
     "tier": 4,
     "gridW": 5,
@@ -1284,7 +1265,6 @@
   },
   {
     "id": "ITEM_PORT_VAPORIZER_1",
-    "displayName": "Gas Dispersing Unit",
     "powerConsumption": 0,
     "tier": 4,
     "gridW": 3,
@@ -1301,7 +1281,6 @@
   },
   {
     "id": "ITEM_PORT_MAGIC_BALANCER_1",
-    "displayName": "Forge of Equilibrium",
     "powerConsumption": 50,
     "tier": 4,
     "gridW": 5,
@@ -1374,7 +1353,6 @@
   },
   {
     "id": "ITEM_PORT_PUMP_1",
-    "displayName": "Fluid Pump",
     "powerConsumption": 10,
     "tier": 2,
     "gridW": 3,
@@ -1391,7 +1369,6 @@
   },
   {
     "id": "ITEM_PORT_PUMP_2",
-    "displayName": "Acid Resistant Pump Mk II",
     "powerConsumption": 20,
     "tier": 3,
     "gridW": 3,
@@ -1408,7 +1385,6 @@
   },
   {
     "id": "ITEM_PORT_GAS_PUMP_1",
-    "displayName": "Gas Extractor",
     "powerConsumption": 0,
     "tier": 2,
     "gridW": 3,
@@ -1425,7 +1401,6 @@
   },
   {
     "id": "ITEM_PORT_LIQUID_STORAGER_1",
-    "displayName": "Fluid Tank",
     "powerConsumption": 0,
     "tier": 2,
     "gridW": 3,
@@ -1450,7 +1425,6 @@
   },
   {
     "id": "ITEM_PORT_GAS_STORAGER_1",
-    "displayName": "Gas Tank",
     "powerConsumption": 0,
     "tier": 2,
     "gridW": 3,
@@ -1475,7 +1449,6 @@
   },
   {
     "id": "ITEM_PORT_UDPIPE_LOADER_1",
-    "displayName": "Conduit Inlet",
     "powerConsumption": 0,
     "tier": 3,
     "gridW": 3,
@@ -1492,7 +1465,6 @@
   },
   {
     "id": "ITEM_PORT_UDPIPE_LOADER_2",
-    "displayName": "Conduit Inlet Manifold",
     "powerConsumption": 0,
     "tier": 4,
     "gridW": 3,
@@ -1515,7 +1487,6 @@
   },
   {
     "id": "ITEM_PORT_UDPIPE_UNLOADER_1",
-    "displayName": "Conduit Outlet",
     "powerConsumption": 0,
     "tier": 3,
     "gridW": 3,
@@ -1532,7 +1503,6 @@
   },
   {
     "id": "ITEM_PORT_UDPIPE_UNLOADER_2",
-    "displayName": "Conduit Outlet Manifold",
     "powerConsumption": 0,
     "tier": 4,
     "gridW": 3,
@@ -1555,7 +1525,6 @@
   },
   {
     "id": "ITEM_PORT_DUMPER_1",
-    "displayName": "Fluid Supply Unit",
     "powerConsumption": 10,
     "tier": 3,
     "gridW": 3,
@@ -1572,7 +1541,6 @@
   },
   {
     "id": "ITEM_PORT_SQUIRTER_1",
-    "displayName": "Sprinkler",
     "powerConsumption": 10,
     "tier": 3,
     "gridW": 3,
@@ -1589,7 +1557,6 @@
   },
   {
     "id": "ITEM_PORT_LOADER_1",
-    "displayName": "Depot Loader",
     "powerConsumption": 0,
     "tier": 3,
     "gridW": 3,
@@ -1605,7 +1572,6 @@
   },
   {
     "id": "ITEM_PORT_UNLOADER_1",
-    "displayName": "Depot Unloader",
     "powerConsumption": 0,
     "tier": 3,
     "gridW": 3,
@@ -1621,7 +1587,6 @@
   },
   {
     "id": "ITEM_PORT_STORAGER_1",
-    "displayName": "Protocol Stash",
     "powerConsumption": 5,
     "tier": 1,
     "gridW": 3,
@@ -1669,7 +1634,6 @@
   },
   {
     "id": "ITEM_PORT_SP_HUB_1",
-    "displayName": "Protocol Automation-Core (PAC)",
     "powerConsumption": 0,
     "tier": 5,
     "gridW": 9,
@@ -1801,7 +1765,6 @@
   },
   {
     "id": "ITEM_PORT_SP_SUB_HUB_1",
-    "displayName": "Sub-PAC",
     "powerConsumption": 0,
     "tier": 5,
     "gridW": 9,
@@ -1933,7 +1896,6 @@
   },
   {
     "id": "ITEM_PORT_POWER_DIFFUSER_1",
-    "displayName": "Electric Pylon",
     "powerConsumption": 0,
     "tier": 1,
     "gridW": 2,
@@ -1942,7 +1904,6 @@
   },
   {
     "id": "ITEM_PORT_POWER_DIFFUSER_2",
-    "displayName": "Xiranite Pylon",
     "powerConsumption": 0,
     "tier": 1,
     "gridW": 2,
@@ -1952,7 +1913,6 @@
   },
   {
     "id": "ITEM_PORT_POWER_STA_1",
-    "displayName": "Thermal Bank",
     "powerConsumption": 0,
     "tier": 2,
     "gridW": 2,
@@ -1974,7 +1934,6 @@
   },
   {
     "id": "ITEM_PORT_LOG_HONGS_BUS_SOURCE",
-    "displayName": "Depot Bus Port",
     "powerConsumption": 0,
     "tier": 4,
     "gridW": 4,
@@ -1983,7 +1942,6 @@
   },
   {
     "id": "ITEM_PORT_LOG_HONGS_BUS",
-    "displayName": "Depot Bus Section",
     "powerConsumption": 0,
     "tier": 4,
     "gridW": 4,
@@ -1992,7 +1950,6 @@
   },
   {
     "id": "ITEM_LOG_CONNECTOR",
-    "displayName": "Belt Bridge",
     "powerConsumption": 0,
     "tier": 0,
     "gridW": 1,
@@ -2000,7 +1957,6 @@
   },
   {
     "id": "ITEM_LOG_CONVERGER",
-    "displayName": "Converger",
     "powerConsumption": 0,
     "tier": 0,
     "gridW": 1,
@@ -2036,7 +1992,6 @@
   },
   {
     "id": "ITEM_LOG_SPLITTER",
-    "displayName": "Splitter",
     "powerConsumption": 0,
     "tier": 0,
     "gridW": 1,
@@ -2072,7 +2027,6 @@
   },
   {
     "id": "ITEM_LOG_CONDITIONER",
-    "displayName": "Item Control Port",
     "powerConsumption": 0,
     "tier": 0,
     "gridW": 1,
@@ -2096,7 +2050,6 @@
   },
   {
     "id": "ITEM_LOG_PIPE_CONNECTOR",
-    "displayName": "Pipe Bridge",
     "powerConsumption": 0,
     "tier": 0,
     "gridW": 1,
@@ -2105,7 +2058,6 @@
   },
   {
     "id": "ITEM_LOG_PIPE_CONVERGER",
-    "displayName": "Pipe Converger",
     "powerConsumption": 0,
     "tier": 0,
     "gridW": 1,
@@ -2142,7 +2094,6 @@
   },
   {
     "id": "ITEM_LOG_PIPE_SPLITTER",
-    "displayName": "Pipe Splitter",
     "powerConsumption": 0,
     "tier": 0,
     "gridW": 1,
@@ -2179,7 +2130,6 @@
   },
   {
     "id": "ITEM_LOG_PIPE_CONDITIONER",
-    "displayName": "Pipe Control Port",
     "powerConsumption": 0,
     "tier": 0,
     "gridW": 1,
