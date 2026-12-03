@@ -77,8 +77,16 @@ export interface OptimizerDefaults {
   maxIOLength: number;
 }
 
+export interface LocaleTable {
+  facilities: Record<string, string>;
+  items: Record<string, string>;
+}
+
+export type CatalogLocales = Record<string, LocaleTable>;
+
 export interface Catalog {
   facilities: FacilityType[];
+  locales?: CatalogLocales;
   constants: CatalogConstants;
   defaults: OptimizerDefaults;
   counts: {

@@ -697,6 +697,38 @@ void testValleyIVBlocksWolongAndFluidFacilities() {
     std::cout << "[PASS] testValleyIVBlocksWolongAndFluidFacilities (29 wolongOnly, 21 valleyAllowed)\n";
 }
 
+void testGameDataLocalization() {
+    const auto& gd = GameData::instance();
+    const auto& locales = gd.getLocales();
+    for (const char* code : {"en", "ko", "ja", "zh-Hans", "zh-Hant"}) {
+        CHECK(locales.count(code) == 1);
+        CHECK_EQ(locales.at(code).facilities.size(), gd.getFacilityTypes().size());
+        CHECK_EQ(locales.at(code).items.size(), gd.getItems().size());
+    }
+
+    // Default FacilityType::displayName is populated from data/lang/en.json.
+    const auto* refining = gd.getFacilityType("ITEM_PORT_FURNANCE_1");
+    CHECK(refining != nullptr);
+    CHECK_EQ(refining->displayName, std::string("Refining Unit"));
+
+    // Explicit multi-language lookup (including case-insensitive ASCII ID normalization).
+    CHECK_EQ(gd.getFacilityDisplayName("ITEM_PORT_FURNANCE_1", "en"), std::string("Refining Unit"));
+    CHECK_EQ(gd.getFacilityDisplayName("ITEM_PORT_FURNANCE_1", "ko"), std::string("\xEC\xA0\x95\xEB\xA0\xA8\xEB\xA1\x9C")); // 정련로
+    CHECK_EQ(gd.getFacilityDisplayName("item_port_furnance_1", "ko"), std::string("\xEC\xA0\x95\xEB\xA0\xA8\xEB\xA1\x9C"));
+    CHECK_EQ(gd.getFacilityDisplayName("ITEM_PORT_FURNANCE_1", "ja"), std::string("\xE7\xB2\xBE\xE9\x8C\xAC\xE7\x82\x89")); // 精錬炉
+    CHECK_EQ(gd.getFacilityDisplayName("ITEM_PORT_FURNANCE_1", "zh-Hans"), std::string("\xE7\xB2\xBE\xE7\x82\xBC\xE7\x82\x89")); // 精炼炉
+    CHECK_EQ(gd.getFacilityDisplayName("ITEM_PORT_FURNANCE_1", "zh-Hant"), std::string("\xE7\xB2\xBE\xE7\x85\x89\xE7\x88\x90")); // 精煉爐
+    CHECK_EQ(gd.getItemDisplayName("ITEM_ORIGINIUM_ORE", "en"), std::string("Originium Ore"));
+    CHECK_EQ(gd.getItemDisplayName("item_originium_ore", "ko"),
+             std::string("\xEC\x98\xA4\xEB\xA6\xAC\xEC\xA7\x80\xEB\x8A\x84 \xEA\xB4\x91\xEB\xAC\xBC")); // 오리지늄 광물
+
+    // Unknown locale falls back to English; unknown ID falls back to raw ID.
+    CHECK_EQ(gd.getFacilityDisplayName("ITEM_PORT_FURNANCE_1", "zz"), std::string("Refining Unit"));
+    CHECK_EQ(gd.getFacilityDisplayName("UNKNOWN_FACILITY_ID", "ko"), std::string("UNKNOWN_FACILITY_ID"));
+    CHECK_EQ(gd.getItemDisplayName("UNKNOWN_ITEM_ID", "ko"), std::string("UNKNOWN_ITEM_ID"));
+    std::cout << "[PASS] testGameDataLocalization (" << locales.size() << " locales)\n";
+}
+
 } // namespace
 
 int main() {
@@ -716,6 +748,7 @@ int main() {
     testFastInProgressZeroMoveFastPath();
     testFastInProgressCompactsSlack();
     testGameDataV15AndTransportPorts();
+    testGameDataLocalization();
     testTransportIsolationAndConnectionValidation();
     testPipeOverBeltDualLayerRouting();
     testMixedBeltAndPipeLPCompaction();

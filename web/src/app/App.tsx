@@ -3,14 +3,19 @@ import { createOptimizerBackend, type OptimizerBackend } from '@/engine';
 import { FactoryCanvas } from '@/features/canvas/FactoryCanvas';
 import { isExternalFluidExtractorType } from '@/features/canvas/viewportGeometry';
 import { Sidebar } from '@/features/sidebar/Sidebar';
-import type {
-  Catalog,
-  LiveFrame,
-  OptimizerOptions,
-  OptimizerStats,
-  RegionMode,
-  SessionState,
-  WolongConfigUpdate,
+import {
+  detectInitialLanguage,
+  persistLanguage,
+  UI_MESSAGES,
+  type Catalog,
+  type Language,
+  type LiveFrame,
+  type OptimizerOptions,
+  type OptimizerStats,
+  type RegionMode,
+  type SessionState,
+  type StatusNoteState,
+  type WolongConfigUpdate,
 } from '@/domain';
 
 const STATS_UI_THROTTLE_MS = 100; // ~10 Hz React stats updates during SA to minimize UI overhead
@@ -31,10 +36,21 @@ export default function App() {
   const [isStale, setIsStale] = useState(true);
   const [stepsPerBatch, setStepsPerBatch] = useState(50);
   const [threadCount, setThreadCount] = useState(4);
+  const [lang, setLang] = useState<Language>(() => detectInitialLanguage());
   const [selectedNodeId, setSelectedNodeId] = useState<number | null>(null);
   const [draggingFacilityType, setDraggingFacilityType] = useState<string | null>(null);
-  const [statusNote, setStatusNote] = useState<string | null>(null);
+  const [statusNote, setStatusNote] = useState<StatusNoteState | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.title = UI_MESSAGES[lang].appTitle;
+  }, [lang]);
+
+  const handleLanguageChange = useCallback((nextLang: Language) => {
+    setLang(nextLang);
+    persistLanguage(nextLang);
+  }, []);
 
   const applyFullState = useCallback((next: SessionState, markStale?: boolean) => {
     ioRef.current = {
@@ -316,9 +332,14 @@ export default function App() {
           setSelectedNodeId(null);
           applyFullState(state, true);
           setFitTrigger((n) => n + 1);
-          setStatusNote(`Loaded ${filename} (${state.nodes.length} nodes, ${state.nets.length} nets)`);
+          setStatusNote({
+            kind: 'loaded',
+            filename,
+            nodes: state.nodes.length,
+            nets: state.nets.length,
+          });
         } else {
-          setStatusNote(`Failed to parse ${filename}`);
+          setStatusNote({ kind: 'parseFailed', filename });
         }
       });
     },
@@ -328,7 +349,7 @@ export default function App() {
   const handleExportJson = useCallback(() => {
     backendRef.current?.exportLayoutJson().then((jsonText) => {
       if (!jsonText) {
-        setStatusNote('Failed to export layout JSON');
+        setStatusNote({ kind: 'exportFailed' });
         return;
       }
       const blob = new Blob([jsonText], { type: 'application/json' });
@@ -340,7 +361,7 @@ export default function App() {
       link.click();
       link.remove();
       URL.revokeObjectURL(url);
-      setStatusNote('Exported layout.json');
+      setStatusNote({ kind: 'exported' });
     });
   }, []);
 
@@ -351,7 +372,7 @@ export default function App() {
       ?.initEmpty(catalog.defaults.gridWidth, catalog.defaults.gridHeight)
       .then((state) => {
         applyFullState(state, true);
-        setStatusNote('Cleared layout');
+        setStatusNote({ kind: 'cleared' });
       });
   }, [applyFullState, catalog]);
 
@@ -389,10 +410,12 @@ export default function App() {
     backendRef.current?.applyBestValid().then((state) => applyFullState(state, false));
   }, [applyFullState]);
 
+  const t = UI_MESSAGES[lang];
+
   if (error) {
     return (
       <div className="app-loading">
-        <h1>Failed to initialize WebAssembly optimizer</h1>
+        <h1>{t.initFailedTitle}</h1>
         <p className="text-error">{error}</p>
       </div>
     );
@@ -401,7 +424,7 @@ export default function App() {
   if (!catalog || !session || !liveStats || !liveGrid) {
     return (
       <div className="app-loading">
-        <p>Loading Endfield Factory Optimizer (WASM)...</p>
+        <p>{t.loadingWasm}</p>
       </div>
     );
   }
@@ -410,6 +433,8 @@ export default function App() {
     <div className="app-shell">
       <Sidebar
         ref={sidebarRef}
+        lang={lang}
+        onLanguageChange={handleLanguageChange}
         catalog={catalog}
         session={session}
         liveStats={liveStats}
@@ -417,7 +442,7 @@ export default function App() {
         isStale={isStale}
         stepsPerBatch={stepsPerBatch}
         threadCount={threadCount}
-        statusNote={statusNote}
+        statusNote={statusNote ? t.formatStatusNote(statusNote) : null}
         onStartFacilityDrag={setDraggingFacilityType}
         onEndFacilityDrag={() => setDraggingFacilityType(null)}
         onQuickAddFacility={handleQuickAddFacility}
@@ -439,6 +464,7 @@ export default function App() {
         onApplyBestValid={handleApplyBestValid}
       />
       <FactoryCanvas
+        lang={lang}
         catalog={catalog}
         session={session}
         fitTrigger={fitTrigger}

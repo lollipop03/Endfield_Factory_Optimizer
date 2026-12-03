@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Sync data/facilities.json, data/items.json, and data/recipes.json from
-JamboChen/endfield-calc (v1.5 items/recipes/locales) and rmxlinux/EndfieldData
-(FactoryBuildingTable, logistics tables, power pole tables).
+"""Sync data/facilities.json, data/items.json, data/recipes.json, and
+data/lang/<lang>.json from JamboChen/endfield-calc (v1.5 items/recipes/locales)
+and rmxlinux/EndfieldData (FactoryBuildingTable, logistics tables, power pole
+tables, I18nTextTable_*).
 
 Usage:
-  python3 scripts/sync_game_data.py          # fetch upstream & update data/*.json
-  python3 scripts/sync_game_data.py --check  # validate existing data/*.json only
+  python3 scripts/sync_game_data.py              # fetch upstream & update data/*.json + data/lang/*.json
+  python3 scripts/sync_game_data.py --sync-lang  # fetch upstream locales for existing data/*.json only
+  python3 scripts/sync_game_data.py --check      # validate existing data/*.json + data/lang/*.json only
 """
 
 from __future__ import annotations
@@ -20,9 +22,19 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = REPO_ROOT / "data"
+LANG_DIR = DATA_DIR / "lang"
 
 ENDFIELD_CALC_RAW = "https://raw.githubusercontent.com/JamboChen/endfield-calc/master/"
 ENDFIELD_DATA_RAW = "https://raw.githubusercontent.com/rmxlinux/EndfieldData/main/TableCfg/"
+
+# (output locale code / endfield-calc locale dir, EndfieldData I18nTextTable suffix)
+SUPPORTED_LOCALES: tuple[tuple[str, str], ...] = (
+    ("en", "EN"),
+    ("ko", "KR"),
+    ("ja", "JP"),
+    ("zh-Hans", "CN"),
+    ("zh-Hant", "TC"),
+)
 
 # Ordered list of AIC factory, fluid/gas, power, hub, and bus buildings from FactoryBuildingTable.
 # Existing facility IDs stay in their original order first for stable diffs and familiar sidebar layout.
@@ -180,25 +192,79 @@ def convert_ports(
     return belt, pipe
 
 
-def sync_all() -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+LOGISTICS_EN_FALLBACK = {fac_id: fallback_name for fac_id, _, fallback_name, _, _, _ in LOGISTICS_ORDER}
+
+
+def build_locales(
+    facilities: list[dict[str, Any]],
+    items: list[dict[str, Any]],
+    fbt: dict[str, Any],
+    rev: dict[str, Any],
+    item_table: dict[str, Any],
+) -> dict[str, dict[str, dict[str, str]]]:
+    item_to_bid = {
+        entry["itemId"].upper(): bid
+        for bid, entry in rev.items()
+        if isinstance(entry, dict) and entry.get("itemId")
+    }
+    locales: dict[str, dict[str, dict[str, str]]] = {}
+
+    for lang_code, table_suffix in SUPPORTED_LOCALES:
+        i18n_tbl = fetch_json(ENDFIELD_DATA_RAW + f"I18nTextTable_{table_suffix}.json")
+        ec_items = fetch_json(ENDFIELD_CALC_RAW + f"public/locales/{lang_code}/item.json")
+
+        def resolve_table_name(item_id_lower: str) -> str:
+            it = item_table.get(item_id_lower, {})
+            nid = it.get("name", {}).get("id")
+            if nid is not None and str(nid) in i18n_tbl:
+                return str(i18n_tbl[str(nid)])
+            return ""
+
+        fac_names: dict[str, str] = {}
+        for fac in facilities:
+            fid = str(fac["id"]).upper()
+            lower = fid.lower()
+            name = resolve_table_name(lower)
+            if not name and fid in item_to_bid:
+                bnid = fbt.get(item_to_bid[fid], {}).get("name", {}).get("id")
+                if bnid is not None and str(bnid) in i18n_tbl:
+                    name = str(i18n_tbl[str(bnid)])
+            if not name:
+                name = str(ec_items.get(lower, ""))
+            if not name and lang_code == "en":
+                name = LOGISTICS_EN_FALLBACK.get(fid, "")
+            fac_names[fid] = name or fid
+
+        item_names: dict[str, str] = {}
+        for it_def in items:
+            iid = str(it_def["id"]).upper()
+            lower = iid.lower()
+            name = str(ec_items.get(lower, "")) or resolve_table_name(lower)
+            item_names[iid] = name or iid
+
+        locales[lang_code] = {
+            "facilities": fac_names,
+            "items": item_names,
+        }
+
+    return locales
+
+
+def sync_all() -> tuple[
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    dict[str, dict[str, dict[str, str]]],
+]:
     fbt = fetch_json(ENDFIELD_DATA_RAW + "FactoryBuildingTable.json")
     rev = fetch_json(ENDFIELD_DATA_RAW + "FactoryBuildingItemReverseTable.json")
     power_poles = fetch_json(ENDFIELD_DATA_RAW + "FactoryPowerPoleTable.json")
     item_table = fetch_json(ENDFIELD_DATA_RAW + "ItemTable.json")
-    i18n_en = fetch_json(ENDFIELD_DATA_RAW + "I18nTextTable_EN.json")
 
     ec_items_ts = fetch_text(ENDFIELD_CALC_RAW + "src/data/items.ts")
     ec_recipes_ts = fetch_text(ENDFIELD_CALC_RAW + "src/data/recipes.ts")
-    ec_en_items = fetch_json(ENDFIELD_CALC_RAW + "public/locales/en/item.json")
 
-    def resolve_item_name(item_id_lower: str) -> str:
-        it = item_table.get(item_id_lower, {})
-        nid = it.get("name", {}).get("id")
-        if nid is not None and str(nid) in i18n_en:
-            return i18n_en[str(nid)]
-        return ""
-
-    # 1. Build facilities.json
+    # 1. Build facilities.json (structural data only; localized names live under data/lang/*.json)
     facilities: list[dict[str, Any]] = []
     building_to_item_upper: dict[str, str] = {}
 
@@ -211,11 +277,6 @@ def sync_all() -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[st
             raise ValueError(f"Building '{bid}' missing itemId in FactoryBuildingItemReverseTable.json")
         fac_id = item_lower.upper()
         building_to_item_upper[bid.upper()] = fac_id
-
-        display_name = resolve_item_name(item_lower)
-        if not display_name:
-            nid = b.get("name", {}).get("id")
-            display_name = i18n_en.get(str(nid), fac_id) if nid is not None else fac_id
 
         rng = b.get("range", {})
         grid_w = int(rng.get("width", 3))
@@ -233,7 +294,6 @@ def sync_all() -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[st
 
         entry: dict[str, Any] = {
             "id": fac_id,
-            "displayName": display_name,
             "powerConsumption": power_consumption,
             "tier": tier,
             "gridW": grid_w,
@@ -262,11 +322,9 @@ def sync_all() -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[st
 
         facilities.append(entry)
 
-    for fac_id, item_lower, fallback_name, kind, in_ports, out_ports in LOGISTICS_ORDER:
-        display_name = resolve_item_name(item_lower) or fallback_name
+    for fac_id, _item_lower, _fallback_name, kind, in_ports, out_ports in LOGISTICS_ORDER:
         entry = {
             "id": fac_id,
-            "displayName": display_name,
             "powerConsumption": 0,
             "tier": 0,
             "gridW": 1,
@@ -285,16 +343,12 @@ def sync_all() -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[st
                 entry["waterPipeOutputPorts"] = out_ports
         facilities.append(entry)
 
-    # 2. Build items.json
+    # 2. Build items.json (structural data only; localized names live under data/lang/*.json)
     raw_items = parse_ts_array(ec_items_ts, "items")
     items: list[dict[str, Any]] = []
     for raw in raw_items:
-        iid = raw["id"]
-        entry = {"id": iid}
-        en_name = ec_en_items.get(iid.lower(), "")
-        if en_name:
-            entry["displayName"] = en_name
-        entry["tier"] = int(raw.get("tier", 1))
+        iid = str(raw["id"]).upper()
+        entry = {"id": iid, "tier": int(raw.get("tier", 1))}
         if raw.get("isLiquid"):
             entry["isLiquid"] = True
         if raw.get("isGas"):
@@ -321,17 +375,41 @@ def sync_all() -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[st
             entry["gasEnv"] = int(raw["gasEnv"])
         recipes.append(entry)
 
-    return facilities, items, recipes
+    # 4. Build data/lang/<lang>.json
+    locales = build_locales(facilities, items, fbt, rev, item_table)
+
+    return facilities, items, recipes, locales
+
+
+def load_local_locales() -> dict[str, dict[str, dict[str, str]]]:
+    locales: dict[str, dict[str, dict[str, str]]] = {}
+    if not LANG_DIR.is_dir():
+        return locales
+    for path in sorted(LANG_DIR.glob("*.json")):
+        locales[path.stem] = json.loads(path.read_text(encoding="utf-8"))
+    return locales
+
+
+def write_locales(locales: dict[str, dict[str, dict[str, str]]]) -> None:
+    LANG_DIR.mkdir(parents=True, exist_ok=True)
+    for lang_code, payload in sorted(locales.items()):
+        (LANG_DIR / f"{lang_code}.json").write_text(
+            json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
 
 
 def validate_data(
     facilities: list[dict[str, Any]],
     items: list[dict[str, Any]],
     recipes: list[dict[str, Any]],
+    locales: dict[str, dict[str, dict[str, str]]],
 ) -> None:
     fac_ids: set[str] = set()
     for f in facilities:
         fid = f["id"]
+        assert fid == fid.upper(), f"Facility id must be uppercase: {fid}"
+        assert "displayName" not in f, f"Inline displayName should live in data/lang/*.json: {fid}"
         assert fid not in fac_ids, f"Duplicate facility id: {fid}"
         fac_ids.add(fid)
         w, h = f["gridW"], f["gridH"]
@@ -349,6 +427,8 @@ def validate_data(
     item_ids: set[str] = set()
     for it in items:
         iid = it["id"]
+        assert iid == iid.upper(), f"Item id must be uppercase: {iid}"
+        assert "displayName" not in it, f"Inline displayName should live in data/lang/*.json: {iid}"
         assert iid not in item_ids, f"Duplicate item id: {iid}"
         item_ids.add(iid)
 
@@ -361,27 +441,92 @@ def validate_data(
         for io in r["inputs"] + r["outputs"]:
             assert io["itemId"] in item_ids, f"Recipe {rid} references unknown item {io['itemId']}"
 
+    for lang_code, _ in SUPPORTED_LOCALES:
+        assert lang_code in locales, f"Missing required locale file: data/lang/{lang_code}.json"
+
+    for lang_code, payload in sorted(locales.items()):
+        fac_map = payload.get("facilities")
+        item_map = payload.get("items")
+        assert isinstance(fac_map, dict), f"Locale '{lang_code}' missing 'facilities' object"
+        assert isinstance(item_map, dict), f"Locale '{lang_code}' missing 'items' object"
+        assert set(fac_map.keys()) == fac_ids, (
+            f"Locale '{lang_code}' facility keys mismatch: "
+            f"missing={sorted(fac_ids - set(fac_map.keys()))}, "
+            f"extra={sorted(set(fac_map.keys()) - fac_ids)}"
+        )
+        assert set(item_map.keys()) == item_ids, (
+            f"Locale '{lang_code}' item keys mismatch: "
+            f"missing={sorted(item_ids - set(item_map.keys()))}, "
+            f"extra={sorted(set(item_map.keys()) - item_ids)}"
+        )
+        for fid, name in fac_map.items():
+            assert isinstance(name, str) and name.strip(), f"Empty facility name for {lang_code}.{fid}"
+        for iid, name in item_map.items():
+            assert isinstance(name, str) and name.strip(), f"Empty item name for {lang_code}.{iid}"
+
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Sync or validate Endfield v1.5 JSON data files.")
-    parser.add_argument("--check", action="store_true", help="Validate local data/*.json without fetching.")
+    parser = argparse.ArgumentParser(description="Sync or validate Endfield JSON game data and locales.")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--check", action="store_true", help="Validate local data/*.json and data/lang/*.json.")
+    group.add_argument(
+        "--sync-lang",
+        action="store_true",
+        help="Fetch upstream translations into data/lang/*.json for the existing local data/*.json.",
+    )
     args = parser.parse_args()
 
     if args.check:
         facilities = json.loads((DATA_DIR / "facilities.json").read_text(encoding="utf-8"))
         items = json.loads((DATA_DIR / "items.json").read_text(encoding="utf-8"))
         recipes = json.loads((DATA_DIR / "recipes.json").read_text(encoding="utf-8"))
-        validate_data(facilities, items, recipes)
-        print(f"[OK] Validated {len(facilities)} facilities, {len(items)} items, {len(recipes)} recipes")
+        locales = load_local_locales()
+        validate_data(facilities, items, recipes, locales)
+        lang_list = ", ".join(sorted(locales.keys()))
+        print(
+            f"[OK] Validated {len(facilities)} facilities, {len(items)} items, "
+            f"{len(recipes)} recipes, {len(locales)} locales ({lang_list})"
+        )
         return 0
 
-    facilities, items, recipes = sync_all()
-    validate_data(facilities, items, recipes)
+    if args.sync_lang:
+        facilities = json.loads((DATA_DIR / "facilities.json").read_text(encoding="utf-8"))
+        items = json.loads((DATA_DIR / "items.json").read_text(encoding="utf-8"))
+        recipes = json.loads((DATA_DIR / "recipes.json").read_text(encoding="utf-8"))
+        fbt = fetch_json(ENDFIELD_DATA_RAW + "FactoryBuildingTable.json")
+        rev = fetch_json(ENDFIELD_DATA_RAW + "FactoryBuildingItemReverseTable.json")
+        item_table = fetch_json(ENDFIELD_DATA_RAW + "ItemTable.json")
+
+        locales = build_locales(facilities, items, fbt, rev, item_table)
+
+        stripped_fac = [{k: v for k, v in f.items() if k != "displayName"} for f in facilities]
+        stripped_items = [{k: v for k, v in it.items() if k != "displayName"} for it in items]
+        validate_data(stripped_fac, stripped_items, recipes, locales)
+
+        if stripped_fac != facilities:
+            (DATA_DIR / "facilities.json").write_text(json.dumps(stripped_fac, indent=2) + "\n", encoding="utf-8")
+        if stripped_items != items:
+            (DATA_DIR / "items.json").write_text(json.dumps(stripped_items, indent=2) + "\n", encoding="utf-8")
+        write_locales(locales)
+        lang_list = ", ".join(sorted(locales.keys()))
+        print(
+            f"[OK] Synced {len(locales)} locales ({lang_list}) for "
+            f"{len(stripped_fac)} facilities and {len(stripped_items)} items"
+        )
+        return 0
+
+    facilities, items, recipes, locales = sync_all()
+    validate_data(facilities, items, recipes, locales)
 
     (DATA_DIR / "facilities.json").write_text(json.dumps(facilities, indent=2) + "\n", encoding="utf-8")
     (DATA_DIR / "items.json").write_text(json.dumps(items, indent=2) + "\n", encoding="utf-8")
     (DATA_DIR / "recipes.json").write_text(json.dumps(recipes, indent=2) + "\n", encoding="utf-8")
-    print(f"[OK] Synced {len(facilities)} facilities, {len(items)} items, {len(recipes)} recipes")
+    write_locales(locales)
+    lang_list = ", ".join(sorted(locales.keys()))
+    print(
+        f"[OK] Synced {len(facilities)} facilities, {len(items)} items, "
+        f"{len(recipes)} recipes, {len(locales)} locales ({lang_list})"
+    )
     return 0
 
 

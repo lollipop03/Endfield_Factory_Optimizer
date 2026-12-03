@@ -31,7 +31,7 @@ This document summarizes the current repository files and key directories.
 - **`LogicNet.h`**: Net/connection model between facilities and ports.
 - **`IOLineConfig.h`**: IO line metadata and directional configuration.
 - **`BlueprintParser.h/cpp`**: JSON import/export for layouts and optimizer state.
-- **`GameData.h/cpp`**: Loads and indexes facilities, items, and recipes from `data/`.
+- **`GameData.h/cpp`**: Loads and indexes facilities, items, recipes, and `data/lang/*.json` localized display names.
 - **`Debug.h/cpp`**: Compile-time-guarded debug logging utilities.
 
 ### Optimizer (`engine/src/optimizer/`)
@@ -64,7 +64,7 @@ This document summarizes the current repository files and key directories.
 - **`web/generated/wasm/`** *(gitignored)*: Emscripten-compiled `endfield_wasm.js` and `endfield_wasm.wasm` outputs (kept outside `web/src/`).
 - **`web/src/main.tsx`**: React entry point.
 - **`web/src/app/App.tsx`**: Top-level application shell and optimizer session coordination.
-- **`web/src/domain/`**: Pure TypeScript domain types (`types.ts`), port/node geometry helpers (`geometry.ts`), and live-frame state transforms (`stateTransforms.ts`).
+- **`web/src/domain/`**: Pure TypeScript domain types (`types.ts`), port/node geometry helpers (`geometry.ts`), live-frame state transforms (`stateTransforms.ts`), and multi-language localization helpers (`i18n.ts`).
 - **`web/src/engine/`**: Unified WASM & Worker RPC boundary (`backend.ts`, `protocol.ts`, `workerClient.ts`, `optimizer.worker.ts`, `wasm.types.ts`, `wasm-env.d.ts`, `index.ts`).
 - **`web/src/features/canvas/`**: Interactive 2D HTML5 Canvas viewport (`FactoryCanvas.tsx`, `renderer.ts`, `viewportGeometry.ts`, `colors.ts`).
 - **`web/src/features/sidebar/`**: Tabbed sidebar panels (`Sidebar.tsx`, `FacilitiesTab.tsx`, `IOLinesTab.tsx`, `ControlsTab.tsx`).
@@ -78,7 +78,7 @@ This document summarizes the current repository files and key directories.
 - **`tests/engine/CompactorLPTests.cpp`**: Deterministic C++ unit tests for `CompactorLP` (CTest target `endfield_compactor_lp_tests`).
 - **`tests/engine/RouterTests.cpp`**: Correctness, invariant, and differential C++ unit tests for `Router`, `RouteCache`, `FacilityNode`, `CompactorSA`, and `CompactorMT` (CTest target `endfield_router_tests`).
 - **`tests/wasm/verify-wasm.mjs`**: Automated WASM smoke test checking embedded game data, edits, ST-SA run, routing, and JSON round-trip.
-- **`tests/web/`**: Vitest pure TypeScript unit tests (`geometry.test.ts`, `stateTransforms.test.ts`, `viewportGeometry.test.ts`) for Web domain and viewport geometry helpers (`npm run web:test`).
+- **`tests/web/`**: Vitest pure TypeScript unit tests (`geometry.test.ts`, `i18n.test.ts`, `stateTransforms.test.ts`, `viewportGeometry.test.ts`) for Web domain, localization, and viewport geometry helpers (`npm run web:test`).
 - **`tests/benchmarks/RouterBenchmark.cpp`**: Native C++ microbenchmark comparing incremental vs. full routing (target `endfield_router_bench`).
 - **`tests/benchmarks/cases.json`**: Timed optimization benchmark cases verifying layout validity and final bounding box size.
 - **`tests/benchmarks/run-benchmarks.mjs`**: Timed WASM benchmark runner with optional native CLI round-trip verification.
@@ -89,10 +89,11 @@ This document summarizes the current repository files and key directories.
 
 ## Data Files (`data/`) & Scripts (`scripts/`)
 
-- **`facilities.json`**: Facility definitions (id, display metadata, dimensions, power/tier).
-- **`items.json`**: Item definitions and attributes.
+- **`facilities.json`**: Facility structural definitions (uppercase ID, dimensions, ports, power/tier).
+- **`items.json`**: Item structural definitions and transport attributes (uppercase ID, tier, liquid/gas flags).
 - **`recipes.json`**: Production recipe definitions and facility compatibility.
-- **`scripts/sync_game_data.py`**: Syncs and validates `data/*.json` against upstream community game-data repositories (`--check` for offline validation).
+- **`lang/`**: Localized display-name lookup tables keyed by uppercase facility/item ID (`en.json`, `ko.json`, `ja.json`, `zh-Hans.json`, `zh-Hant.json`).
+- **`scripts/sync_game_data.py`**: Syncs and validates `data/*.json` and `data/lang/*.json` against upstream community game-data repositories (`--sync-lang` for locales only, `--check` for offline validation).
 
 ---
 

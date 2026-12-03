@@ -1,11 +1,15 @@
 import { forwardRef, useState } from 'react';
-import type {
-  Catalog,
-  OptimizerOptions,
-  OptimizerStats,
-  RegionMode,
-  SessionState,
-  WolongConfigUpdate,
+import {
+  LANGUAGE_LABELS,
+  SUPPORTED_LANGUAGES,
+  UI_MESSAGES,
+  type Catalog,
+  type Language,
+  type OptimizerOptions,
+  type OptimizerStats,
+  type RegionMode,
+  type SessionState,
+  type WolongConfigUpdate,
 } from '@/domain';
 import { FacilitiesTab } from './FacilitiesTab';
 import { IOLinesTab } from './IOLinesTab';
@@ -14,6 +18,8 @@ import { ControlsTab } from './ControlsTab';
 type TabId = 'facilities' | 'io' | 'controls';
 
 export interface SidebarProps {
+  lang: Language;
+  onLanguageChange: (lang: Language) => void;
   catalog: Catalog;
   session: SessionState;
   liveStats: OptimizerStats;
@@ -47,12 +53,31 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar(pr
   const [activeTab, setActiveTab] = useState<TabId>('controls');
   const optimizing = props.liveStats.isOptimizing;
   const isWolong = props.session.ioLines.region === 'wolong';
+  const t = UI_MESSAGES[props.lang];
 
   return (
     <aside ref={ref} className="sidebar">
       <header className="sidebar-header">
-        <span className="sidebar-title">Endfield Factory Optimizer</span>
-        <span className="sidebar-badge">{isWolong ? 'WOLONG' : 'VALLEY IV'}</span>
+        <span className="sidebar-title" title={t.appTitle}>
+          {t.appTitle}
+        </span>
+        <div className="sidebar-header-actions">
+          <span className="sidebar-badge">
+            {isWolong ? t.regionWolongBadge : t.regionValleyBadge}
+          </span>
+          <select
+            className="lang-select"
+            aria-label={t.languageAriaLabel}
+            value={props.lang}
+            onChange={(e) => props.onLanguageChange(e.target.value as Language)}
+          >
+            {SUPPORTED_LANGUAGES.map((code) => (
+              <option key={code} value={code}>
+                {LANGUAGE_LABELS[code]}
+              </option>
+            ))}
+          </select>
+        </div>
       </header>
 
       <nav className="tab-bar" role="tablist">
@@ -63,7 +88,7 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar(pr
           className={`tab-btn${activeTab === 'facilities' ? ' is-active' : ''}`}
           onClick={() => setActiveTab('facilities')}
         >
-          Facilities
+          {t.tabFacilities}
         </button>
         <button
           type="button"
@@ -72,7 +97,7 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar(pr
           className={`tab-btn${activeTab === 'io' ? ' is-active' : ''}`}
           onClick={() => setActiveTab('io')}
         >
-          Region / IO
+          {t.tabRegionIO}
         </button>
         <button
           type="button"
@@ -81,13 +106,15 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar(pr
           className={`tab-btn${activeTab === 'controls' ? ' is-active' : ''}`}
           onClick={() => setActiveTab('controls')}
         >
-          Controls
+          {t.tabControls}
         </button>
       </nav>
 
       <div className="sidebar-content">
         {activeTab === 'facilities' && (
           <FacilitiesTab
+            lang={props.lang}
+            locales={props.catalog.locales}
             facilities={props.catalog.facilities}
             region={props.session.ioLines.region}
             disabled={optimizing}
@@ -98,6 +125,7 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar(pr
         )}
         {activeTab === 'io' && (
           <IOLinesTab
+            lang={props.lang}
             ioLines={props.session.ioLines}
             defaults={props.catalog.defaults}
             constants={props.catalog.constants}
@@ -111,6 +139,7 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar(pr
         )}
         {activeTab === 'controls' && (
           <ControlsTab
+            lang={props.lang}
             catalog={props.catalog}
             session={props.session}
             liveStats={props.liveStats}

@@ -1,14 +1,17 @@
-import type {
-  CatalogConstants,
-  FacilityNode,
-  IOLineConfig,
-  LogicNet,
-  OptimizerDefaults,
-  RegionMode,
-  WolongConfigUpdate,
+import {
+  UI_MESSAGES,
+  type CatalogConstants,
+  type FacilityNode,
+  type IOLineConfig,
+  type Language,
+  type LogicNet,
+  type OptimizerDefaults,
+  type RegionMode,
+  type WolongConfigUpdate,
 } from '@/domain';
 
 export interface IOLinesTabProps {
+  lang: Language;
   ioLines: IOLineConfig;
   defaults: OptimizerDefaults;
   constants: CatalogConstants;
@@ -22,13 +25,12 @@ export interface IOLinesTabProps {
 
 const DIR_N = 1;
 const DIR_W = 3;
-const COMPASS_LABELS = ['NW', 'N', 'NE', 'W', '·', 'E', 'SW', 'S', 'SE'];
 const VALLEY_FUNCTIONAL = [false, true, false, true, false, false, false, false, false];
 // Map compass grid indices -> waterSides index [N=0, E=1, S=2, W=3]
 const WOLONG_WATER_IDX: Record<number, number> = { 1: 0, 5: 1, 7: 2, 3: 3 };
-const WATER_SIDE_NAMES = ['N', 'E', 'S', 'W'];
 
 export function IOLinesTab({
+  lang,
   ioLines,
   defaults,
   constants,
@@ -39,6 +41,7 @@ export function IOLinesTab({
   onRegionChange,
   onWolongConfigChange,
 }: IOLinesTabProps) {
+  const t = UI_MESSAGES[lang];
   const isWolong = ioLines.region === 'wolong';
   const northLen = ioLines.lengths[DIR_N] ?? 0;
   const westLen = ioLines.lengths[DIR_W] ?? 0;
@@ -64,19 +67,19 @@ export function IOLinesTab({
   const busSections = nodes.filter((n) => n.typeId === constants.depotBusSectionId).length;
   const conduitLinks = nets.filter((net) => net.transport === 'conduit').length;
   const activeWaterLabel =
-    WATER_SIDE_NAMES.filter((_, idx) => waterSides[idx]).join(', ') || 'None';
+    t.waterSideNames.filter((_, idx) => waterSides[idx]).join(', ') || t.noneLabel;
 
   return (
     <div className="tab-body">
-      <div className="section-label">Region Mode</div>
-      <div className="region-toggle" role="radiogroup" aria-label="Region Mode">
+      <div className="section-label">{t.sectionRegionMode}</div>
+      <div className="region-toggle" role="radiogroup" aria-label={t.sectionRegionMode}>
         <button
           type="button"
           className={`region-btn${!isWolong ? ' is-active' : ''}`}
           disabled={disabled}
           onClick={() => onRegionChange('valley_iv')}
         >
-          Valley IV
+          {t.regionValleyLabel}
         </button>
         <button
           type="button"
@@ -84,17 +87,17 @@ export function IOLinesTab({
           disabled={disabled}
           onClick={() => onRegionChange('wolong')}
         >
-          Wolong (Wuling)
+          {t.regionWolongLabel}
         </button>
       </div>
 
       {!isWolong ? (
         <>
-          <div className="section-label">Direction Grid</div>
-          <p className="hint-text">Active directions: North (N) and West (W)</p>
+          <div className="section-label">{t.sectionDirectionGrid}</div>
+          <p className="hint-text">{t.valleyActiveDirectionsHint}</p>
 
-          <div className="compass-grid" aria-label="IO Line Directions">
-            {COMPASS_LABELS.map((label, idx) => {
+          <div className="compass-grid" aria-label={t.ioLineDirectionsAria}>
+            {t.compassLabels.map((label, idx) => {
               const functional = VALLEY_FUNCTIONAL[idx];
               const active = functional && (ioLines.lengths[idx] ?? 0) > 0;
               return (
@@ -108,11 +111,11 @@ export function IOLinesTab({
             })}
           </div>
 
-          <div className="section-label">Line Lengths</div>
+          <div className="section-label">{t.sectionLineLengths}</div>
 
           <label className="slider-row">
             <span className="slider-header">
-              <span>North Length</span>
+              <span>{t.northLength}</span>
               <span className="mono">{northLen}</span>
             </span>
             <input
@@ -128,7 +131,7 @@ export function IOLinesTab({
 
           <label className="slider-row">
             <span className="slider-header">
-              <span>West Length</span>
+              <span>{t.westLength}</span>
               <span className="mono">{westLen}</span>
             </span>
             <input
@@ -142,19 +145,15 @@ export function IOLinesTab({
             />
           </label>
 
-          <div className="io-summary mono">
-            N: {northLen} cells &nbsp;&middot;&nbsp; W: {westLen} cells
-          </div>
+          <div className="io-summary mono">{t.ioLengthsSummary(northLen, westLen)}</div>
         </>
       ) : (
         <>
-          <div className="section-label">External Water Entry Sides</div>
-          <p className="hint-text">
-            Click N / E / S / W to select outside edges where Fluid Pumps &amp; Gas Extractors dock.
-          </p>
+          <div className="section-label">{t.sectionWaterEntrySides}</div>
+          <p className="hint-text">{t.waterEntrySidesHint}</p>
 
-          <div className="compass-grid" aria-label="Wolong Water Entry Sides">
-            {COMPASS_LABELS.map((label, idx) => {
+          <div className="compass-grid" aria-label={t.wolongWaterSidesAria}>
+            {t.compassLabels.map((label, idx) => {
               const sideIdx = WOLONG_WATER_IDX[idx];
               if (sideIdx === undefined) {
                 return (
@@ -171,7 +170,7 @@ export function IOLinesTab({
                   disabled={disabled}
                   className={`compass-cell compass-btn is-functional${active ? ' is-active' : ''}`}
                   onClick={() => toggleWaterSide(sideIdx)}
-                  title={`Toggle ${label} exterior water side`}
+                  title={t.toggleWaterSideTooltip(label)}
                 >
                   {label}
                 </button>
@@ -179,39 +178,32 @@ export function IOLinesTab({
             })}
           </div>
 
-          <div className="io-summary mono">Water Sides: {activeWaterLabel}</div>
+          <div className="io-summary mono">{t.waterSidesSummary(activeWaterLabel)}</div>
 
-          <div className="section-label">Wolong Rules</div>
+          <div className="section-label">{t.sectionWolongRules}</div>
           <div className="stats-table mono">
             <div className="stat-row stat-sub">
-              <span>Depot Bus Ports</span>
+              <span>{t.depotBusPorts}</span>
               <span>
                 {busPorts} / {ioLines.maxBusPorts > 0 ? ioLines.maxBusPorts : '∞'}
               </span>
             </div>
             <div className="stat-row stat-sub">
-              <span>Depot Bus Sections</span>
+              <span>{t.depotBusSections}</span>
               <span>
                 {busSections} / {ioLines.maxBusSections > 0 ? ioLines.maxBusSections : '∞'}
               </span>
             </div>
             <div className="stat-row stat-sub">
-              <span>Underground Conduits</span>
-              <span>
-                {conduitLinks} (max {constants.udPipeMaxDistance}m)
-              </span>
+              <span>{t.undergroundConduits}</span>
+              <span>{t.conduitMaxRange(conduitLinks, constants.udPipeMaxDistance)}</span>
             </div>
           </div>
-          <p className="hint-text">
-            Bus Sections activate via orthogonal edge touch from a Bus Port. Drag violet UG diamonds
-            from Conduit Inlet to Outlet to link; right-click a diamond to unlink.
-          </p>
+          <p className="hint-text">{t.wolongRulesHint}</p>
         </>
       )}
 
-      {disabled && (
-        <p className="hint-text">Stop optimization to modify region or IO configuration.</p>
-      )}
+      {disabled && <p className="hint-text">{t.stopToModifyIOHint}</p>}
     </div>
   );
 }
