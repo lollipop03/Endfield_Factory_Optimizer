@@ -1,0 +1,830 @@
+import type { CatalogLocales, FacilityType } from './types';
+
+export type Language = 'en' | 'ko' | 'ja' | 'zh-Hans' | 'zh-Hant';
+
+export const SUPPORTED_LANGUAGES: readonly Language[] = ['en', 'ko', 'ja', 'zh-Hans', 'zh-Hant'];
+
+export const LANGUAGE_LABELS: Record<Language, string> = {
+  en: 'EN',
+  ko: '한국어',
+  ja: '日本語',
+  'zh-Hans': '简体中文',
+  'zh-Hant': '繁體中文',
+};
+
+export const LANGUAGE_STORAGE_KEY = 'endfield.lang';
+
+export type StatusNoteState =
+  | { kind: 'loaded'; filename: string; nodes: number; nets: number }
+  | { kind: 'parseFailed'; filename: string }
+  | { kind: 'exportFailed' }
+  | { kind: 'exported' }
+  | { kind: 'cleared' };
+
+export interface UiMessages {
+  appTitle: string;
+  loadingWasm: string;
+  initFailedTitle: string;
+  languageAriaLabel: string;
+  regionValleyBadge: string;
+  regionWolongBadge: string;
+  regionValleyLabel: string;
+  regionWolongLabel: string;
+  regionWolongShort: string;
+  tabFacilities: string;
+  tabRegionIO: string;
+  tabControls: string;
+  // FacilitiesTab
+  facilitiesHint: string;
+  facilitiesHintValleyLocked: string;
+  filterFacilitiesPlaceholder: string;
+  wolongOnlyTooltip: (name: string) => string;
+  facilitySizeTooltip: (name: string, w: number, h: number) => string;
+  switchToWolongTooltip: string;
+  placeFacilityTooltip: (name: string) => string;
+  pipeMetaTag: string;
+  // IOLinesTab
+  sectionRegionMode: string;
+  sectionDirectionGrid: string;
+  valleyActiveDirectionsHint: string;
+  ioLineDirectionsAria: string;
+  compassLabels: readonly [string, string, string, string, string, string, string, string, string];
+  sectionLineLengths: string;
+  northLength: string;
+  westLength: string;
+  ioLengthsSummary: (north: number, west: number) => string;
+  sectionWaterEntrySides: string;
+  waterEntrySidesHint: string;
+  wolongWaterSidesAria: string;
+  toggleWaterSideTooltip: (dir: string) => string;
+  waterSideNames: readonly [string, string, string, string];
+  noneLabel: string;
+  waterSidesSummary: (sides: string) => string;
+  sectionWolongRules: string;
+  depotBusPorts: string;
+  depotBusSections: string;
+  undergroundConduits: string;
+  conduitMaxRange: (count: number, maxDist: number) => string;
+  wolongRulesHint: string;
+  stopToModifyIOHint: string;
+  // ControlsTab
+  sectionFileProject: string;
+  importJson: string;
+  exportJson: string;
+  clearLayout: string;
+  clearLayoutTooltip: string;
+  sectionTargetBox: string;
+  width: string;
+  height: string;
+  sectionSaParameters: string;
+  initTemp: string;
+  coolingRate: string;
+  stepsPerBatch: string;
+  threads: string;
+  sectionControls: string;
+  autoShrinkBox: string;
+  enableLPCompaction: string;
+  dynamicPortRouting: string;
+  startSTSA: string;
+  startMTSA: string;
+  startMTSATooltipSupported: string;
+  startMTSATooltipUnsupported: string;
+  undoOptimization: string;
+  resetPositions: string;
+  abortParallelSA: string;
+  stopSingleThread: string;
+  applyBestValid: string;
+  sectionStats: string;
+  statStatus: string;
+  statusOptimizingST: string;
+  statusOptimizingMT: (threads: number) => string;
+  statusIdle: string;
+  statusFail: string;
+  statusSuccess: string;
+  statTemperature: string;
+  statIteration: string;
+  statEnergy: string;
+  statBestEnergy: string;
+  statRegion: string;
+  statGrid: string;
+  statWireLength: string;
+  statOverlapArea: string;
+  statOobPenalty: string;
+  statRoutingFailures: string;
+  statBendsCount: string;
+  statUnpoweredPenalty: string;
+  statIORegionPenalty: string;
+  statIllegalRegionFac: string;
+  statDepotBusPenalty: string;
+  statWaterEntryPenalty: string;
+  statConduitPenalty: string;
+  statNodesNets: string;
+  // Status notes
+  formatStatusNote: (note: StatusNoteState) => string;
+  // Canvas & HUD
+  fitView: string;
+  fitViewTooltip: string;
+  canvasHudHint: string;
+  canvasWaterBand: readonly [string, string, string, string];
+  canvasNorthIO: string;
+  canvasWestIO: string;
+}
+
+export const UI_MESSAGES: Record<Language, UiMessages> = {
+  en: {
+    appTitle: 'Endfield Factory Optimizer',
+    loadingWasm: 'Loading Endfield Factory Optimizer (WASM)...',
+    initFailedTitle: 'Failed to initialize WebAssembly optimizer',
+    languageAriaLabel: 'Language',
+    regionValleyBadge: 'VALLEY IV',
+    regionWolongBadge: 'WOLONG',
+    regionValleyLabel: 'Valley IV',
+    regionWolongLabel: 'Wolong (Wuling)',
+    regionWolongShort: 'Wolong',
+    tabFacilities: 'Facilities',
+    tabRegionIO: 'Region / IO',
+    tabControls: 'Controls',
+    facilitiesHint: 'Drag onto grid or click + to place',
+    facilitiesHintValleyLocked: ' · Wolong facilities locked in Valley IV',
+    filterFacilitiesPlaceholder: 'Filter facilities...',
+    wolongOnlyTooltip: (name) => `${name} is only available in Wolong (Wuling) mode`,
+    facilitySizeTooltip: (name, w, h) => `${name} (${w}x${h})`,
+    switchToWolongTooltip: 'Switch to Wolong mode in Region / IO tab',
+    placeFacilityTooltip: (name) => `Place ${name}`,
+    pipeMetaTag: 'Pipe',
+    sectionRegionMode: 'Region Mode',
+    sectionDirectionGrid: 'Direction Grid',
+    valleyActiveDirectionsHint: 'Active directions: North (N) and West (W)',
+    ioLineDirectionsAria: 'IO Line Directions',
+    compassLabels: ['NW', 'N', 'NE', 'W', '·', 'E', 'SW', 'S', 'SE'],
+    sectionLineLengths: 'Line Lengths',
+    northLength: 'North Length',
+    westLength: 'West Length',
+    ioLengthsSummary: (north, west) => `N: ${north} cells · W: ${west} cells`,
+    sectionWaterEntrySides: 'External Water Entry Sides',
+    waterEntrySidesHint:
+      'Click N / E / S / W to select outside edges where Fluid Pumps & Gas Extractors dock.',
+    wolongWaterSidesAria: 'Wolong Water Entry Sides',
+    toggleWaterSideTooltip: (dir) => `Toggle ${dir} exterior water side`,
+    waterSideNames: ['N', 'E', 'S', 'W'],
+    noneLabel: 'None',
+    waterSidesSummary: (sides) => `Water Sides: ${sides}`,
+    sectionWolongRules: 'Wolong Rules',
+    depotBusPorts: 'Depot Bus Ports',
+    depotBusSections: 'Depot Bus Sections',
+    undergroundConduits: 'Underground Conduits',
+    conduitMaxRange: (count, maxDist) => `${count} (max ${maxDist}m)`,
+    wolongRulesHint:
+      'Bus Sections activate via orthogonal edge touch from a Bus Port. Drag violet UG diamonds from Conduit Inlet to Outlet to link; right-click a diamond to unlink.',
+    stopToModifyIOHint: 'Stop optimization to modify region or IO configuration.',
+    sectionFileProject: 'File & Project',
+    importJson: 'Import JSON',
+    exportJson: 'Export JSON',
+    clearLayout: 'Clear',
+    clearLayoutTooltip: 'Start a blank layout',
+    sectionTargetBox: 'Target Box',
+    width: 'Width',
+    height: 'Height',
+    sectionSaParameters: 'SA Parameters',
+    initTemp: 'Init Temp',
+    coolingRate: 'Cooling Rate',
+    stepsPerBatch: 'Steps/Batch (ST-SA)',
+    threads: 'Threads (MT-SA)',
+    sectionControls: 'Controls',
+    autoShrinkBox: 'Auto-Shrink Box',
+    enableLPCompaction: 'Enable LP Compaction',
+    dynamicPortRouting: 'Dynamic Port Routing',
+    startSTSA: 'Start ST-SA',
+    startMTSA: 'Start MT-SA',
+    startMTSATooltipSupported: 'Run parallel Multi-Threaded SA',
+    startMTSATooltipUnsupported:
+      'Built without WASM pthreads (rebuild with -DENABLE_WASM_THREADS=ON for MT-SA)',
+    undoOptimization: 'Undo Optimization',
+    resetPositions: 'Reset Positions',
+    abortParallelSA: 'Abort Parallel SA',
+    stopSingleThread: 'Stop Single-Thread',
+    applyBestValid: 'Apply Best Valid Result',
+    sectionStats: 'Stats',
+    statStatus: 'Status',
+    statusOptimizingST: 'OPTIMIZING (ST)',
+    statusOptimizingMT: (threads) => `OPTIMIZING (MT: ${threads})`,
+    statusIdle: 'NO',
+    statusFail: 'FAIL',
+    statusSuccess: 'SUCCESS',
+    statTemperature: 'Temperature',
+    statIteration: 'Iteration',
+    statEnergy: 'Energy',
+    statBestEnergy: 'Best Energy',
+    statRegion: 'Region',
+    statGrid: 'Grid',
+    statWireLength: 'Wire Length',
+    statOverlapArea: 'Overlap Area',
+    statOobPenalty: 'OOB Penalty',
+    statRoutingFailures: 'Routing Failures',
+    statBendsCount: 'Bends Count',
+    statUnpoweredPenalty: 'Unpowered Penalty',
+    statIORegionPenalty: 'IO / Region Penalty',
+    statIllegalRegionFac: 'Illegal Region Fac.',
+    statDepotBusPenalty: 'Depot Bus Penalty',
+    statWaterEntryPenalty: 'Water Entry Penalty',
+    statConduitPenalty: 'Conduit Penalty',
+    statNodesNets: 'Nodes | Nets',
+    formatStatusNote: (note) => {
+      switch (note.kind) {
+        case 'loaded':
+          return `Loaded ${note.filename} (${note.nodes} nodes, ${note.nets} nets)`;
+        case 'parseFailed':
+          return `Failed to parse ${note.filename}`;
+        case 'exportFailed':
+          return 'Failed to export layout JSON';
+        case 'exported':
+          return 'Exported layout.json';
+        case 'cleared':
+          return 'Cleared layout';
+      }
+    },
+    fitView: 'Fit View',
+    fitViewTooltip: 'Fit grid to viewport (Space)',
+    canvasHudHint:
+      'Drag port→port: connect · Right-click: rotate / unlink · Wheel: zoom · R / Del',
+    canvasWaterBand: ['WATER IN (N)', 'WATER (E)', 'WATER IN (S)', 'WATER (W)'],
+    canvasNorthIO: 'N-IO',
+    canvasWestIO: 'W',
+  },
+  ko: {
+    appTitle: '엔드필드 공장 최적화 도구',
+    loadingWasm: '엔드필드 공장 최적화 도구 (WASM) 불러오는 중...',
+    initFailedTitle: 'WebAssembly 최적화 엔진 초기화 실패',
+    languageAriaLabel: '언어 선택',
+    regionValleyBadge: '4번 협곡',
+    regionWolongBadge: '무릉',
+    regionValleyLabel: '4번 협곡',
+    regionWolongLabel: '무릉',
+    regionWolongShort: '무릉',
+    tabFacilities: '시설',
+    tabRegionIO: '지역 / 입출력',
+    tabControls: '제어',
+    facilitiesHint: '그리드로 드래그하거나 + 버튼으로 배치',
+    facilitiesHintValleyLocked: ' · 4번 협곡에서는 무릉 시설 잠금',
+    filterFacilitiesPlaceholder: '시설 검색...',
+    wolongOnlyTooltip: (name) => `${name}은(는) 무릉 모드에서만 사용할 수 있습니다`,
+    facilitySizeTooltip: (name, w, h) => `${name} (${w}x${h})`,
+    switchToWolongTooltip: '지역 / 입출력 탭에서 무릉 모드로 전환하세요',
+    placeFacilityTooltip: (name) => `${name} 배치`,
+    pipeMetaTag: '파이프',
+    sectionRegionMode: '지역 모드',
+    sectionDirectionGrid: '입출력 방향',
+    valleyActiveDirectionsHint: '활성 방향: 북쪽(북) 및 서쪽(서)',
+    ioLineDirectionsAria: '입출력 라인 방향',
+    compassLabels: ['북서', '북', '북동', '서', '·', '동', '남서', '남', '남동'],
+    sectionLineLengths: '라인 길이',
+    northLength: '북쪽 길이',
+    westLength: '서쪽 길이',
+    ioLengthsSummary: (north, west) => `북: ${north}칸 · 서: ${west}칸`,
+    sectionWaterEntrySides: '외부 수자원 경계면',
+    waterEntrySidesHint:
+      '북 / 동 / 남 / 서를 클릭하여 양수기 및 기체 수집기를 배치할 외부 경계를 선택하세요.',
+    wolongWaterSidesAria: '무릉 외부 수자원 경계면',
+    toggleWaterSideTooltip: (dir) => `${dir}쪽 외부 수자원 경계 전환`,
+    waterSideNames: ['북', '동', '남', '서'],
+    noneLabel: '없음',
+    waterSidesSummary: (sides) => `수자원 경계: ${sides}`,
+    sectionWolongRules: '무릉 규칙',
+    depotBusPorts: '창고 입출력 핵심 장치',
+    depotBusSections: '창고 입출력 기초 장치',
+    undergroundConduits: '매립형 파이프 연결',
+    conduitMaxRange: (count, maxDist) => `${count} (최대 ${maxDist}m)`,
+    wolongRulesHint:
+      '기초 장치는 핵심 장치와 직교 변이 맞닿으면 활성화됩니다. 보라색 UG 다이아몬드를 입구에서 출구로 드래그해 연결하고, 우클릭으로 해제하세요.',
+    stopToModifyIOHint: '지역 또는 입출력 설정을 변경하려면 최적화를 중지하세요.',
+    sectionFileProject: '파일 및 프로젝트',
+    importJson: 'JSON 불러오기',
+    exportJson: 'JSON 내보내기',
+    clearLayout: '초기화',
+    clearLayoutTooltip: '빈 레이아웃으로 시작',
+    sectionTargetBox: '목표 영역',
+    width: '너비',
+    height: '높이',
+    sectionSaParameters: 'SA 파라미터',
+    initTemp: '초기 온도',
+    coolingRate: '냉각률',
+    stepsPerBatch: '배치당 스텝 (ST-SA)',
+    threads: '스레드 수 (MT-SA)',
+    sectionControls: '실행 제어',
+    autoShrinkBox: '영역 자동 축소',
+    enableLPCompaction: 'LP 압축 활성화',
+    dynamicPortRouting: '동적 포트 라우팅',
+    startSTSA: 'ST-SA 시작',
+    startMTSA: 'MT-SA 시작',
+    startMTSATooltipSupported: '병렬 멀티스레드 SA 실행',
+    startMTSATooltipUnsupported:
+      'WASM pthreads 미포함 빌드 (-DENABLE_WASM_THREADS=ON으로 재빌드 필요)',
+    undoOptimization: '최적화 되돌리기',
+    resetPositions: '위치 초기화',
+    abortParallelSA: '병렬 SA 중단',
+    stopSingleThread: '단일 스레드 중지',
+    applyBestValid: '최적 유효 결과 적용',
+    sectionStats: '통계',
+    statStatus: '상태',
+    statusOptimizingST: '최적화 중 (ST)',
+    statusOptimizingMT: (threads) => `최적화 중 (MT: ${threads})`,
+    statusIdle: '대기',
+    statusFail: '실패',
+    statusSuccess: '성공',
+    statTemperature: '온도',
+    statIteration: '반복 횟수',
+    statEnergy: '에너지',
+    statBestEnergy: '최적 에너지',
+    statRegion: '지역',
+    statGrid: '그리드',
+    statWireLength: '배선 길이',
+    statOverlapArea: '겹침 면적',
+    statOobPenalty: '영역 이탈 페널티',
+    statRoutingFailures: '라우팅 실패',
+    statBendsCount: '꺾임 횟수',
+    statUnpoweredPenalty: '전력 미공급 페널티',
+    statIORegionPenalty: '입출력 / 지역 페널티',
+    statIllegalRegionFac: '허용되지 않은 시설',
+    statDepotBusPenalty: '창고 라인 페널티',
+    statWaterEntryPenalty: '수자원 경계 페널티',
+    statConduitPenalty: '매립 파이프 페널티',
+    statNodesNets: '시설 | 연결',
+    formatStatusNote: (note) => {
+      switch (note.kind) {
+        case 'loaded':
+          return `${note.filename} 불러옴 (시설 ${note.nodes}개, 연결 ${note.nets}개)`;
+        case 'parseFailed':
+          return `${note.filename} 파싱 실패`;
+        case 'exportFailed':
+          return '레이아웃 JSON 내보내기 실패';
+        case 'exported':
+          return 'layout.json 내보냄';
+        case 'cleared':
+          return '레이아웃 초기화됨';
+      }
+    },
+    fitView: '화면 맞춤',
+    fitViewTooltip: '그리드를 화면에 맞춤 (Space)',
+    canvasHudHint:
+      '포트 드래그: 연결 · 우클릭: 회전 / 연결 해제 · 휠: 확대/축소 · R / Del',
+    canvasWaterBand: ['수자원 (북)', '수자원 (동)', '수자원 (남)', '수자원 (서)'],
+    canvasNorthIO: '북-IO',
+    canvasWestIO: '서',
+  },
+  ja: {
+    appTitle: 'エンドフィールド工場最適化ツール',
+    loadingWasm: 'エンドフィールド工場最適化ツール (WASM) を読み込み中...',
+    initFailedTitle: 'WebAssembly 最適化エンジンの初期化に失敗しました',
+    languageAriaLabel: '言語選択',
+    regionValleyBadge: '四号谷地',
+    regionWolongBadge: '武陵',
+    regionValleyLabel: '四号谷地',
+    regionWolongLabel: '武陵',
+    regionWolongShort: '武陵',
+    tabFacilities: '施設',
+    tabRegionIO: '地域 / 入出力',
+    tabControls: '制御',
+    facilitiesHint: 'グリッドへドラッグ、または + ボタンで配置',
+    facilitiesHintValleyLocked: ' · 四号谷地では武陵施設はロックされます',
+    filterFacilitiesPlaceholder: '施設を検索...',
+    wolongOnlyTooltip: (name) => `${name}は武陵モードでのみ使用できます`,
+    facilitySizeTooltip: (name, w, h) => `${name} (${w}x${h})`,
+    switchToWolongTooltip: '地域 / 入出力タブで武陵モードに切り替えてください',
+    placeFacilityTooltip: (name) => `${name}を配置`,
+    pipeMetaTag: 'パイプ',
+    sectionRegionMode: '地域モード',
+    sectionDirectionGrid: '入出力方向',
+    valleyActiveDirectionsHint: '有効な方向: 北 (N) と 西 (W)',
+    ioLineDirectionsAria: '入出力ライン方向',
+    compassLabels: ['北西', '北', '北東', '西', '·', '東', '南西', '南', '南東'],
+    sectionLineLengths: 'ライン長',
+    northLength: '北側の長さ',
+    westLength: '西側の長さ',
+    ioLengthsSummary: (north, west) => `北: ${north}マス · 西: ${west}マス`,
+    sectionWaterEntrySides: '外部水源の境界',
+    waterEntrySidesHint:
+      '北 / 東 / 南 / 西をクリックして、液体ポンプ・ガス収集ポンプを配置する外周を選択してください。',
+    wolongWaterSidesAria: '武陵の外部水源境界',
+    toggleWaterSideTooltip: (dir) => `${dir}側の外部水源境界を切り替え`,
+    waterSideNames: ['北', '東', '南', '西'],
+    noneLabel: 'なし',
+    waterSidesSummary: (sides) => `水源境界: ${sides}`,
+    sectionWolongRules: '武陵ルール',
+    depotBusPorts: '倉庫連結ハブ基礎',
+    depotBusSections: '倉庫連結ハブ部品',
+    undergroundConduits: '地下配管リンク',
+    conduitMaxRange: (count, maxDist) => `${count} (最大 ${maxDist}m)`,
+    wolongRulesHint:
+      'ハブ部品はハブ基礎と辺が接すると有効化されます。紫色の UG ひし形を地下配管（入）から（出）へドラッグして接続し、右クリックで解除します。',
+    stopToModifyIOHint: '地域や入出力設定を変更するには最適化を停止してください。',
+    sectionFileProject: 'ファイル / プロジェクト',
+    importJson: 'JSON 読込',
+    exportJson: 'JSON 保存',
+    clearLayout: 'クリア',
+    clearLayoutTooltip: '空のレイアウトから開始',
+    sectionTargetBox: '目標領域',
+    width: '幅',
+    height: '高さ',
+    sectionSaParameters: 'SA パラメータ',
+    initTemp: '初期温度',
+    coolingRate: '冷却率',
+    stepsPerBatch: 'バッチ当たりのステップ (ST-SA)',
+    threads: 'スレッド数 (MT-SA)',
+    sectionControls: '実行制御',
+    autoShrinkBox: '領域の自動縮小',
+    enableLPCompaction: 'LP 圧縮を有効化',
+    dynamicPortRouting: '動的ポート配線',
+    startSTSA: 'ST-SA 開始',
+    startMTSA: 'MT-SA 開始',
+    startMTSATooltipSupported: 'マルチスレッド並列 SA を実行',
+    startMTSATooltipUnsupported:
+      'WASM pthreads 無効ビルド (-DENABLE_WASM_THREADS=ON で再ビルドが必要)',
+    undoOptimization: '最適化を元に戻す',
+    resetPositions: '配置をリセット',
+    abortParallelSA: '並列 SA を中止',
+    stopSingleThread: '単一スレッド停止',
+    applyBestValid: '最良の有効結果を適用',
+    sectionStats: '統計',
+    statStatus: '状態',
+    statusOptimizingST: '最適化中 (ST)',
+    statusOptimizingMT: (threads) => `最適化中 (MT: ${threads})`,
+    statusIdle: '待機',
+    statusFail: '失敗',
+    statusSuccess: '成功',
+    statTemperature: '温度',
+    statIteration: '反復回数',
+    statEnergy: 'エネルギー',
+    statBestEnergy: '最良エネルギー',
+    statRegion: '地域',
+    statGrid: 'グリッド',
+    statWireLength: '配線長',
+    statOverlapArea: '重複面積',
+    statOobPenalty: '領域外ペナルティ',
+    statRoutingFailures: '配線失敗',
+    statBendsCount: '屈曲回数',
+    statUnpoweredPenalty: '未給電ペナルティ',
+    statIORegionPenalty: '入出力 / 地域ペナルティ',
+    statIllegalRegionFac: '地域非対応施設',
+    statDepotBusPenalty: '倉庫ハブペナルティ',
+    statWaterEntryPenalty: '水源境界ペナルティ',
+    statConduitPenalty: '地下配管ペナルティ',
+    statNodesNets: '施設 | 接続',
+    formatStatusNote: (note) => {
+      switch (note.kind) {
+        case 'loaded':
+          return `${note.filename} を読み込みました (施設 ${note.nodes}、接続 ${note.nets})`;
+        case 'parseFailed':
+          return `${note.filename} の解析に失敗しました`;
+        case 'exportFailed':
+          return 'レイアウト JSON の書き出しに失敗しました';
+        case 'exported':
+          return 'layout.json を書き出しました';
+        case 'cleared':
+          return 'レイアウトをクリアしました';
+      }
+    },
+    fitView: '全体表示',
+    fitViewTooltip: 'グリッドを画面に合わせる (Space)',
+    canvasHudHint:
+      'ポート間ドラッグ: 接続 · 右クリック: 回転 / 解除 · ホイール: 拡大縮小 · R / Del',
+    canvasWaterBand: ['水源 (北)', '水源 (東)', '水源 (南)', '水源 (西)'],
+    canvasNorthIO: '北-IO',
+    canvasWestIO: '西',
+  },
+  'zh-Hans': {
+    appTitle: '终末地工厂布局优化器',
+    loadingWasm: '正在加载终末地工厂布局优化器 (WASM)...',
+    initFailedTitle: 'WebAssembly 优化引擎初始化失败',
+    languageAriaLabel: '选择语言',
+    regionValleyBadge: '四号谷地',
+    regionWolongBadge: '武陵',
+    regionValleyLabel: '四号谷地',
+    regionWolongLabel: '武陵',
+    regionWolongShort: '武陵',
+    tabFacilities: '设施',
+    tabRegionIO: '地区 / 存取',
+    tabControls: '控制',
+    facilitiesHint: '拖放到网格或点击 + 放置设施',
+    facilitiesHintValleyLocked: ' · 四号谷地模式已锁定武陵设施',
+    filterFacilitiesPlaceholder: '搜索设施...',
+    wolongOnlyTooltip: (name) => `${name}仅可在武陵模式下使用`,
+    facilitySizeTooltip: (name, w, h) => `${name} (${w}x${h})`,
+    switchToWolongTooltip: '请在“地区 / 存取”标签页切换至武陵模式',
+    placeFacilityTooltip: (name) => `放置 ${name}`,
+    pipeMetaTag: '管道',
+    sectionRegionMode: '地区模式',
+    sectionDirectionGrid: '存取方向',
+    valleyActiveDirectionsHint: '有效方向：北 (N) 与 西 (W)',
+    ioLineDirectionsAria: '存取线方向',
+    compassLabels: ['西北', '北', '东北', '西', '·', '东', '西南', '南', '东南'],
+    sectionLineLengths: '存取线长度',
+    northLength: '北侧长度',
+    westLength: '西侧长度',
+    ioLengthsSummary: (north, west) => `北: ${north}格 · 西: ${west}格`,
+    sectionWaterEntrySides: '外部水源边界',
+    waterEntrySidesHint:
+      '点击 北 / 东 / 南 / 西 选择可供水泵与气体收集泵停靠的外侧边界。',
+    wolongWaterSidesAria: '武陵外部水源边界',
+    toggleWaterSideTooltip: (dir) => `切换${dir}侧外部水源边界`,
+    waterSideNames: ['北', '东', '南', '西'],
+    noneLabel: '无',
+    waterSidesSummary: (sides) => `水源边界: ${sides}`,
+    sectionWolongRules: '武陵规则',
+    depotBusPorts: '仓库存取线源桩',
+    depotBusSections: '仓库存取线基段',
+    undergroundConduits: '暗管连接',
+    conduitMaxRange: (count, maxDist) => `${count} (最大 ${maxDist}m)`,
+    wolongRulesHint:
+      '存取线基段需与源桩正交贴边才可激活。拖动紫色 UG 菱形从暗管入口连向出口，右键菱形可取消连接。',
+    stopToModifyIOHint: '请先停止优化再修改地区或存取配置。',
+    sectionFileProject: '文件与项目',
+    importJson: '导入 JSON',
+    exportJson: '导出 JSON',
+    clearLayout: '清空',
+    clearLayoutTooltip: '新建空白布局',
+    sectionTargetBox: '目标区域',
+    width: '宽度',
+    height: '高度',
+    sectionSaParameters: 'SA 参数',
+    initTemp: '初始温度',
+    coolingRate: '冷却率',
+    stepsPerBatch: '每批步数 (ST-SA)',
+    threads: '线程数 (MT-SA)',
+    sectionControls: '运行控制',
+    autoShrinkBox: '自动收缩区域',
+    enableLPCompaction: '启用 LP 压缩',
+    dynamicPortRouting: '动态端口布线',
+    startSTSA: '启动 ST-SA',
+    startMTSA: '启动 MT-SA',
+    startMTSATooltipSupported: '运行多线程并行 SA',
+    startMTSATooltipUnsupported:
+      '当前构建未启用 WASM pthreads（需使用 -DENABLE_WASM_THREADS=ON 重新编译）',
+    undoOptimization: '撤销优化',
+    resetPositions: '重置位置',
+    abortParallelSA: '中止并行 SA',
+    stopSingleThread: '停止单线程',
+    applyBestValid: '应用最优有效结果',
+    sectionStats: '统计信息',
+    statStatus: '状态',
+    statusOptimizingST: '优化中 (ST)',
+    statusOptimizingMT: (threads) => `优化中 (MT: ${threads})`,
+    statusIdle: '待机',
+    statusFail: '失败',
+    statusSuccess: '成功',
+    statTemperature: '温度',
+    statIteration: '迭代次数',
+    statEnergy: '能量',
+    statBestEnergy: '最优能量',
+    statRegion: '地区',
+    statGrid: '网格',
+    statWireLength: '线缆长度',
+    statOverlapArea: '重叠面积',
+    statOobPenalty: '越界惩罚',
+    statRoutingFailures: '布线失败',
+    statBendsCount: '弯折次数',
+    statUnpoweredPenalty: '未供电惩罚',
+    statIORegionPenalty: '存取 / 地区惩罚',
+    statIllegalRegionFac: '地区限制设施',
+    statDepotBusPenalty: '存取线惩罚',
+    statWaterEntryPenalty: '水源边界惩罚',
+    statConduitPenalty: '暗管惩罚',
+    statNodesNets: '设施 | 连线',
+    formatStatusNote: (note) => {
+      switch (note.kind) {
+        case 'loaded':
+          return `已加载 ${note.filename}（${note.nodes} 个设施，${note.nets} 条连线）`;
+        case 'parseFailed':
+          return `解析 ${note.filename} 失败`;
+        case 'exportFailed':
+          return '导出布局 JSON 失败';
+        case 'exported':
+          return '已导出 layout.json';
+        case 'cleared':
+          return '已清空布局';
+      }
+    },
+    fitView: '适应视图',
+    fitViewTooltip: '将网格缩放至视图大小 (Space)',
+    canvasHudHint:
+      '拖动端口相连 · 右键：旋转 / 断开 · 滚轮：缩放 · R / Del',
+    canvasWaterBand: ['水源 (北)', '水源 (东)', '水源 (南)', '水源 (西)'],
+    canvasNorthIO: '北-IO',
+    canvasWestIO: '西',
+  },
+  'zh-Hant': {
+    appTitle: '終末地工廠佈局優化器',
+    loadingWasm: '正在載入終末地工廠佈局優化器 (WASM)...',
+    initFailedTitle: 'WebAssembly 優化引擎初始化失敗',
+    languageAriaLabel: '選擇語言',
+    regionValleyBadge: '四號谷地',
+    regionWolongBadge: '武陵',
+    regionValleyLabel: '四號谷地',
+    regionWolongLabel: '武陵',
+    regionWolongShort: '武陵',
+    tabFacilities: '設施',
+    tabRegionIO: '地區 / 存取',
+    tabControls: '控制',
+    facilitiesHint: '拖放到網格或點擊 + 放置設施',
+    facilitiesHintValleyLocked: ' · 四號谷地模式已鎖定武陵設施',
+    filterFacilitiesPlaceholder: '搜尋設施...',
+    wolongOnlyTooltip: (name) => `${name}僅可在武陵模式下使用`,
+    facilitySizeTooltip: (name, w, h) => `${name} (${w}x${h})`,
+    switchToWolongTooltip: '請在「地區 / 存取」分頁切換至武陵模式',
+    placeFacilityTooltip: (name) => `放置 ${name}`,
+    pipeMetaTag: '管道',
+    sectionRegionMode: '地區模式',
+    sectionDirectionGrid: '存取方向',
+    valleyActiveDirectionsHint: '有效方向：北 (N) 與 西 (W)',
+    ioLineDirectionsAria: '存取線方向',
+    compassLabels: ['西北', '北', '東北', '西', '·', '東', '西南', '南', '東南'],
+    sectionLineLengths: '存取線長度',
+    northLength: '北側長度',
+    westLength: '西側長度',
+    ioLengthsSummary: (north, west) => `北: ${north}格 · 西: ${west}格`,
+    sectionWaterEntrySides: '外部水源邊界',
+    waterEntrySidesHint:
+      '點擊 北 / 東 / 南 / 西 選擇可供水泵與氣體收集泵停靠的外側邊界。',
+    wolongWaterSidesAria: '武陵外部水源邊界',
+    toggleWaterSideTooltip: (dir) => `切換${dir}側外部水源邊界`,
+    waterSideNames: ['北', '東', '南', '西'],
+    noneLabel: '無',
+    waterSidesSummary: (sides) => `水源邊界: ${sides}`,
+    sectionWolongRules: '武陵規則',
+    depotBusPorts: '倉庫存取線源樁',
+    depotBusSections: '倉庫存取線基段',
+    undergroundConduits: '暗管連接',
+    conduitMaxRange: (count, maxDist) => `${count} (最大 ${maxDist}m)`,
+    wolongRulesHint:
+      '存取線基段需與源樁正交貼邊才可啟用。拖曳紫色 UG 菱形從暗管入口連向出口，右鍵菱形可取消連接。',
+    stopToModifyIOHint: '請先停止優化再修改地區或存取設定。',
+    sectionFileProject: '檔案與專案',
+    importJson: '匯入 JSON',
+    exportJson: '匯出 JSON',
+    clearLayout: '清空',
+    clearLayoutTooltip: '建立空白佈局',
+    sectionTargetBox: '目標區域',
+    width: '寬度',
+    height: '高度',
+    sectionSaParameters: 'SA 參數',
+    initTemp: '初始溫度',
+    coolingRate: '冷卻率',
+    stepsPerBatch: '每批步數 (ST-SA)',
+    threads: '執行緒數 (MT-SA)',
+    sectionControls: '執行控制',
+    autoShrinkBox: '自動收縮區域',
+    enableLPCompaction: '啟用 LP 壓縮',
+    dynamicPortRouting: '動態連接埠佈線',
+    startSTSA: '啟動 ST-SA',
+    startMTSA: '啟動 MT-SA',
+    startMTSATooltipSupported: '執行多執行緒並行 SA',
+    startMTSATooltipUnsupported:
+      '目前建置未啟用 WASM pthreads（需使用 -DENABLE_WASM_THREADS=ON 重新編譯）',
+    undoOptimization: '復原優化',
+    resetPositions: '重設位置',
+    abortParallelSA: '中止並行 SA',
+    stopSingleThread: '停止單執行緒',
+    applyBestValid: '套用最優有效結果',
+    sectionStats: '統計資訊',
+    statStatus: '狀態',
+    statusOptimizingST: '優化中 (ST)',
+    statusOptimizingMT: (threads) => `優化中 (MT: ${threads})`,
+    statusIdle: '待機',
+    statusFail: '失敗',
+    statusSuccess: '成功',
+    statTemperature: '溫度',
+    statIteration: '迭代次數',
+    statEnergy: '能量',
+    statBestEnergy: '最優能量',
+    statRegion: '地區',
+    statGrid: '網格',
+    statWireLength: '線路長度',
+    statOverlapArea: '重疊面積',
+    statOobPenalty: '越界懲罰',
+    statRoutingFailures: '佈線失敗',
+    statBendsCount: '彎折次數',
+    statUnpoweredPenalty: '未供電懲罰',
+    statIORegionPenalty: '存取 / 地區懲罰',
+    statIllegalRegionFac: '地區限制設施',
+    statDepotBusPenalty: '存取線懲罰',
+    statWaterEntryPenalty: '水源邊界懲罰',
+    statConduitPenalty: '暗管懲罰',
+    statNodesNets: '設施 | 連線',
+    formatStatusNote: (note) => {
+      switch (note.kind) {
+        case 'loaded':
+          return `已載入 ${note.filename}（${note.nodes} 個設施，${note.nets} 條連線）`;
+        case 'parseFailed':
+          return `解析 ${note.filename} 失敗`;
+        case 'exportFailed':
+          return '匯出佈局 JSON 失敗';
+        case 'exported':
+          return '已匯出 layout.json';
+        case 'cleared':
+          return '已清空佈局';
+      }
+    },
+    fitView: '適應檢視',
+    fitViewTooltip: '將網格縮放至檢視大小 (Space)',
+    canvasHudHint:
+      '拖曳連接埠相連 · 右鍵：旋轉 / 斷開 · 滾輪：縮放 · R / Del',
+    canvasWaterBand: ['水源 (北)', '水源 (東)', '水源 (南)', '水源 (西)'],
+    canvasNorthIO: '北-IO',
+    canvasWestIO: '西',
+  },
+};
+
+function isSupportedLanguage(value: string | null | undefined): value is Language {
+  return (
+    value === 'en' ||
+    value === 'ko' ||
+    value === 'ja' ||
+    value === 'zh-Hans' ||
+    value === 'zh-Hant'
+  );
+}
+
+export function detectInitialLanguage(
+  storage?: Pick<Storage, 'getItem'> | null,
+  navigatorLang?: string,
+): Language {
+  try {
+    const store = storage === undefined ? globalThis.localStorage : storage;
+    const saved = store?.getItem(LANGUAGE_STORAGE_KEY);
+    if (isSupportedLanguage(saved)) return saved;
+  } catch {
+    // Ignore storage access failures (private browsing / sandboxed iframes).
+  }
+
+  const navLang = (navigatorLang ?? globalThis.navigator?.language ?? '').toLowerCase();
+  if (navLang.startsWith('ko')) {
+    return 'ko';
+  }
+  if (navLang.startsWith('ja')) {
+    return 'ja';
+  }
+  if (navLang.startsWith('zh')) {
+    if (
+      navLang.includes('hant') ||
+      navLang.includes('-tw') ||
+      navLang.includes('-hk') ||
+      navLang.includes('-mo')
+    ) {
+      return 'zh-Hant';
+    }
+    return 'zh-Hans';
+  }
+  return 'en';
+}
+
+export function persistLanguage(
+  lang: Language,
+  storage?: Pick<Storage, 'setItem'> | null,
+): void {
+  try {
+    const store = storage === undefined ? globalThis.localStorage : storage;
+    store?.setItem(LANGUAGE_STORAGE_KEY, lang);
+  } catch {
+    // Ignore storage write failures.
+  }
+}
+
+export function getFacilityName(
+  facility: Pick<FacilityType, 'id' | 'displayName'>,
+  lang: Language,
+  locales?: CatalogLocales,
+): string {
+  const upperId = facility.id.toUpperCase();
+  const localized = locales?.[lang]?.facilities?.[upperId];
+  if (localized) return localized;
+  const fallbackEn = locales?.en?.facilities?.[upperId];
+  if (fallbackEn) return fallbackEn;
+  return facility.displayName || facility.id;
+}
+
+export function getFacilityNameById(
+  typeId: string,
+  lang: Language,
+  facilityMap: Map<string, FacilityType>,
+  locales?: CatalogLocales,
+): string {
+  const upperId = typeId.toUpperCase();
+  const localized = locales?.[lang]?.facilities?.[upperId];
+  if (localized) return localized;
+  const fallbackEn = locales?.en?.facilities?.[upperId];
+  if (fallbackEn) return fallbackEn;
+  const ft = facilityMap.get(upperId) ?? facilityMap.get(typeId);
+  return ft ? ft.displayName || ft.id : typeId;
+}
+
+export function getItemName(
+  itemId: string,
+  lang: Language,
+  locales?: CatalogLocales,
+): string {
+  const upperId = itemId.toUpperCase();
+  const localized = locales?.[lang]?.items?.[upperId];
+  if (localized) return localized;
+  const fallbackEn = locales?.en?.items?.[upperId];
+  if (fallbackEn) return fallbackEn;
+  return itemId;
+}

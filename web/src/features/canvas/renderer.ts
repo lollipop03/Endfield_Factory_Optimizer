@@ -1,10 +1,13 @@
 import {
+  getFacilityNameById,
   getNodeHeight,
   getNodeWidth,
+  UI_MESSAGES,
   type Catalog,
   type FacilityNode,
   type FacilityType,
   type IOLineConfig,
+  type Language,
   type SessionState,
 } from '@/domain';
 import { getFacilityRgb, rgba } from './colors';
@@ -42,6 +45,7 @@ export function renderFactoryCanvas(
   catalog: Catalog,
   facilityMap: Map<string, FacilityType>,
   overlay: RenderOverlayState,
+  lang: Language = 'en',
 ): void {
   ctx.save();
   ctx.fillStyle = '#19191e';
@@ -53,7 +57,7 @@ export function renderFactoryCanvas(
   ctx.translate(-camera.targetX, -camera.targetY);
 
   drawGrid(ctx, state.grid.width, state.grid.height);
-  drawIOLines(ctx, state.ioLines, state.grid.width, state.grid.height);
+  drawIOLines(ctx, state.ioLines, state.grid.width, state.grid.height, lang);
 
   // Apply temporary drag coordinate override without mutating state
   const nodes = overlay.dragOverride
@@ -72,7 +76,7 @@ export function renderFactoryCanvas(
   if (showRoutes) {
     drawRoutes(ctx, state);
   }
-  drawFacilities(ctx, nodes, state.ioLines, catalog, facilityMap, overlay);
+  drawFacilities(ctx, nodes, state.ioLines, catalog, facilityMap, overlay, lang);
 
   if (overlay.dragPreview) {
     drawDragPreview(ctx, overlay.dragPreview, facilityMap);
@@ -111,7 +115,9 @@ function drawIOLines(
   ioLines: IOLineConfig,
   gridW: number,
   gridH: number,
+  lang: Language,
 ): void {
+  const t = UI_MESSAGES[lang];
   if (ioLines.region === 'wolong') {
     const sides = ioLines.waterSides ?? [false, false, false, false];
     const bandCells = 3;
@@ -144,10 +150,10 @@ function drawIOLines(
       ctx.fillText(label, px + pw / 2, py + ph / 2);
     };
 
-    if (sides[0]) drawWaterBand(0, -bandCells, gridW, bandCells, 'WATER IN (N)');
-    if (sides[1]) drawWaterBand(gridW, 0, bandCells, gridH, 'WATER (E)');
-    if (sides[2]) drawWaterBand(0, gridH, gridW, bandCells, 'WATER IN (S)');
-    if (sides[3]) drawWaterBand(-bandCells, 0, bandCells, gridH, 'WATER (W)');
+    if (sides[0]) drawWaterBand(0, -bandCells, gridW, bandCells, t.canvasWaterBand[0]);
+    if (sides[1]) drawWaterBand(gridW, 0, bandCells, gridH, t.canvasWaterBand[1]);
+    if (sides[2]) drawWaterBand(0, gridH, gridW, bandCells, t.canvasWaterBand[2]);
+    if (sides[3]) drawWaterBand(-bandCells, 0, bandCells, gridH, t.canvasWaterBand[3]);
     return;
   }
 
@@ -188,7 +194,7 @@ function drawIOLines(
     ctx.font = '600 9px system-ui, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText('N-IO', 4, -CELL_SIZE / 2);
+    ctx.fillText(t.canvasNorthIO, 4, -CELL_SIZE / 2);
   }
 
   if (westLen > 0) {
@@ -218,7 +224,7 @@ function drawIOLines(
     ctx.font = '600 9px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('W', -CELL_SIZE / 2, CELL_SIZE * 0.5);
+    ctx.fillText(t.canvasWestIO, -CELL_SIZE / 2, CELL_SIZE * 0.5);
   }
 }
 
@@ -272,6 +278,7 @@ function drawFacilities(
   catalog: Catalog,
   facilityMap: Map<string, FacilityType>,
   overlay: RenderOverlayState,
+  lang: Language,
 ): void {
   const { constants } = catalog;
   const activeBusIds =
@@ -436,8 +443,7 @@ function drawFacilities(
     }
 
     // Label (skip verbose labels on tiny 1x1 logistics blocks)
-    const ft = facilityMap.get(n.typeId);
-    const label = ft ? ft.displayName : n.typeId;
+    const label = getFacilityNameById(n.typeId, lang, facilityMap, catalog.locales);
     if (w >= CELL_SIZE * 2) {
       ctx.fillStyle = '#ffffff';
       ctx.font = '600 10px system-ui, sans-serif';

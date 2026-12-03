@@ -1,12 +1,15 @@
 import { useRef, type ChangeEvent } from 'react';
-import type {
-  Catalog,
-  OptimizerOptions,
-  OptimizerStats,
-  SessionState,
+import {
+  UI_MESSAGES,
+  type Catalog,
+  type Language,
+  type OptimizerOptions,
+  type OptimizerStats,
+  type SessionState,
 } from '@/domain';
 
 export interface ControlsTabProps {
+  lang: Language;
   catalog: Catalog;
   session: SessionState;
   liveStats: OptimizerStats;
@@ -31,6 +34,7 @@ export interface ControlsTabProps {
 }
 
 export function ControlsTab({
+  lang,
   catalog,
   session,
   liveStats,
@@ -57,6 +61,7 @@ export function ControlsTab({
   const { defaults } = catalog;
   const { options } = session;
   const optimizing = liveStats.isOptimizing;
+  const t = UI_MESSAGES[lang];
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -70,19 +75,19 @@ export function ControlsTab({
   let statusLabel: string;
   let statusClass: string;
   if (liveStats.isSingleThreadRunning) {
-    statusLabel = 'OPTIMIZING (ST)';
+    statusLabel = t.statusOptimizingST;
     statusClass = 'status-warn';
   } else if (liveStats.isParallelRunning) {
-    statusLabel = `OPTIMIZING (MT: ${threadCount})`;
+    statusLabel = t.statusOptimizingMT(threadCount);
     statusClass = 'status-cyan';
   } else if (isStale) {
-    statusLabel = 'NO';
+    statusLabel = t.statusIdle;
     statusClass = 'status-muted';
   } else if (!liveStats.isValid) {
-    statusLabel = 'FAIL';
+    statusLabel = t.statusFail;
     statusClass = 'status-err';
   } else {
-    statusLabel = 'SUCCESS';
+    statusLabel = t.statusSuccess;
     statusClass = 'status-ok';
   }
 
@@ -93,7 +98,7 @@ export function ControlsTab({
   return (
     <div className="tab-body">
       {/* File & Project */}
-      <div className="section-label">File &amp; Project</div>
+      <div className="section-label">{t.sectionFileProject}</div>
       <div className="btn-row">
         <input
           ref={fileInputRef}
@@ -108,28 +113,28 @@ export function ControlsTab({
           disabled={optimizing}
           onClick={() => fileInputRef.current?.click()}
         >
-          Import JSON
+          {t.importJson}
         </button>
         <button type="button" className="btn" disabled={optimizing} onClick={onExportJson}>
-          Export JSON
+          {t.exportJson}
         </button>
         <button
           type="button"
           className="btn btn-subtle"
           disabled={optimizing}
           onClick={onClearLayout}
-          title="Start a blank layout"
+          title={t.clearLayoutTooltip}
         >
-          Clear
+          {t.clearLayout}
         </button>
       </div>
       {statusNote && <div className="status-note">{statusNote}</div>}
 
       {/* Target Box */}
-      <div className="section-label">Target Box</div>
+      <div className="section-label">{t.sectionTargetBox}</div>
       <label className="slider-row">
         <span className="slider-header">
-          <span>Width</span>
+          <span>{t.width}</span>
           <span className="mono">{liveGrid.width}</span>
         </span>
         <input
@@ -143,7 +148,7 @@ export function ControlsTab({
       </label>
       <label className="slider-row">
         <span className="slider-header">
-          <span>Height</span>
+          <span>{t.height}</span>
           <span className="mono">{liveGrid.height}</span>
         </span>
         <input
@@ -157,10 +162,10 @@ export function ControlsTab({
       </label>
 
       {/* SA Parameters */}
-      <div className="section-label">SA Parameters</div>
+      <div className="section-label">{t.sectionSaParameters}</div>
       <label className="slider-row">
         <span className="slider-header">
-          <span>Init Temp</span>
+          <span>{t.initTemp}</span>
           <span className="mono">{options.initialTemp.toFixed(0)}</span>
         </span>
         <input
@@ -176,7 +181,7 @@ export function ControlsTab({
 
       <label className="slider-row">
         <span className="slider-header">
-          <span>Cooling Rate</span>
+          <span>{t.coolingRate}</span>
           <span className="mono">{options.coolingRate.toFixed(5)}</span>
         </span>
         <input
@@ -192,7 +197,7 @@ export function ControlsTab({
 
       <label className="slider-row">
         <span className="slider-header">
-          <span>Steps/Batch (ST-SA)</span>
+          <span>{t.stepsPerBatch}</span>
           <span className="mono">{stepsPerBatch}</span>
         </span>
         <input
@@ -208,7 +213,7 @@ export function ControlsTab({
       {catalog.supportsParallel && (
         <label className="slider-row">
           <span className="slider-header">
-            <span>Threads (MT-SA)</span>
+            <span>{t.threads}</span>
             <span className="mono">{threadCount}</span>
           </span>
           <input
@@ -224,7 +229,7 @@ export function ControlsTab({
       )}
 
       {/* Controls */}
-      <div className="section-label">Controls</div>
+      <div className="section-label">{t.sectionControls}</div>
       <div className="checkbox-group">
         <label className="checkbox-row">
           <input
@@ -232,7 +237,7 @@ export function ControlsTab({
             checked={options.autoShrink}
             onChange={(e) => onOptionsChange({ autoShrink: e.target.checked })}
           />
-          <span>Auto-Shrink Box</span>
+          <span>{t.autoShrinkBox}</span>
         </label>
         <label className="checkbox-row">
           <input
@@ -240,7 +245,7 @@ export function ControlsTab({
             checked={options.enableLP}
             onChange={(e) => onOptionsChange({ enableLP: e.target.checked })}
           />
-          <span>Enable LP Compaction</span>
+          <span>{t.enableLPCompaction}</span>
         </label>
         <label className="checkbox-row">
           <input
@@ -249,7 +254,7 @@ export function ControlsTab({
             checked={options.enableDynamicPorts}
             onChange={(e) => onOptionsChange({ enableDynamicPorts: e.target.checked })}
           />
-          <span>Dynamic Port Routing</span>
+          <span>{t.dynamicPortRouting}</span>
         </label>
       </div>
 
@@ -262,7 +267,7 @@ export function ControlsTab({
               disabled={session.nodes.length === 0}
               onClick={onStartSingleThread}
             >
-              Start ST-SA
+              {t.startSTSA}
             </button>
             <button
               type="button"
@@ -271,66 +276,66 @@ export function ControlsTab({
               onClick={onStartParallel}
               title={
                 catalog.supportsParallel
-                  ? 'Run parallel Multi-Threaded SA'
-                  : 'Built without WASM pthreads (rebuild with -DENABLE_WASM_THREADS=ON for MT-SA)'
+                  ? t.startMTSATooltipSupported
+                  : t.startMTSATooltipUnsupported
               }
             >
-              Start MT-SA
+              {t.startMTSA}
             </button>
           </div>
           {liveStats.canUndo && (
             <button type="button" className="btn" onClick={onUndo}>
-              Undo Optimization
+              {t.undoOptimization}
             </button>
           )}
           {session.nodes.length > 0 && (
             <button type="button" className="btn btn-subtle" onClick={onReset}>
-              Reset Positions
+              {t.resetPositions}
             </button>
           )}
         </div>
       ) : (
         <button type="button" className="btn btn-danger" onClick={onStop}>
-          {liveStats.isParallelRunning ? 'Abort Parallel SA' : 'Stop Single-Thread'}
+          {liveStats.isParallelRunning ? t.abortParallelSA : t.stopSingleThread}
         </button>
       )}
 
       {liveStats.hasBestValid && !optimizing && (
         <button type="button" className="btn btn-ok" onClick={onApplyBestValid}>
-          Apply Best Valid Result
+          {t.applyBestValid}
           {bestGridDiffers ? ` (${liveStats.bestValidGridW}x${liveStats.bestValidGridH})` : ''}
         </button>
       )}
 
       {/* Stats */}
-      <div className="section-label">Stats</div>
+      <div className="section-label">{t.sectionStats}</div>
       <div className="stats-table mono">
         <div className="stat-row">
-          <span>Status</span>
+          <span>{t.statStatus}</span>
           <span className={statusClass}>{statusLabel}</span>
         </div>
         <div className="stat-row">
-          <span>Temperature</span>
+          <span>{t.statTemperature}</span>
           <span>{liveStats.temperature.toFixed(4)}</span>
         </div>
         <div className="stat-row">
-          <span>Iteration</span>
+          <span>{t.statIteration}</span>
           <span>{liveStats.iteration}</span>
         </div>
         <div className="stat-row">
-          <span>Energy</span>
+          <span>{t.statEnergy}</span>
           <span>{liveStats.energy}</span>
         </div>
         <div className="stat-row">
-          <span>Best Energy</span>
+          <span>{t.statBestEnergy}</span>
           <span>{liveStats.hasBest && liveStats.bestEnergy !== null ? liveStats.bestEnergy : 'N/A'}</span>
         </div>
         <div className="stat-row">
-          <span>Region</span>
-          <span>{session.ioLines.region === 'wolong' ? 'Wolong' : 'Valley IV'}</span>
+          <span>{t.statRegion}</span>
+          <span>{session.ioLines.region === 'wolong' ? t.regionWolongShort : t.regionValleyLabel}</span>
         </div>
         <div className="stat-row">
-          <span>Grid</span>
+          <span>{t.statGrid}</span>
           <span>
             {liveGrid.width}&times;{liveGrid.height}
           </span>
@@ -339,54 +344,54 @@ export function ControlsTab({
           <>
             <div className="stat-divider" />
             <div className="stat-row stat-sub">
-              <span>Wire Length</span>
+              <span>{t.statWireLength}</span>
               <span>{liveStats.wireLen}</span>
             </div>
             <div className="stat-row stat-sub">
-              <span>Overlap Area</span>
+              <span>{t.statOverlapArea}</span>
               <span>{liveStats.overlap}</span>
             </div>
             <div className="stat-row stat-sub">
-              <span>OOB Penalty</span>
+              <span>{t.statOobPenalty}</span>
               <span>{liveStats.oob}</span>
             </div>
             <div className="stat-row stat-sub">
-              <span>Routing Failures</span>
+              <span>{t.statRoutingFailures}</span>
               <span>{liveStats.unrouted}</span>
             </div>
             <div className="stat-row stat-sub">
-              <span>Bends Count</span>
+              <span>{t.statBendsCount}</span>
               <span>{liveStats.bends}</span>
             </div>
             <div className="stat-row stat-sub">
-              <span>Unpowered Penalty</span>
+              <span>{t.statUnpoweredPenalty}</span>
               <span>{liveStats.powerPenalty}</span>
             </div>
             <div className="stat-row stat-sub">
-              <span>IO / Region Penalty</span>
+              <span>{t.statIORegionPenalty}</span>
               <span>{liveStats.ioLinePenalty}</span>
             </div>
             {(liveStats.regionPenalty ?? 0) > 0 && (
               <div className="stat-row stat-sub status-err">
-                <span>&nbsp;&nbsp;Illegal Region Fac.</span>
+                <span>&nbsp;&nbsp;{t.statIllegalRegionFac}</span>
                 <span>{liveStats.regionPenalty}</span>
               </div>
             )}
             {(liveStats.busPenalty ?? 0) > 0 && (
               <div className="stat-row stat-sub status-err">
-                <span>&nbsp;&nbsp;Depot Bus Penalty</span>
+                <span>&nbsp;&nbsp;{t.statDepotBusPenalty}</span>
                 <span>{liveStats.busPenalty}</span>
               </div>
             )}
             {(liveStats.waterPenalty ?? 0) > 0 && (
               <div className="stat-row stat-sub status-err">
-                <span>&nbsp;&nbsp;Water Entry Penalty</span>
+                <span>&nbsp;&nbsp;{t.statWaterEntryPenalty}</span>
                 <span>{liveStats.waterPenalty}</span>
               </div>
             )}
             {(liveStats.conduitPenalty ?? 0) > 0 && (
               <div className="stat-row stat-sub status-err">
-                <span>&nbsp;&nbsp;Conduit Penalty</span>
+                <span>&nbsp;&nbsp;{t.statConduitPenalty}</span>
                 <span>{liveStats.conduitPenalty}</span>
               </div>
             )}
@@ -394,7 +399,7 @@ export function ControlsTab({
         )}
         <div className="stat-divider" />
         <div className="stat-row stat-sub">
-          <span>Nodes | Nets</span>
+          <span>{t.statNodesNets}</span>
           <span>
             {session.nodes.length} | {session.nets.length}
           </span>

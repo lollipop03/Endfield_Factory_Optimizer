@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, type DragEvent, type PointerEvent, type WheelEvent } from 'react';
 import {
   applyLiveFrameToState,
+  UI_MESSAGES,
   type Catalog,
   type FacilityType,
+  type Language,
   type LiveFrame,
   type SessionState,
 } from '@/domain';
@@ -19,6 +21,7 @@ import {
 import { renderFactoryCanvas, type RenderOverlayState } from './renderer';
 
 export interface FactoryCanvasProps {
+  lang: Language;
   catalog: Catalog;
   session: SessionState;
   /** Increment to trigger an automatic fit-to-grid camera reset (e.g., on JSON import). */
@@ -42,6 +45,7 @@ export interface FactoryCanvasProps {
 }
 
 export function FactoryCanvas({
+  lang,
   catalog,
   session,
   fitTrigger,
@@ -71,6 +75,7 @@ export function FactoryCanvas({
 
   // Mutable refs keep 60 FPS canvas interaction & live SA updates completely free of React re-renders
   const sessionRef = useRef<SessionState>(session);
+  const langRef = useRef<Language>(lang);
   const cameraRef = useRef<Camera2D>({ targetX: 0, targetY: 0, zoom: 1 });
   const cameraInitializedRef = useRef(false);
   const sizeRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
@@ -133,6 +138,7 @@ export function FactoryCanvas({
         catalog,
         facilityMap,
         overlayRef.current,
+        langRef.current,
       );
     });
   }, [catalog, facilityMap]);
@@ -159,6 +165,11 @@ export function FactoryCanvas({
     overlayRef.current.selectedNodeId = selectedNodeId;
     scheduleRender();
   }, [selectedNodeId, scheduleRender]);
+
+  useEffect(() => {
+    langRef.current = lang;
+    scheduleRender();
+  }, [lang, scheduleRender]);
 
   useEffect(() => {
     if (fitTrigger > 0) {
@@ -495,6 +506,8 @@ export function FactoryCanvas({
     scheduleRender();
   };
 
+  const t = UI_MESSAGES[lang];
+
   return (
     <div ref={containerRef} className="canvas-viewport">
       <canvas
@@ -510,12 +523,10 @@ export function FactoryCanvas({
         onDrop={handleDrop}
       />
       <div className="canvas-hud">
-        <button type="button" className="hud-btn" onClick={fitCamera} title="Fit grid to viewport (Space)">
-          Fit View
+        <button type="button" className="hud-btn" onClick={fitCamera} title={t.fitViewTooltip}>
+          {t.fitView}
         </button>
-        <span className="hud-hint">
-          Drag port&rarr;port: connect &middot; Right-click: rotate / unlink &middot; Wheel: zoom &middot; R / Del
-        </span>
+        <span className="hud-hint">{t.canvasHudHint}</span>
       </div>
     </div>
   );

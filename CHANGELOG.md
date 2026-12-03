@@ -16,6 +16,7 @@ using `vMAJOR.MINOR.PATCH` release tags (pre-releases use suffixes such as `-alp
 - **TypeScript + WebAssembly Web GUI & timed benchmarks (#43, #44)**: Layered `web/` React + TypeScript + HTML5 Canvas frontend, Emscripten `endfield_wasm` Web Worker backend, WASM smoke test (`npm run test:wasm`), and timed optimization benchmark suite (`npm run benchmark:full`).
 - **C++ Sanitizers & 32–50 facility native scale benchmarks (#51)**: `ENABLE_SANITIZER` CMake option (`asan` / `tsan`), `headless-asan` / `headless-tsan` presets, 4-thread `CompactorMT` concurrency stress test, and native ST vs. MT-SA scale benchmarks (`npm run benchmark:scale`).
 - **Developer tooling & frontend tests (#52)**: Root `.clang-format`, shared value-printing C++ assertions (`tests/engine/TestAssert.h`), ESLint flat config (`npm run web:lint`), and Vitest unit tests (`npm run web:test`) for pure TypeScript geometry/state helpers.
+- **Multi-language localization support (`en`, `ko`, `ja`, `zh-Hans`, `zh-Hant`) (#12)**: Separated display names out of `data/facilities.json` and `data/items.json` into uppercase-ID-keyed `data/lang/*.json` tables, added `GameData` locale loading and WASM catalog export, and localized the Web GUI (sidebar, facilities search, canvas labels, HUD, and language switcher).
 
 ### Changed
 - Pinned all FetchContent and CI dependencies (`nlohmann/json` SHA-256, Dear ImGui `v1.92.9b-docking`, `rlImGui` commit, `emsdk` `7.0.1`) and enabled `-Wall -Wextra` (`/W4`) warnings on engine/test targets (#50).
