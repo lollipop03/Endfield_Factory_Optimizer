@@ -4,9 +4,10 @@
  */
 #pragma once
 #include <cstdint>
+#include <map>
 #include <string>
-#include <vector>
 #include <unordered_map>
+#include <vector>
 
 // ============================================================
 // Static game data from Arknights: Endfield
@@ -274,10 +275,18 @@ struct ItemDef {
 };
 
 /**
+ * @brief Localized display names for a single language loaded from data/lang/<lang>.json.
+ */
+struct LocaleTable {
+    std::unordered_map<std::string, std::string> facilities; ///< Uppercase facility ID -> display name
+    std::unordered_map<std::string, std::string> items;      ///< Uppercase item ID -> display name
+};
+
+/**
  * @brief Singleton manager for static game data loaded from JSON.
  *
- * Provides read-only access to facility types, recipes, and item definitions.
- * Data is loaded once at startup from data/ directory JSON files.
+ * Provides read-only access to facility types, recipes, item definitions,
+ * and localized display-name tables loaded from data/ and data/lang/.
  */
 class GameData {
 public:
@@ -294,6 +303,26 @@ public:
     [[nodiscard]] const std::vector<ItemDef>& getItems() const noexcept {
         return items_;
     }
+
+    [[nodiscard]] const std::map<std::string, LocaleTable>& getLocales() const noexcept {
+        return locales_;
+    }
+
+    /**
+     * @brief Resolves a localized display name for a facility ID (case-insensitive ASCII ID).
+     *
+     * Lookup order: requested locale -> "en" locale -> FacilityType::displayName -> raw ID.
+     */
+    [[nodiscard]] std::string getFacilityDisplayName(const std::string& id,
+                                                     const std::string& lang = "en") const;
+
+    /**
+     * @brief Resolves a localized display name for an item ID (case-insensitive ASCII ID).
+     *
+     * Lookup order: requested locale -> "en" locale -> ItemDef::displayName -> raw ID.
+     */
+    [[nodiscard]] std::string getItemDisplayName(const std::string& id,
+                                                 const std::string& lang = "en") const;
 
     /**
      * @brief Looks up a facility type by ID.
@@ -343,9 +372,13 @@ private:
     /// Loads all game data from JSON files in data/ directory
     void loadData();
 
+    /// Loads localized display names from data/lang/*.json and populates default English names
+    void loadTranslations();
+
     std::vector<FacilityType> facilityTypes_;
     std::vector<Recipe> recipes_;
     std::vector<ItemDef> items_;
+    std::map<std::string, LocaleTable> locales_;
 
     // Fast lookup indices
     std::unordered_map<std::string, size_t> facilityTypeIndex_;

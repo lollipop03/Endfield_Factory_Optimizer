@@ -77,10 +77,12 @@ if(EMSCRIPTEN)
         RUNTIME_OUTPUT_DIRECTORY "${WASM_OUTPUT_DIR}"
     )
 
+    file(GLOB ENDFIELD_LANG_FILES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/data/lang/*.json")
     set_property(TARGET endfield_wasm APPEND PROPERTY LINK_DEPENDS
         "${CMAKE_SOURCE_DIR}/data/facilities.json"
         "${CMAKE_SOURCE_DIR}/data/items.json"
         "${CMAKE_SOURCE_DIR}/data/recipes.json"
+        ${ENDFIELD_LANG_FILES}
     )
 
     set(WASM_LINK_OPTIONS

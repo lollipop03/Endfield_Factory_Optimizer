@@ -114,8 +114,17 @@ public:
             });
         }
 
+        json locales = json::object();
+        for (const auto& [lang, table] : gd.getLocales()) {
+            locales[lang] = {
+                {"facilities", table.facilities},
+                {"items", table.items}
+            };
+        }
+
         json out = {
             {"facilities", std::move(facilities)},
+            {"locales", std::move(locales)},
             {"constants", {
                 {"pylonId", PYLON_ID},
                 {"xiranitePylonId", XIRANITE_PYLON_ID},

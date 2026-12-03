@@ -93,8 +93,21 @@ async function main() {
 
     const subPac = catalog.facilities.find((f) => f.id === 'ITEM_PORT_SP_HUB_1');
     assert.ok(subPac, 'PAC facility should exist');
+    assert.equal(subPac.displayName, 'Protocol Automation-Core (PAC)', 'PAC English displayName should load from data/lang/en.json');
     assert.equal(subPac.inputPorts.length, 14, 'PAC should have 14 input ports');
     assert.equal(subPac.outputPorts.length, 6, 'PAC should have 6 output ports');
+
+    // Verify embedded localization tables (en, ko, ja, zh-Hans, zh-Hant) keyed by uppercase IDs
+    for (const code of ['en', 'ko', 'ja', 'zh-Hans', 'zh-Hant']) {
+      assert.ok(catalog.locales && catalog.locales[code], `Expected ${code} locale in catalog`);
+      assert.equal(Object.keys(catalog.locales[code].facilities).length, 50, `Expected 50 ${code} facility translations`);
+      assert.equal(Object.keys(catalog.locales[code].items).length, 210, `Expected 210 ${code} item translations`);
+    }
+    assert.equal(catalog.locales.ko.facilities.ITEM_PORT_FURNANCE_1, '정련로');
+    assert.equal(catalog.locales.ja.facilities.ITEM_PORT_FURNANCE_1, '精錬炉');
+    assert.equal(catalog.locales['zh-Hans'].facilities.ITEM_PORT_FURNANCE_1, '精炼炉');
+    assert.equal(catalog.locales['zh-Hant'].facilities.ITEM_PORT_FURNANCE_1, '精煉爐');
+    assert.equal(catalog.locales.ko.items.ITEM_ORIGINIUM_ORE, '오리지늄 광물');
 
     const crucible = catalog.facilities.find((f) => f.id === 'ITEM_PORT_MIX_POOL_1');
     assert.ok(crucible, 'Reactor Crucible should exist');

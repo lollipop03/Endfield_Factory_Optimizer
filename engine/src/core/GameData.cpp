@@ -1,15 +1,38 @@
-/** 
- * @file GameData.cpp 
- * @brief Loads facility types, recipes, and items from JSON data files.
+/**
+ * @file GameData.cpp
+ * @brief Loads facility types, recipes, items, and localized display names from JSON data files.
  */
 #include "core/GameData.h"
 #include <nlohmann/json.hpp>
+#include <cctype>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 
 using json = nlohmann::json;
 
 namespace {
+
+std::string toUpperAscii(const std::string& value) {
+    std::string out = value;
+    for (char& ch : out) {
+        ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+    }
+    return out;
+}
+
+void parseStringMap(const json& obj, const char* key, std::unordered_map<std::string, std::string>& dest) {
+    if (!obj.contains(key) || !obj[key].is_object()) return;
+    const auto& mapObj = obj[key];
+    dest.reserve(mapObj.size());
+    for (auto it = mapObj.begin(); it != mapObj.end(); ++it) {
+        if (!it.value().is_string()) continue;
+        const std::string val = it.value().get<std::string>();
+        if (!val.empty()) {
+            dest[toUpperAscii(it.key())] = val;
+        }
+    }
+}
 
 std::vector<Port> parsePortArray(const json& obj, const char* key, TransportKind kind) {
     std::vector<Port> ports;
@@ -78,6 +101,84 @@ std::vector<const Recipe*> GameData::getRecipesForFacility(const std::string& fa
         }
     }
     return result;
+}
+
+std::string GameData::getFacilityDisplayName(const std::string& id, const std::string& lang) const {
+    const std::string upperId = toUpperAscii(id);
+    if (auto locIt = locales_.find(lang); locIt != locales_.end()) {
+        if (auto nameIt = locIt->second.facilities.find(upperId); nameIt != locIt->second.facilities.end()) {
+            return nameIt->second;
+        }
+    }
+    if (lang != "en") {
+        if (auto enIt = locales_.find("en"); enIt != locales_.end()) {
+            if (auto nameIt = enIt->second.facilities.find(upperId); nameIt != enIt->second.facilities.end()) {
+                return nameIt->second;
+            }
+        }
+    }
+    if (const auto* ft = getFacilityType(upperId); ft != nullptr && !ft->displayName.empty()) {
+        return ft->displayName;
+    }
+    return id;
+}
+
+std::string GameData::getItemDisplayName(const std::string& id, const std::string& lang) const {
+    const std::string upperId = toUpperAscii(id);
+    if (auto locIt = locales_.find(lang); locIt != locales_.end()) {
+        if (auto nameIt = locIt->second.items.find(upperId); nameIt != locIt->second.items.end()) {
+            return nameIt->second;
+        }
+    }
+    if (lang != "en") {
+        if (auto enIt = locales_.find("en"); enIt != locales_.end()) {
+            if (auto nameIt = enIt->second.items.find(upperId); nameIt != enIt->second.items.end()) {
+                return nameIt->second;
+            }
+        }
+    }
+    if (const auto* item = getItem(upperId); item != nullptr && !item->displayName.empty()) {
+        return item->displayName;
+    }
+    return id;
+}
+
+void GameData::loadTranslations() {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path langDir("data/lang");
+    if (!fs::exists(langDir, ec) || !fs::is_directory(langDir, ec)) {
+        return;
+    }
+
+    for (const auto& entry : fs::directory_iterator(langDir, ec)) {
+        if (ec) break;
+        if (!entry.is_regular_file(ec) || entry.path().extension() != ".json") continue;
+
+        std::ifstream f_lang(entry.path());
+        if (!f_lang.is_open()) continue;
+
+        json j = json::parse(f_lang);
+        LocaleTable table;
+        parseStringMap(j, "facilities", table.facilities);
+        parseStringMap(j, "items", table.items);
+        locales_[entry.path().stem().string()] = std::move(table);
+    }
+
+    // Populate default English displayName fields from data/lang/en.json when available.
+    if (auto enIt = locales_.find("en"); enIt != locales_.end()) {
+        const auto& en = enIt->second;
+        for (auto& ft : facilityTypes_) {
+            if (auto nameIt = en.facilities.find(toUpperAscii(ft.id)); nameIt != en.facilities.end()) {
+                ft.displayName = nameIt->second;
+            }
+        }
+        for (auto& it : items_) {
+            if (auto nameIt = en.items.find(toUpperAscii(it.id)); nameIt != en.items.end()) {
+                it.displayName = nameIt->second;
+            }
+        }
+    }
 }
 
 void GameData::loadData() {
@@ -261,10 +362,13 @@ void GameData::loadData() {
             }
         }
 
+        loadTranslations();
+
         std::cout << "Loaded game data: "
                   << facilityTypes_.size() << " facilities, "
                   << recipes_.size() << " recipes, "
-                  << items_.size() << " items\n";
+                  << items_.size() << " items, "
+                  << locales_.size() << " locales\n";
 
     } catch (const json::parse_error& e) {
         std::cerr << "ERROR: JSON parse error while loading game data: " << e.what() << "\n";
