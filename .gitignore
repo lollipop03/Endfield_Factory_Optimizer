@@ -50,6 +50,9 @@ cmake-build-*/
 # --- Doxygen Documentation ---
 docs/doxygen/
 
+# --- Typst Paper ---
+docs/paper/
+
 # --- External Libraries ---
 vendor/
 !vendor/.gitkeep
