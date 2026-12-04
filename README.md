@@ -11,7 +11,7 @@ Factory layout optimizer for **Arknights: Endfield** blueprints, with a WebAssem
 
 ## Quick Start
 
-### Web GUI (Emscripten SDK + Node.js 20+)
+### Web GUI (Emscripten SDK + Node.js 22+)
 ```bash
 npm run build:wasm        # or npm run build:wasm:threads (requires COOP/COEP headers)
 npm run web:install
@@ -31,7 +31,7 @@ Optional legacy desktop GUI (Raylib + Dear ImGui): `npm run build:native-gui` â†
 All build, test, lint, and benchmark commands are defined in [package.json](package.json):
 
 ```bash
-python3 scripts/sync_game_data.py --check
+npm run check:data        # Validate data/*.json, data/lang/*.json, and facility PNG icons
 npm run test:engine       # C++ unit tests (use test:asan / test:tsan for sanitizers)
 npm run test:wasm         # WASM + embedded data & asset smoke test
 npm run web:lint && npm run web:test && npm run web:typecheck && npm run web:build

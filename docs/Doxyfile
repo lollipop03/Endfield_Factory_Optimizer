@@ -7,7 +7,7 @@
 DOXYFILE_ENCODING      = UTF-8
 PROJECT_NAME           = "Endfield Factory Optimizer"
 PROJECT_NUMBER         = 1.0
-PROJECT_BRIEF          = "Factory layout optimization using Simulated Annealing and Linear Programming"
+PROJECT_BRIEF          = "Factory layout optimization using Simulated Annealing, LP compaction, and dual-layer A* routing"
 OUTPUT_DIRECTORY       = docs/doxygen
 CREATE_SUBDIRS         = NO
 OUTPUT_LANGUAGE        = English
@@ -65,13 +65,10 @@ FILE_PATTERNS          = *.h \
 RECURSIVE              = YES
 EXCLUDE                = build/ \
                          vendor/ \
-                         .cache/ \
-                         .git/ \
-                         .agents/
+                         .git/
 EXCLUDE_SYMLINKS       = NO
 EXCLUDE_PATTERNS       = */build/* \
                          */vendor/* \
-                         */.cache/* \
                          */.git/*
 EXAMPLE_PATH           = 
 EXAMPLE_PATTERNS       = 
@@ -118,7 +115,6 @@ HTML_EXTRA_FILES       =
 HTML_COLORSTYLE_HUE    = 220
 HTML_COLORSTYLE_SAT    = 100
 HTML_COLORSTYLE_GAMMA  = 80
-HTML_TIMESTAMP         = YES
 HTML_DYNAMIC_SECTIONS  = YES
 HTML_INDEX_NUM_ENTRIES = 100
 GENERATE_DOCSET        = NO
