@@ -154,6 +154,13 @@ describe('domain/i18n', () => {
       expect(dict.formatStatusNote({ kind: 'exported' }).length).toBeGreaterThan(0);
       expect(dict.formatStatusNote({ kind: 'exportFailed' }).length).toBeGreaterThan(0);
       expect(dict.formatStatusNote({ kind: 'cleared' }).length).toBeGreaterThan(0);
+      expect(dict.diagnosticsSummary(2)).toContain('2');
+      for (const label of Object.values(dict.diagnosticLabels)) {
+        expect(label.trim().length).toBeGreaterThan(0);
+      }
+      for (const hint of Object.values(dict.diagnosticHints)) {
+        expect(hint.trim().length).toBeGreaterThan(0);
+      }
     }
   });
 });

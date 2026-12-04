@@ -729,6 +729,62 @@ void testGameDataLocalization() {
     std::cout << "[PASS] testGameDataLocalization (" << locales.size() << " locales)\n";
 }
 
+void testLayoutDiagnostics() {
+    // 1. Valley IV: overlap, OOB, unpowered, illegal region facility, invalid Valley IO
+    IOLineConfig valley;
+    valley.region = RegionMode::ValleyIV;
+    valley.lengths[IOLineConfig::DIR_N] = 10;
+
+    std::vector<FacilityNode> vNodes = {
+        makeFacilityNode(1, "ITEM_PORT_FURNANCE_1", 1, 1, 0),    // overlaps node 2, unpowered
+        makeFacilityNode(2, "ITEM_PORT_GRINDER_1", 2, 1, 0),     // overlaps node 1, unpowered
+        makeFacilityNode(3, "ITEM_PORT_SHAPER_1", 18, 1, 0),     // OOB (18+3 > 20), unpowered
+        makeFacilityNode(4, "ITEM_PORT_MIX_POOL_1", 1, 10, 0),   // wolongOnly in Valley IV, unpowered
+        makeFacilityNode(5, "ITEM_PORT_UNLOADER_1", 4, 8, 0),    // detached from North IO line
+    };
+    const auto vDiag = OptimizerGeometry::analyzeLayoutDiagnostics(vNodes, 20, 20, &valley, nullptr);
+    CHECK_EQ(vDiag.overlappingNodeIds.size(), 2u);
+    CHECK_EQ(vDiag.oobNodeIds.size(), 1u);
+    CHECK_EQ(vDiag.oobNodeIds[0], 3);
+    CHECK_EQ(vDiag.illegalRegionNodeIds.size(), 1u);
+    CHECK_EQ(vDiag.illegalRegionNodeIds[0], 4);
+    CHECK_EQ(vDiag.invalidValleyIONodeIds.size(), 1u);
+    CHECK_EQ(vDiag.invalidValleyIONodeIds[0], 5);
+    CHECK_EQ(vDiag.unpoweredNodeIds.size(), 4u);
+
+    // 2. Wolong: active vs disconnected bus, unattached loader, mis-docked pump, over-range conduit
+    IOLineConfig wolong;
+    wolong.region = RegionMode::Wolong;
+    wolong.waterSides = {false, false, false, true}; // West only
+    wolong.maxBusPorts = 1;
+    wolong.maxBusSections = 12;
+
+    std::vector<FacilityNode> wNodes = {
+        makeFacilityNode(10, DEPOT_BUS_PORT_ID, 0, 0, 0),        // active bus port (4x4)
+        makeFacilityNode(11, DEPOT_BUS_SECTION_ID, 4, 0, 90),    // connected bus section (8x4)
+        makeFacilityNode(12, DEPOT_BUS_SECTION_ID, 15, 0, 90),   // disconnected bus section
+        makeFacilityNode(13, UNLOADER_ID, 15, 10, 0),            // unattached loader
+        makeFacilityNode(14, PUMP_1_ID, 2, 12, 0),               // interior pump (not docked outside West)
+        makeFacilityNode(15, PIPE_LOADER_1_ID, 0, 14, 0),        // conduit inlet
+        makeFacilityNode(16, PIPE_UNLOADER_1_ID, 350, 14, 0),    // conduit outlet (> 300m + OOB)
+        makeFacilityNode(17, XIRANITE_PYLON_ID, 6, 6, 0),        // powers nearby buildings
+    };
+    std::vector<LogicNet> wNets = {
+        LogicNet{15, 16, "", -1, -1, TransportKind::UndergroundConduit},
+    };
+    const auto wDiag = OptimizerGeometry::analyzeLayoutDiagnostics(wNodes, 24, 20, &wolong, &wNets);
+    CHECK_EQ(wDiag.activeBusNodeIds.size(), 2u);
+    CHECK_EQ(wDiag.invalidBusNodeIds.size(), 2u); // disconnected section 12 + unattached loader 13
+    CHECK_EQ(wDiag.invalidWaterNodeIds.size(), 1u);
+    CHECK_EQ(wDiag.invalidWaterNodeIds[0], 14);
+    CHECK_EQ(wDiag.invalidConduitNetIndices.size(), 1u);
+    CHECK_EQ(wDiag.invalidConduitNetIndices[0], 0);
+    // Exterior pump is OOB-exempt even when mis-docked, while node 16 at x=350 is OOB.
+    CHECK_EQ(wDiag.oobNodeIds.size(), 1u);
+    CHECK_EQ(wDiag.oobNodeIds[0], 16);
+    std::cout << "[PASS] testLayoutDiagnostics\n";
+}
+
 } // namespace
 
 int main() {
@@ -749,6 +805,7 @@ int main() {
     testFastInProgressCompactsSlack();
     testGameDataV15AndTransportPorts();
     testGameDataLocalization();
+    testLayoutDiagnostics();
     testTransportIsolationAndConnectionValidation();
     testPipeOverBeltDualLayerRouting();
     testMixedBeltAndPipeLPCompaction();
