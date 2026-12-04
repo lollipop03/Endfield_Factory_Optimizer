@@ -57,8 +57,7 @@ WARN_AS_ERROR          = NO
 #---------------------------------------------------------------------------
 
 INPUT                  = engine/src/ \
-                         README.md \
-                         docs/file_summaries.md
+                         README.md
 INPUT_ENCODING         = UTF-8
 FILE_PATTERNS          = *.h \
                          *.cpp \

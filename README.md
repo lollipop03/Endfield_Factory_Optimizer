@@ -1,126 +1,49 @@
 # Endfield Factory Optimizer
 
-Factory layout optimizer for **Arknights: Endfield** blueprints, with GUI and headless modes.
+Factory layout optimizer for **Arknights: Endfield** blueprints, with a WebAssembly browser GUI and headless C++17 CLI.
 
-## Key features
+## Features
 
-- Simulated Annealing (single-threaded and multi-threaded) for layout optimization
-- Optional LP compaction and A* routing refinement
-- GUI mode for interactive iteration and headless mode for automation/CI
-- JSON import/export pipeline for layout persistence
-- Automated C++ engine unit tests, WASM smoke tests, and timed optimization benchmarks
+- **Optimization**: Single-threaded (`CompactorSA`) and multi-threaded (`CompactorMT`) Simulated Annealing, constraint-aware LP compaction (`CompactorLP`), and dual-layer A* belt/pipe routing (`Router`).
+- **Regions & Transport**: Valley IV (N/W Depot IO lines) and Wolong / Wuling (Depot Bus graph, exterior water docking, water/gas pipes, underground conduits).
+- **Web GUI**: Interactive React + TypeScript + HTML5 Canvas editor powered by an Emscripten WASM Web Worker, with 50 official facility PNG icons and 5 UI/game languages (`EN`, `한국어`, `日本語`, `简体中文`, `繁體中文`).
+- **Automation**: Headless JSON import/export CLI, C++ unit/sanitizer suites, WASM smoke tests, and timed benchmarks.
 
-## Quick start
+## Quick Start
 
-### Build (Native Desktop GUI + CLI, Release)
+### Web GUI (Emscripten SDK + Node.js 20+)
 ```bash
-cmake --preset native-gui
-cmake --build --preset native-gui -j
-```
-
-### Build (Debug with verbose logging)
-```bash
-cmake --preset debug
-cmake --build --preset debug -j
-```
-
-### Build (Headless CLI only, no Raylib/OpenGL dependencies)
-```bash
-cmake --preset headless
-cmake --build --preset headless -j
-# or: npm run build:cli
-```
-
-### Build & Run Web GUI (TypeScript + WebAssembly)
-Requires [Emscripten SDK (`emsdk`)](https://emscripten.org/) and Node.js 20+:
-```bash
-# 1. Compile C++ optimizer core to WebAssembly (outputs to web/generated/wasm/)
-npm run build:wasm
-
-# 2. Install web dependencies and run dev server or production build
+npm run build:wasm        # or npm run build:wasm:threads (requires COOP/COEP headers)
 npm run web:install
-npm run web:dev
-# npm run web:build
+npm run web:dev           # or npm run web:build
 ```
 
-Optional pthreads MT-SA build (requires COOP/COEP HTTP headers):
+### Headless CLI (C++17 + CMake 3.20+)
 ```bash
-npm run build:wasm:threads
-```
-
-### Run
-```bash
-# Native GUI mode
-./build/native-gui/Endfield_Factory_Optimizer
-
-# Headless optimization
+npm run build:cli
 ./build/headless/Endfield_Factory_Optimizer --headless --input layout.json --output result.json
 ```
 
-## Validation
+Optional legacy desktop GUI (Raylib + Dear ImGui): `npm run build:native-gui` → `./build/native-gui/Endfield_Factory_Optimizer`.
 
-Run the C++ engine unit tests, sanitizer suites (ASan+UBSan and TSan), WASM smoke test, timed optimization benchmarks (`tests/benchmarks/cases.json`), and native CLI large-scale ST vs. MT-SA benchmarks (`tests/benchmarks/scale-cases.json`, 32–50 facilities):
+## Validation & Docs
 
-```bash
-npm run test:engine
-npm run test:asan
-npm run test:tsan
-npm run test:wasm
-npm run web:lint
-npm run web:test
-npm run benchmark:full
-npm run benchmark:scale
-```
-
-## Release notes
-
-### Linux package (tar.gz)
-```bash
-# Use build/headless/Endfield_Factory_Optimizer for a headless-only package
-tar czvf Endfield_Factory_Optimizer-vX.Y.Z-linux.tar.gz \
-  build/native-gui/Endfield_Factory_Optimizer data/ README.md LICENSE
-```
-
-### Windows executable (.exe)
-Build on Windows (recommended) or cross-compile with `mingw-w64`, then package:
+All build, test, lint, and benchmark commands are defined in [package.json](package.json):
 
 ```bash
-zip -r Endfield_Factory_Optimizer-vX.Y.Z-windows.zip \
-  Endfield_Factory_Optimizer.exe data/ README.md LICENSE
+python3 scripts/sync_game_data.py --check
+npm run test:engine       # C++ unit tests (use test:asan / test:tsan for sanitizers)
+npm run test:wasm         # WASM + embedded data & asset smoke test
+npm run web:lint && npm run web:test && npm run web:typecheck && npm run web:build
+npm run benchmark:full    # Timed WASM + native CLI round-trip benchmarks
+npm run benchmark:scale   # 32–50 facility native ST vs. MT-SA benchmarks
 ```
 
-### Automated multi-platform releases (GitHub Actions)
-The workflow **`.github/workflows/cmake-multi-platform.yml`** builds Linux, Windows (`.exe`), and macOS artifacts automatically.
+- **API Docs**: Run `npm run docs:generate` (requires `doxygen`, optional `graphviz`) and open `docs/doxygen/html/index.html`.
+- **Releases**: Pushing a `vX.Y.Z` tag triggers `.github/workflows/cmake-multi-platform.yml` for Linux, Windows, and macOS packages.
+- **Project Docs**: [CHANGELOG.md](CHANGELOG.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 
-Create and push a version tag to publish release assets:
+## Data Sources & License
 
-```bash
-git tag vX.Y.Z
-git push origin vX.Y.Z
-```
-
-## Documentation
-
-- **[Changelog](CHANGELOG.md)** - Release history and Semantic Versioning policy
-- **[Contributing Guide](CONTRIBUTING.md)** - Commits, code style, and pull request checklist
-- **[Code of Conduct](CODE_OF_CONDUCT.md)** - Community standards and expected behavior
-- **[File Summaries](docs/file_summaries.md)** - Overview of project files
-- **[Doxygen Guide](docs/doxygen_guide.md)** - API documentation generation
-
-Generate API docs:
-```bash
-npm run docs:generate
-# or: ./docs/generate_docs.sh
-```
-
-Then open `docs/doxygen/html/index.html`.
-
-## Data Sources & Disclaimer
-
-- Static game data in `data/` (`facilities.json`, `items.json`, `recipes.json`, `lang/*.json`) and isometric facility PNG icons in `web/public/images/facilities/` are synchronized via `scripts/sync_game_data.py` from community sources [`EnKAD (enkad.enka.network)`](https://enkad.enka.network/) (facility PNG icons), [`JamboChen/endfield-calc`](https://github.com/JamboChen/endfield-calc) (items, recipes, locales, fallback facility PNGs — MIT License), and [`rmxlinux/EndfieldData`](https://github.com/rmxlinux/EndfieldData) (facility, logistics, power, and i18n tables — no upstream repository license declared). Validate local data and asset integrity with `python3 scripts/sync_game_data.py --check`.
-- This repository's MIT License applies to the original source code; underlying *Arknights: Endfield* game data, names, and trademarks belong to Hypergryph / Gryphline. This is an **unofficial fan-made project** and is not affiliated with, endorsed by, or associated with Hypergryph or Gryphline.
-
-## License
-
-This project is licensed under the **MIT License**.  
-See [LICENSE](LICENSE) for the full text and reuse terms.
+- Game tables (`data/`) and facility PNG icons (`web/public/images/facilities/`) are synced via `scripts/sync_game_data.py` from [EnKAD (`enkad.enka.network`)](https://enkad.enka.network/) (facility PNG icons), [`JamboChen/endfield-calc`](https://github.com/JamboChen/endfield-calc) (items, recipes, locales, fallback PNG — MIT License), and [`rmxlinux/EndfieldData`](https://github.com/rmxlinux/EndfieldData) (building, logistics, power, and i18n tables — no upstream license declared).
+- Source code is licensed under the [MIT License](LICENSE). *Arknights: Endfield* game data, icons, names, and trademarks belong to Hypergryph / Gryphline. This is an **unofficial fan-made project**.
