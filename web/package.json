@@ -9,9 +9,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "lint": "npm --prefix .. run web:lint",
-    "test": "vitest run",
-    "test:wasm": "node ../tests/wasm/verify-wasm.mjs",
-    "benchmark": "node ../tests/benchmarks/run-benchmarks.mjs"
+    "test": "vitest run"
   },
   "dependencies": {
     "react": "^19.0.0",
