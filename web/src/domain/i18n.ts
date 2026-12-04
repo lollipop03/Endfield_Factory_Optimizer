@@ -1,3 +1,4 @@
+import type { StarterPresetId } from './starterPresets';
 import type { CatalogLocales, FacilityType } from './types';
 
 export type Language = 'en' | 'ko' | 'ja' | 'zh-Hans' | 'zh-Hant';
@@ -19,6 +20,12 @@ export type StatusNoteState =
   | { kind: 'parseFailed'; filename: string }
   | { kind: 'exportFailed' }
   | { kind: 'exported' }
+  | { kind: 'pngExported'; filename: string }
+  | { kind: 'pngExportFailed' }
+  | { kind: 'sharedCopied' }
+  | { kind: 'sharedUrlReady' }
+  | { kind: 'shareFailed' }
+  | { kind: 'shareLinkInvalid' }
   | { kind: 'cleared' };
 
 export interface UiMessages {
@@ -71,8 +78,12 @@ export interface UiMessages {
   sectionFileProject: string;
   importJson: string;
   exportJson: string;
+  exportPng: string;
+  shareLink: string;
   clearLayout: string;
   clearLayoutTooltip: string;
+  loadPresetPlaceholder: string;
+  presetLabels: Record<StarterPresetId, string>;
   sectionTargetBox: string;
   width: string;
   height: string;
@@ -180,8 +191,16 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     sectionFileProject: 'File & Project',
     importJson: 'Import JSON',
     exportJson: 'Export JSON',
+    exportPng: 'Export PNG',
+    shareLink: 'Share Link',
     clearLayout: 'Clear',
     clearLayoutTooltip: 'Start a blank layout',
+    loadPresetPlaceholder: 'Load starter example...',
+    presetLabels: {
+      valley_starter: 'Valley IV — Starter (7n / 5e)',
+      valley_dual_line: 'Valley IV — Branch & Filling (10n / 8e)',
+      wolong_fluid: 'Wolong — Fluid & Conduit (7n / 4e)',
+    },
     sectionTargetBox: 'Target Box',
     width: 'Width',
     height: 'Height',
@@ -239,6 +258,18 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
           return 'Failed to export layout JSON';
         case 'exported':
           return 'Exported layout.json';
+        case 'pngExported':
+          return `Exported ${note.filename}`;
+        case 'pngExportFailed':
+          return 'Failed to export PNG image';
+        case 'sharedCopied':
+          return 'Shareable blueprint link copied to clipboard';
+        case 'sharedUrlReady':
+          return 'Updated URL bar with shareable blueprint link';
+        case 'shareFailed':
+          return 'Failed to generate shareable link';
+        case 'shareLinkInvalid':
+          return 'Shared blueprint link is invalid or corrupted';
         case 'cleared':
           return 'Cleared layout';
       }
@@ -300,8 +331,16 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     sectionFileProject: '파일 및 프로젝트',
     importJson: 'JSON 불러오기',
     exportJson: 'JSON 내보내기',
+    exportPng: 'PNG 내보내기',
+    shareLink: '링크 공유',
     clearLayout: '초기화',
     clearLayoutTooltip: '빈 레이아웃으로 시작',
+    loadPresetPlaceholder: '예제 레이아웃 불러오기...',
+    presetLabels: {
+      valley_starter: '4번 협곡 — 스타터 (7시설 / 5연결)',
+      valley_dual_line: '4번 협곡 — 분기/충진 라인 (10시설 / 8연결)',
+      wolong_fluid: '무릉 — 유체/매립 파이프 (7시설 / 4연결)',
+    },
     sectionTargetBox: '목표 영역',
     width: '너비',
     height: '높이',
@@ -359,6 +398,18 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
           return '레이아웃 JSON 내보내기 실패';
         case 'exported':
           return 'layout.json 내보냄';
+        case 'pngExported':
+          return `${note.filename} 이미지 내보냄`;
+        case 'pngExportFailed':
+          return 'PNG 이미지 내보내기 실패';
+        case 'sharedCopied':
+          return '공유 링크를 클립보드에 복사했습니다';
+        case 'sharedUrlReady':
+          return '주소창에 공유 링크가 반영되었습니다';
+        case 'shareFailed':
+          return '공유 링크 생성 실패';
+        case 'shareLinkInvalid':
+          return '공유된 블루프린트 링크가 올바르지 않습니다';
         case 'cleared':
           return '레이아웃 초기화됨';
       }
@@ -420,8 +471,16 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     sectionFileProject: 'ファイル / プロジェクト',
     importJson: 'JSON 読込',
     exportJson: 'JSON 保存',
+    exportPng: 'PNG 保存',
+    shareLink: 'リンク共有',
     clearLayout: 'クリア',
     clearLayoutTooltip: '空のレイアウトから開始',
+    loadPresetPlaceholder: 'サンプルレイアウトを読み込む...',
+    presetLabels: {
+      valley_starter: '四号谷地 — スターター (7施設 / 5接続)',
+      valley_dual_line: '四号谷地 — 分岐・充填ライン (10施設 / 8接続)',
+      wolong_fluid: '武陵 — 流体・地下配管 (7施設 / 4接続)',
+    },
     sectionTargetBox: '目標領域',
     width: '幅',
     height: '高さ',
@@ -479,6 +538,18 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
           return 'レイアウト JSON の書き出しに失敗しました';
         case 'exported':
           return 'layout.json を書き出しました';
+        case 'pngExported':
+          return `${note.filename} を書き出しました`;
+        case 'pngExportFailed':
+          return 'PNG 画像の書き出しに失敗しました';
+        case 'sharedCopied':
+          return '共有リンクをクリップボードにコピーしました';
+        case 'sharedUrlReady':
+          return 'URL バーに共有リンクを設定しました';
+        case 'shareFailed':
+          return '共有リンクの作成に失敗しました';
+        case 'shareLinkInvalid':
+          return '共有リンクの形式が正しくありません';
         case 'cleared':
           return 'レイアウトをクリアしました';
       }
@@ -540,8 +611,16 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     sectionFileProject: '文件与项目',
     importJson: '导入 JSON',
     exportJson: '导出 JSON',
+    exportPng: '导出 PNG',
+    shareLink: '分享链接',
     clearLayout: '清空',
     clearLayoutTooltip: '新建空白布局',
+    loadPresetPlaceholder: '加载示例布局...',
+    presetLabels: {
+      valley_starter: '四号谷地 — 入门示例（7设施 / 5连线）',
+      valley_dual_line: '四号谷地 — 分流灌装线（10设施 / 8连线）',
+      wolong_fluid: '武陵 — 流体与暗管（7设施 / 4连线）',
+    },
     sectionTargetBox: '目标区域',
     width: '宽度',
     height: '高度',
@@ -599,6 +678,18 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
           return '导出布局 JSON 失败';
         case 'exported':
           return '已导出 layout.json';
+        case 'pngExported':
+          return `已导出 ${note.filename}`;
+        case 'pngExportFailed':
+          return '导出 PNG 图片失败';
+        case 'sharedCopied':
+          return '已复制分享链接到剪贴板';
+        case 'sharedUrlReady':
+          return '已在地址栏生成分享链接';
+        case 'shareFailed':
+          return '生成分享链接失败';
+        case 'shareLinkInvalid':
+          return '分享链接无效或已损坏';
         case 'cleared':
           return '已清空布局';
       }
@@ -660,8 +751,16 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     sectionFileProject: '檔案與專案',
     importJson: '匯入 JSON',
     exportJson: '匯出 JSON',
+    exportPng: '匯出 PNG',
+    shareLink: '分享連結',
     clearLayout: '清空',
     clearLayoutTooltip: '建立空白佈局',
+    loadPresetPlaceholder: '載入範例佈局...',
+    presetLabels: {
+      valley_starter: '四號谷地 — 入門範例（7設施 / 5連線）',
+      valley_dual_line: '四號谷地 — 分流灌裝線（10設施 / 8連線）',
+      wolong_fluid: '武陵 — 流體與暗管（7設施 / 4連線）',
+    },
     sectionTargetBox: '目標區域',
     width: '寬度',
     height: '高度',
@@ -719,6 +818,18 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
           return '匯出佈局 JSON 失敗';
         case 'exported':
           return '已匯出 layout.json';
+        case 'pngExported':
+          return `已匯出 ${note.filename}`;
+        case 'pngExportFailed':
+          return '匯出 PNG 圖片失敗';
+        case 'sharedCopied':
+          return '已複製分享連結到剪貼簿';
+        case 'sharedUrlReady':
+          return '已在網址列產生分享連結';
+        case 'shareFailed':
+          return '產生分享連結失敗';
+        case 'shareLinkInvalid':
+          return '分享連結無效或已損毀';
         case 'cleared':
           return '已清空佈局';
       }

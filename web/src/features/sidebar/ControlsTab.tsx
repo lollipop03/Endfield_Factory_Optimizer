@@ -1,11 +1,13 @@
 import { useRef, type ChangeEvent } from 'react';
 import {
+  STARTER_PRESETS,
   UI_MESSAGES,
   type Catalog,
   type Language,
   type OptimizerOptions,
   type OptimizerStats,
   type SessionState,
+  type StarterPresetId,
 } from '@/domain';
 
 export interface ControlsTabProps {
@@ -20,6 +22,9 @@ export interface ControlsTabProps {
   statusNote: string | null;
   onImportJson: (jsonText: string, filename: string) => void;
   onExportJson: () => void;
+  onExportPng: () => void;
+  onShareLink: () => void;
+  onLoadPreset: (presetId: StarterPresetId) => void;
   onClearLayout: () => void;
   onGridChange: (patch: { width?: number; height?: number }) => void;
   onOptionsChange: (patch: Partial<OptimizerOptions>) => void;
@@ -45,6 +50,9 @@ export function ControlsTab({
   statusNote,
   onImportJson,
   onExportJson,
+  onExportPng,
+  onShareLink,
+  onLoadPreset,
   onClearLayout,
   onGridChange,
   onOptionsChange,
@@ -128,6 +136,33 @@ export function ControlsTab({
           {t.clearLayout}
         </button>
       </div>
+      <div className="btn-row">
+        <button type="button" className="btn" disabled={optimizing} onClick={onExportPng}>
+          {t.exportPng}
+        </button>
+        <button type="button" className="btn" disabled={optimizing} onClick={onShareLink}>
+          {t.shareLink}
+        </button>
+      </div>
+      <select
+        className="preset-select"
+        aria-label={t.loadPresetPlaceholder}
+        disabled={optimizing}
+        value=""
+        onChange={(e) => {
+          const presetId = e.target.value as StarterPresetId | '';
+          if (presetId) onLoadPreset(presetId);
+        }}
+      >
+        <option value="" disabled>
+          {t.loadPresetPlaceholder}
+        </option>
+        {STARTER_PRESETS.map((preset) => (
+          <option key={preset.id} value={preset.id}>
+            {t.presetLabels[preset.id]}
+          </option>
+        ))}
+      </select>
       {statusNote && <div className="status-note">{statusNote}</div>}
 
       {/* Target Box */}

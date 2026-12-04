@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createOptimizerBackend, type OptimizerBackend } from '@/engine';
 import { FactoryCanvas } from '@/features/canvas/FactoryCanvas';
+import { exportLayoutToPng } from '@/features/canvas/exportPng';
 import { isExternalFluidExtractorType } from '@/features/canvas/viewportGeometry';
 import { Sidebar } from '@/features/sidebar/Sidebar';
 import {
+  decodeLayoutFromShareHash,
   detectInitialLanguage,
+  encodeLayoutToShareHash,
+  findStarterPreset,
   persistLanguage,
+  SHARE_HASH_PREFIX,
   UI_MESSAGES,
   type Catalog,
   type Language,
@@ -14,6 +19,7 @@ import {
   type OptimizerStats,
   type RegionMode,
   type SessionState,
+  type StarterPresetId,
   type StatusNoteState,
   type WolongConfigUpdate,
 } from '@/domain';
@@ -93,12 +99,36 @@ export default function App() {
 
     backend
       .init()
-      .then(({ catalog: loadedCatalog, state }) => {
+      .then(async ({ catalog: loadedCatalog, state }) => {
         if (disposed) return;
         setCatalog(loadedCatalog);
         setStepsPerBatch(loadedCatalog.defaults.stepsPerFrame);
         setThreadCount(loadedCatalog.defaults.defaultThreads);
         applyFullState(state, true);
+
+        const hash = window.location.hash;
+        if (hash.startsWith(SHARE_HASH_PREFIX)) {
+          const decoded = await decodeLayoutFromShareHash(hash);
+          if (disposed) return;
+          if (!decoded) {
+            setStatusNote({ kind: 'shareLinkInvalid' });
+            return;
+          }
+          const loaded = await backend.loadLayoutJson(decoded);
+          if (disposed) return;
+          if (loaded.ok) {
+            applyFullState(loaded.state, true);
+            setFitTrigger((n) => n + 1);
+            setStatusNote({
+              kind: 'loaded',
+              filename: 'URL',
+              nodes: loaded.state.nodes.length,
+              nets: loaded.state.nets.length,
+            });
+          } else {
+            setStatusNote({ kind: 'shareLinkInvalid' });
+          }
+        }
       })
       .catch((err) => {
         if (disposed) return;
@@ -365,9 +395,67 @@ export default function App() {
     });
   }, []);
 
+  const handleExportPng = useCallback(() => {
+    if (!session || !catalog) return;
+    exportLayoutToPng(session, catalog, lang)
+      .then((filename) => {
+        if (filename) {
+          setStatusNote({ kind: 'pngExported', filename });
+        } else {
+          setStatusNote({ kind: 'pngExportFailed' });
+        }
+      })
+      .catch(() => {
+        setStatusNote({ kind: 'pngExportFailed' });
+      });
+  }, [catalog, lang, session]);
+
+  const handleShareLink = useCallback(() => {
+    backendRef.current
+      ?.exportLayoutJson()
+      .then(async (jsonText) => {
+        if (!jsonText) {
+          setStatusNote({ kind: 'shareFailed' });
+          return;
+        }
+        const hash = await encodeLayoutToShareHash(jsonText);
+        window.history.replaceState(null, '', hash);
+        const shareUrl = window.location.href;
+        if (navigator.clipboard?.writeText) {
+          try {
+            await navigator.clipboard.writeText(shareUrl);
+            setStatusNote({ kind: 'sharedCopied' });
+            return;
+          } catch {
+            // Fall through to URL-bar confirmation if clipboard permission is denied.
+          }
+        }
+        setStatusNote({ kind: 'sharedUrlReady' });
+      })
+      .catch(() => {
+        setStatusNote({ kind: 'shareFailed' });
+      });
+  }, []);
+
+  const handleLoadPreset = useCallback(
+    (presetId: StarterPresetId) => {
+      const preset = findStarterPreset(presetId);
+      if (!preset) return;
+      const presetLabel = UI_MESSAGES[lang].presetLabels[presetId];
+      if (window.location.hash.startsWith(SHARE_HASH_PREFIX)) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+      handleImportJson(JSON.stringify(preset.layout), presetLabel);
+    },
+    [handleImportJson, lang],
+  );
+
   const handleClearLayout = useCallback(() => {
     if (!catalog) return;
     setSelectedNodeId(null);
+    if (window.location.hash.startsWith(SHARE_HASH_PREFIX)) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
     backendRef.current
       ?.initEmpty(catalog.defaults.gridWidth, catalog.defaults.gridHeight)
       .then((state) => {
@@ -451,6 +539,9 @@ export default function App() {
         onWolongConfigChange={handleWolongConfigChange}
         onImportJson={handleImportJson}
         onExportJson={handleExportJson}
+        onExportPng={handleExportPng}
+        onShareLink={handleShareLink}
+        onLoadPreset={handleLoadPreset}
         onClearLayout={handleClearLayout}
         onGridChange={handleGridChange}
         onOptionsChange={handleOptionsChange}

@@ -124,6 +124,26 @@ export class FacilityImageCache {
     return null;
   }
 
+  /** Preloads the specified facility icons and resolves once all finish loading or erroring. */
+  preload(typeIds: Iterable<string>): Promise<void> {
+    if (typeof Image === 'undefined') return Promise.resolve();
+    const pending: Promise<void>[] = [];
+    for (const rawId of typeIds) {
+      const upperId = rawId.toUpperCase();
+      if (!FACILITY_IMAGE_IDS.has(upperId)) continue;
+      this.getLoadedImage(upperId);
+      const entry = this.entries.get(upperId);
+      if (!entry || entry.status !== 'loading') continue;
+      pending.push(
+        new Promise<void>((resolve) => {
+          entry.image.addEventListener('load', () => resolve(), { once: true });
+          entry.image.addEventListener('error', () => resolve(), { once: true });
+        }),
+      );
+    }
+    return Promise.all(pending).then(() => undefined);
+  }
+
   dispose(): void {
     this.listeners.clear();
   }
