@@ -9,6 +9,7 @@ import {
   type OptimizerStats,
   type RegionMode,
   type SessionState,
+  type StarterPresetId,
   type WolongConfigUpdate,
 } from '@/domain';
 import { FacilitiesTab } from './FacilitiesTab';
@@ -36,6 +37,9 @@ export interface SidebarProps {
   onWolongConfigChange: (config: WolongConfigUpdate) => void;
   onImportJson: (jsonText: string, filename: string) => void;
   onExportJson: () => void;
+  onExportPng: () => void;
+  onShareLink: () => void;
+  onLoadPreset: (presetId: StarterPresetId) => void;
   onClearLayout: () => void;
   onGridChange: (patch: { width?: number; height?: number }) => void;
   onOptionsChange: (patch: Partial<OptimizerOptions>) => void;
@@ -150,6 +154,9 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar(pr
             statusNote={props.statusNote}
             onImportJson={props.onImportJson}
             onExportJson={props.onExportJson}
+            onExportPng={props.onExportPng}
+            onShareLink={props.onShareLink}
+            onLoadPreset={props.onLoadPreset}
             onClearLayout={props.onClearLayout}
             onGridChange={props.onGridChange}
             onOptionsChange={props.onOptionsChange}
