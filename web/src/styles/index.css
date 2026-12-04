@@ -290,6 +290,17 @@ body,
   flex-shrink: 0;
 }
 
+.facility-thumb {
+  width: 24px;
+  height: 24px;
+  padding: 2px;
+  object-fit: contain;
+  border-radius: 4px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-strong);
+  flex-shrink: 0;
+}
+
 .facility-name {
   flex: 1;
   min-width: 0;

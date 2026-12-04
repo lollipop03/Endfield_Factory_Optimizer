@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import createEndfieldModule from '../../web/generated/wasm/endfield_wasm.js';
+
+const FACILITY_IMAGES_DIR = resolve(
+  fileURLToPath(new URL('../../web/public/images/facilities', import.meta.url)),
+);
 
 /**
  * Verifies physical validity of all routed paths returned by the WASM engine:
@@ -108,6 +115,14 @@ async function main() {
     assert.equal(catalog.locales['zh-Hans'].facilities.ITEM_PORT_FURNANCE_1, '精炼炉');
     assert.equal(catalog.locales['zh-Hant'].facilities.ITEM_PORT_FURNANCE_1, '精煉爐');
     assert.equal(catalog.locales.ko.items.ITEM_ORIGINIUM_ORE, '오리지늄 광물');
+
+    // Verify every facility in the catalog has a corresponding PNG icon in web/public/images/facilities/
+    for (const f of catalog.facilities) {
+      assert.ok(
+        existsSync(resolve(FACILITY_IMAGES_DIR, `${f.id}.png`)),
+        `Missing PNG facility image asset for ${f.id}`,
+      );
+    }
 
     const crucible = catalog.facilities.find((f) => f.id === 'ITEM_PORT_MIX_POOL_1');
     assert.ok(crucible, 'Reactor Crucible should exist');

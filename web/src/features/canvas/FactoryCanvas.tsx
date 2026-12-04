@@ -18,6 +18,7 @@ import {
   type Camera2D,
   type PortHit,
 } from './viewportGeometry';
+import { FacilityImageCache } from './facilityImages';
 import { renderFactoryCanvas, type RenderOverlayState } from './renderer';
 
 export interface FactoryCanvasProps {
@@ -72,6 +73,8 @@ export function FactoryCanvas({
     for (const ft of catalog.facilities) map.set(ft.id, ft);
     return map;
   }, [catalog]);
+
+  const imageCache = useMemo(() => new FacilityImageCache(), []);
 
   // Mutable refs keep 60 FPS canvas interaction & live SA updates completely free of React re-renders
   const sessionRef = useRef<SessionState>(session);
@@ -139,9 +142,10 @@ export function FactoryCanvas({
         facilityMap,
         overlayRef.current,
         langRef.current,
+        imageCache,
       );
     });
-  }, [catalog, facilityMap]);
+  }, [catalog, facilityMap, imageCache]);
 
   const fitCamera = useCallback(() => {
     const { width, height } = sizeRef.current;
@@ -170,6 +174,11 @@ export function FactoryCanvas({
     langRef.current = lang;
     scheduleRender();
   }, [lang, scheduleRender]);
+
+  // Repaint canvas automatically as facility PNG artwork finishes decoding
+  useEffect(() => {
+    return imageCache.subscribe(scheduleRender);
+  }, [imageCache, scheduleRender]);
 
   useEffect(() => {
     if (fitTrigger > 0) {

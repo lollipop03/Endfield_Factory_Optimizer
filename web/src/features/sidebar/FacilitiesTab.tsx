@@ -8,6 +8,7 @@ import {
   type RegionMode,
 } from '@/domain';
 import { getFacilityRgb, rgba } from '@/features/canvas/colors';
+import { getFacilityImageUrl } from '@/features/canvas/facilityImages';
 
 export interface FacilitiesTabProps {
   lang: Language;
@@ -104,6 +105,7 @@ export function FacilitiesTab({
       <div className="facility-list">
         {filtered.map((ft) => {
           const rgb = getFacilityRgb(ft.id);
+          const imageUrl = getFacilityImageUrl(ft.id);
           const name = getFacilityName(ft, lang, locales);
           const blockedInRegion = region === 'valley_iv' && ft.wolongOnly;
           const itemDisabled = disabled || blockedInRegion;
@@ -125,10 +127,23 @@ export function FacilitiesTab({
                   : t.facilitySizeTooltip(name, ft.gridW, ft.gridH)
               }
             >
-              <span
-                className="facility-swatch"
-                style={{ backgroundColor: rgba(rgb, 0.85), borderColor: rgba(rgb, 1) }}
-              />
+              {imageUrl ? (
+                <img
+                  className="facility-thumb"
+                  src={imageUrl}
+                  alt=""
+                  width={24}
+                  height={24}
+                  loading="lazy"
+                  draggable={false}
+                  style={{ borderColor: rgba(rgb, 0.72) }}
+                />
+              ) : (
+                <span
+                  className="facility-swatch"
+                  style={{ backgroundColor: rgba(rgb, 0.85), borderColor: rgba(rgb, 1) }}
+                />
+              )}
               <span className="facility-name">{name}</span>
               {ft.wolongOnly && (
                 <span className={`facility-badge${blockedInRegion ? ' is-locked' : ''}`}>
