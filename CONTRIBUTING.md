@@ -4,7 +4,7 @@ Bug reports, docs fixes, and focused feature/fix PRs are welcome. Use the templa
 
 ## Setup & Validation
 
-See [README.md](README.md) and [package.json](package.json) for build, test, lint, and benchmark scripts. Run the checks relevant to your change before opening a PR (`sync_game_data.py --check`, `test:engine`, `test:wasm`, `web:lint`, `web:test`, `web:typecheck`, `web:build`, `benchmark:full`).
+See [README.md](README.md) and [package.json](package.json) for build, test, lint, and benchmark scripts. Run the checks relevant to your change before opening a PR (`check:data`, `test:engine`, `test:wasm`, `web:lint`, `web:test`, `web:typecheck`, `web:build`, `benchmark:full`).
 
 ## Guidelines
 

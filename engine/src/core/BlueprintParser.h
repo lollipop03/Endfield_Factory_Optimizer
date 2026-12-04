@@ -12,8 +12,7 @@
 
 struct RoutedNet;
 
-// Responsible for generating mock factory layouts and handling file Save/Load (JSON)
-/** @brief Static utility for generating mock layouts and file I/O operations. */
+/** @brief Static utility for JSON layout serialization and file I/O. */
 class BlueprintParser {
 public:
     /** @brief Metric snapshot used for current/best-valid optimizer states. */

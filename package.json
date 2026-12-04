@@ -12,6 +12,7 @@
     "web:lint": "node web/node_modules/eslint/bin/eslint.js --config web/eslint.config.js web/src tests/web",
     "web:test": "npm --prefix web run test",
     "web:build": "npm --prefix web run build",
+    "check:data": "python3 scripts/sync_game_data.py --check",
     "test:lp": "ctest --test-dir build/headless -R CompactorLPTests --output-on-failure",
     "test:engine": "ctest --test-dir build/headless --output-on-failure",
     "test:asan": "cmake --preset headless-asan && cmake --build --preset headless-asan --target endfield_compactor_lp_tests endfield_router_tests -j && ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ctest --test-dir build/headless-asan --output-on-failure",

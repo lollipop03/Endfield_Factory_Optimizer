@@ -23,9 +23,11 @@ A clear and concise description of what you expected to happen.
 **Screenshots**
 If applicable, add screenshots to help explain your problem.
 
-**Desktop (please complete the following information):**
- - OS: [e.g. iOS]
- - Version [e.g. 22]
+**Environment**
+- Mode: [Web GUI / Headless CLI / Legacy Native GUI]
+- OS & Browser (if Web GUI): [e.g. Ubuntu 24.04 + Chrome 131 / Windows 11]
+- Region mode: [Valley IV / Wolong]
+- Commit / Release tag: [e.g. `main` or `v1.0.0-b`]
 
 **Additional context**
-Add any other context about the problem here.
+Attach the input `layout.json` or CLI command if applicable.

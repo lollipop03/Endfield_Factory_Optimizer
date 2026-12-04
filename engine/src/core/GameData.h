@@ -149,10 +149,6 @@ static constexpr const char* GAS_PUMP_1_ID = "ITEM_PORT_GAS_PUMP_1";
     return isBeltLogisticsJunctionType(typeId) || isPipeLogisticsJunctionType(typeId);
 }
 
-[[nodiscard]] inline bool isLogisticsType(const std::string& typeId) {
-    return isLogisticsJunctionType(typeId) || isBridgeType(typeId);
-}
-
 [[nodiscard]] inline bool isLoaderOrUnloaderType(const std::string& typeId) {
     return typeId == LOADER_ID || typeId == UNLOADER_ID;
 }

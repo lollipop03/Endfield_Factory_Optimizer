@@ -251,7 +251,6 @@ private:
 
     void refreshStateUnlocked();
     void updateBestStatesUnlocked(const LayoutState& candidate);
-    void perturbRandom();
 
     std::vector<FacilityNode> initialState_;
     std::mt19937 rng_;

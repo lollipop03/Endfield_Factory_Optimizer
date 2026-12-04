@@ -98,9 +98,6 @@ struct WolongAttachmentAnalysis {
 // Spatial Bounds, Overlap, Power & Valley IV IO
 // ============================================================
 
-/** @brief Computes the axis-aligned bounding box enclosing all facility nodes. */
-[[nodiscard]] LayoutBounds calcLayoutBounds(const std::vector<FacilityNode>& nodes);
-
 /** @brief Computes interior layout bounds, excluding exterior-docked Wolong fluid extractors. */
 [[nodiscard]] LayoutBounds calcInteriorLayoutBounds(const std::vector<FacilityNode>& nodes,
                                                     const IOLineConfig* ioCfg);

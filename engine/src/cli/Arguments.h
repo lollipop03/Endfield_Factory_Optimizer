@@ -49,7 +49,6 @@ struct Arguments {
     bool threadsSpecified = false;
     
     // IO Line & Region configuration (overrides JSON)
-    int ioOverride = -1;     // -1: use JSON, 0: deprecated/ignored, 1: enable
     int northIO = -1;        // -1: use JSON, >=0: length [0..80]
     int westIO = -1;         // -1: use JSON, >=0: length [0..80]
     int regionOverride = -1; // -1: use JSON, 0: valley_iv, 1: wolong

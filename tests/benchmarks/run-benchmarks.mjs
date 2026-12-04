@@ -4,6 +4,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import createEndfieldModule from '../../web/generated/wasm/endfield_wasm.js';
+import { checkValleyIOLongSide } from './benchmark-utils.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../..');
@@ -100,23 +101,7 @@ async function main() {
 
       // Check 1: Validity (zero overlap/OOB/unrouted/unpowered/IO penalties + all routes succeeded + long-side Valley IO)
       const allRoutesOk = routedNets.every((r) => r.success);
-      const isWolong = finalState.ioLines?.region === 'wolong';
-      const northLen = finalState.ioLines?.lengths?.[1] ?? 0;
-      const westLen = finalState.ioLines?.lengths?.[3] ?? 0;
-      let ioLongSideOk = true;
-      if (!isWolong && (northLen > 0 || westLen > 0)) {
-        for (const n of finalState.nodes) {
-          if (n.typeId !== 'ITEM_PORT_LOADER_1' && n.typeId !== 'ITEM_PORT_UNLOADER_1') continue;
-          const w = n.rotation === 90 || n.rotation === 270 ? n.baseH : n.baseW;
-          const h = n.rotation === 90 || n.rotation === 270 ? n.baseW : n.baseH;
-          const onNorth = northLen > 0 && n.y === 0 && w >= h && n.x >= 0 && n.x + w <= northLen;
-          const onWest = westLen > 0 && n.x === 0 && h >= w && n.y >= 0 && n.y + h <= westLen;
-          if (!onNorth && !onWest) {
-            ioLongSideOk = false;
-            break;
-          }
-        }
-      }
+      const ioLongSideOk = checkValleyIOLongSide(finalState);
       const isValid = Boolean(stats.isValid) && allRoutesOk && ioLongSideOk;
 
       // Check 2: Box size <= benchmark (area + optional width/height bounds)
