@@ -12,24 +12,6 @@
 
 namespace OptimizerGeometry {
 
-LayoutBounds calcLayoutBounds(const std::vector<FacilityNode>& nodes) {
-    LayoutBounds bounds;
-    if (nodes.empty()) return bounds;
-
-    bounds.minX = nodes[0].x;
-    bounds.minY = nodes[0].y;
-    bounds.maxX = nodes[0].x + nodes[0].getW();
-    bounds.maxY = nodes[0].y + nodes[0].getH();
-
-    for (const auto& n : nodes) {
-        bounds.minX = std::min(bounds.minX, n.x);
-        bounds.minY = std::min(bounds.minY, n.y);
-        bounds.maxX = std::max(bounds.maxX, n.x + n.getW());
-        bounds.maxY = std::max(bounds.maxY, n.y + n.getH());
-    }
-    return bounds;
-}
-
 LayoutBounds calcInteriorLayoutBounds(const std::vector<FacilityNode>& nodes,
                                       const IOLineConfig* ioCfg) {
     LayoutBounds bounds;

@@ -86,22 +86,6 @@ void CompactorSA::runBatch(int stepsPerFrame) {
     }
 }
 
-void CompactorSA::perturbRandom() {
-    if (!stWorkerSynced_) {
-        std::shared_lock<std::shared_mutex> lock(stateMutex_);
-        stWorkerState_.copyFrom(currentState);
-        stWorkerState_.portCache.clear();
-        stWorkerSynced_ = true;
-    }
-
-    const bool accepted = perturbLocal(stWorkerState_, temperature, rng_);
-    if (accepted) {
-        std::unique_lock<std::shared_mutex> lock(stateMutex_);
-        currentState.copyFrom(stWorkerState_);
-        updateBestStatesUnlocked(currentState);
-    }
-}
-
 bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localRng,
                                RouteCache* routeCacheOverride,
                                bool syncRoutingOut) {

@@ -1,4 +1,4 @@
-/** @file BlueprintParser.cpp - Facility layout serialization and mock generation logic. */
+/** @file BlueprintParser.cpp - Facility layout JSON serialization and deserialization. */
 #include "core/BlueprintParser.h"
 #include "core/GameData.h"
 #include "optimizer/Router.h"

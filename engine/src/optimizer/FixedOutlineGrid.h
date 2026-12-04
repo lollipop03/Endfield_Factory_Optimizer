@@ -71,20 +71,4 @@ public:
         if (bottomEdge > height) penalty += (bottomEdge - height);
         return penalty;
     }
-
-    /**
-     * @brief Checks if all nodes fit completely within grid bounds.
-     * @param nodes Vector of facility nodes to check
-     * @return true if all nodes are fully contained within [0, width) x [0, height)
-     */
-    [[nodiscard]] bool fitsAllNodes(const std::vector<FacilityNode>& nodes) const {
-        for (const auto& n : nodes) {
-            if (n.x < 0 || n.y < 0 || 
-                n.x + n.getW() > width || 
-                n.y + n.getH() > height) {
-                return false;
-            }
-        }
-        return true;
-    }
 };

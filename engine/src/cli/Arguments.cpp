@@ -102,12 +102,6 @@ Arguments parseArguments(int argc, char* argv[]) {
                 std::cerr << "WARNING: Invalid threads value, using default\n";
             }
         }
-        else if (arg == "--enable-io") {
-            args.ioOverride = 1;
-        }
-        else if (arg == "--disable-io") {
-            args.ioOverride = 0;
-        }
         else if (arg == "--north-io" && i + 1 < argc) {
             try {
                 args.northIO = std::stoi(argv[++i]);
@@ -189,8 +183,6 @@ void printHelp() {
     std::cout << "  --disable-dynamic-ports   Disable dynamic port routing\n";
     std::cout << "  --threads N               Use MT-SA with N threads (default: 0 = ST-SA in headless; GUI default: "
               << DEFAULT_GUI_THREADS << ")\n";
-    std::cout << "  --enable-io               Kept for compatibility (IO constraints are always enabled)\n";
-    std::cout << "  --disable-io              Deprecated/ignored (IO constraints are always enabled)\n";
     std::cout << "  --north-io N              Set North IO line length [" << MIN_IO_LENGTH << ".." << MAX_IO_LENGTH
               << "] (overrides JSON)\n";
     std::cout << "  --west-io N               Set West IO line length [" << MIN_IO_LENGTH << ".." << MAX_IO_LENGTH
