@@ -6,7 +6,7 @@ Factory layout optimizer for **Arknights: Endfield** blueprints, with a WebAssem
 
 - **Optimization**: Single-threaded (`CompactorSA`) and multi-threaded (`CompactorMT`) Simulated Annealing, constraint-aware LP compaction (`CompactorLP`), and dual-layer A* belt/pipe routing (`Router`).
 - **Regions & Transport**: Valley IV (N/W Depot IO lines) and Wolong / Wuling (Depot Bus graph, exterior water docking, water/gas pipes, underground conduits).
-- **Web GUI**: Interactive React + TypeScript + HTML5 Canvas editor powered by an Emscripten WASM Web Worker, with 50 official facility PNG icons and 5 UI/game languages (`EN`, `한국어`, `日本語`, `简体中文`, `繁體中文`).
+- **Web GUI**: Interactive React + TypeScript + HTML5 Canvas editor powered by an Emscripten WASM Web Worker, with 50 official facility PNG icons, 5 UI/game languages (`EN`, `한국어`, `日本語`, `简体中文`, `繁體中文`), built-in starter examples, shareable URL links (`#layout=...`), and PNG blueprint export.
 - **Automation**: Headless JSON import/export CLI, C++ unit/sanitizer suites, WASM smoke tests, and timed benchmarks.
 
 ## Quick Start
@@ -40,6 +40,7 @@ npm run benchmark:scale   # 32–50 facility native ST vs. MT-SA benchmarks
 ```
 
 - **API Docs**: Run `npm run docs:generate` (requires `doxygen`, optional `graphviz`) and open `docs/doxygen/html/index.html`.
+- **Web Deployment**: Pushes to `main` automatically publish `web/dist` via `.github/workflows/web-wasm.yml` (`deploy-pages` job; enable **Settings → Pages → Source: GitHub Actions**).
 - **Releases**: Pushing a `vX.Y.Z` tag triggers `.github/workflows/cmake-multi-platform.yml` for Linux, Windows, and macOS packages.
 - **Project Docs**: [CHANGELOG.md](CHANGELOG.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 
