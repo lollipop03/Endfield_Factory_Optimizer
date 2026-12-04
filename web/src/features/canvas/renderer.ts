@@ -11,6 +11,7 @@ import {
   type SessionState,
 } from '@/domain';
 import { getFacilityRgb, rgba } from './colors';
+import type { FacilityImageCache } from './facilityImages';
 import {
   CELL_SIZE,
   getConduitSocketCenter,
@@ -46,6 +47,7 @@ export function renderFactoryCanvas(
   facilityMap: Map<string, FacilityType>,
   overlay: RenderOverlayState,
   lang: Language = 'en',
+  imageCache?: FacilityImageCache,
 ): void {
   ctx.save();
   ctx.fillStyle = '#19191e';
@@ -76,10 +78,10 @@ export function renderFactoryCanvas(
   if (showRoutes) {
     drawRoutes(ctx, state);
   }
-  drawFacilities(ctx, nodes, state.ioLines, catalog, facilityMap, overlay, lang);
+  drawFacilities(ctx, nodes, state.ioLines, catalog, facilityMap, overlay, lang, imageCache);
 
   if (overlay.dragPreview) {
-    drawDragPreview(ctx, overlay.dragPreview, facilityMap);
+    drawDragPreview(ctx, overlay.dragPreview, facilityMap, imageCache);
   }
 
   ctx.restore();
@@ -271,6 +273,29 @@ function computeActiveWolongBusIds(
   return active;
 }
 
+function drawFacilityArtwork(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  px: number,
+  py: number,
+  w: number,
+  h: number,
+  padX: number,
+  padTop: number,
+  padBottom: number,
+): void {
+  const natW = img.naturalWidth || 128;
+  const natH = img.naturalHeight || 128;
+  const availW = Math.max(4, w - padX * 2);
+  const availH = Math.max(4, h - padTop - padBottom);
+  const scale = Math.min(availW / natW, availH / natH);
+  const drawW = natW * scale;
+  const drawH = natH * scale;
+  const cx = px + padX + availW / 2;
+  const cy = py + padTop + availH / 2;
+  ctx.drawImage(img, cx - drawW / 2, cy - drawH / 2, drawW, drawH);
+}
+
 function drawFacilities(
   ctx: CanvasRenderingContext2D,
   nodes: FacilityNode[],
@@ -279,6 +304,7 @@ function drawFacilities(
   facilityMap: Map<string, FacilityType>,
   overlay: RenderOverlayState,
   lang: Language,
+  imageCache?: FacilityImageCache,
 ): void {
   const { constants } = catalog;
   const activeBusIds =
@@ -312,9 +338,23 @@ function drawFacilities(
     const h = getNodeHeight(n) * CELL_SIZE;
     const rgb = getFacilityRgb(n.typeId);
     const selected = overlay.selectedNodeId === n.id;
+    const img = imageCache?.getLoadedImage(n.typeId) ?? null;
+    const showLabelBar = w >= CELL_SIZE * 2 && h >= CELL_SIZE * 2;
+    const labelBarH = img && showLabelBar ? 14 : 0;
 
-    ctx.fillStyle = rgba(rgb, 0.7);
-    ctx.fillRect(px, py, w, h);
+    if (img) {
+      // Dark chassis with subtle facility-color tint lets transparent artwork pop clearly
+      ctx.fillStyle = 'rgba(26, 29, 38, 0.9)';
+      ctx.fillRect(px, py, w, h);
+      ctx.fillStyle = rgba(rgb, 0.22);
+      ctx.fillRect(px, py, w, h);
+
+      const pad = w <= CELL_SIZE || h <= CELL_SIZE ? 2 : 5;
+      drawFacilityArtwork(ctx, img, px, py, w, h, pad, pad, pad + labelBarH);
+    } else {
+      ctx.fillStyle = rgba(rgb, 0.7);
+      ctx.fillRect(px, py, w, h);
+    }
 
     ctx.strokeStyle = selected ? '#ffffff' : rgba(rgb, 1);
     ctx.lineWidth = selected ? 2.5 : 1.5;
@@ -442,9 +482,19 @@ function drawFacilities(
       ctx.restore();
     }
 
-    // Label (skip verbose labels on tiny 1x1 logistics blocks)
+    // Label (compact bottom caption bar over loaded artwork; centered text on fallback boxes)
     const label = getFacilityNameById(n.typeId, lang, facilityMap, catalog.locales);
-    if (w >= CELL_SIZE * 2) {
+    if (img) {
+      if (showLabelBar) {
+        ctx.fillStyle = 'rgba(15, 18, 24, 0.78)';
+        ctx.fillRect(px + 1, py + h - labelBarH - 1, w - 2, labelBarH);
+        ctx.fillStyle = '#f1f5f9';
+        ctx.font = '600 9.5px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, px + w / 2, py + h - labelBarH / 2 - 0.5, w - 6);
+      }
+    } else if (w >= CELL_SIZE * 2) {
       ctx.fillStyle = '#ffffff';
       ctx.font = '600 10px system-ui, sans-serif';
       ctx.textAlign = 'center';
@@ -643,6 +693,7 @@ function drawDragPreview(
   ctx: CanvasRenderingContext2D,
   preview: { typeId: string; gx: number; gy: number },
   facilityMap: Map<string, FacilityType>,
+  imageCache?: FacilityImageCache,
 ): void {
   const ft = facilityMap.get(preview.typeId);
   if (!ft) return;
@@ -654,6 +705,16 @@ function drawDragPreview(
 
   ctx.fillStyle = rgba(rgb, 0.28);
   ctx.fillRect(px, py, w, h);
+
+  const img = imageCache?.getLoadedImage(preview.typeId) ?? null;
+  if (img) {
+    ctx.save();
+    ctx.globalAlpha = 0.78;
+    const pad = w <= CELL_SIZE || h <= CELL_SIZE ? 2 : 5;
+    drawFacilityArtwork(ctx, img, px, py, w, h, pad, pad, pad);
+    ctx.restore();
+  }
+
   ctx.strokeStyle = rgba(rgb, 0.95);
   ctx.lineWidth = 2.2;
   ctx.strokeRect(px, py, w, h);

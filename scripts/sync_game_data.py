@@ -5,9 +5,10 @@ and rmxlinux/EndfieldData (FactoryBuildingTable, logistics tables, power pole
 tables, I18nTextTable_*).
 
 Usage:
-  python3 scripts/sync_game_data.py              # fetch upstream & update data/*.json + data/lang/*.json
-  python3 scripts/sync_game_data.py --sync-lang  # fetch upstream locales for existing data/*.json only
-  python3 scripts/sync_game_data.py --check      # validate existing data/*.json + data/lang/*.json only
+  python3 scripts/sync_game_data.py                # fetch upstream & update data/*.json + data/lang/*.json
+  python3 scripts/sync_game_data.py --sync-lang    # fetch upstream locales for existing data/*.json only
+  python3 scripts/sync_game_data.py --sync-images  # fetch upstream facility PNG icons into web/public/images/facilities/
+  python3 scripts/sync_game_data.py --check        # validate existing data/*.json, data/lang/*.json, and facility images
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import argparse
 import json
 import re
 import sys
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -23,9 +25,11 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = REPO_ROOT / "data"
 LANG_DIR = DATA_DIR / "lang"
+FACILITY_IMAGES_DIR = REPO_ROOT / "web" / "public" / "images" / "facilities"
 
 ENDFIELD_CALC_RAW = "https://raw.githubusercontent.com/JamboChen/endfield-calc/master/"
 ENDFIELD_DATA_RAW = "https://raw.githubusercontent.com/rmxlinux/EndfieldData/main/TableCfg/"
+ENKAD_ITEMICON_RAW = "https://enkad.enka.network/img/itemicon/"
 
 # (output locale code / endfield-calc locale dir, EndfieldData I18nTextTable suffix)
 SUPPORTED_LOCALES: tuple[tuple[str, str], ...] = (
@@ -465,14 +469,78 @@ def validate_data(
             assert isinstance(name, str) and name.strip(), f"Empty item name for {lang_code}.{iid}"
 
 
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+
+
+def fetch_bytes(url: str) -> bytes | None:
+    req = urllib.request.Request(url, headers={"User-Agent": "EndfieldFactoryOptimizer/1.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return resp.read()
+    except urllib.error.HTTPError as err:
+        if err.code == 404:
+            return None
+        raise
+
+
+def sync_facility_images(facilities: list[dict[str, Any]]) -> tuple[int, int]:
+    rev = fetch_json(ENDFIELD_DATA_RAW + "FactoryBuildingItemReverseTable.json")
+    item_to_bid = {
+        entry["itemId"].upper(): bid
+        for bid, entry in rev.items()
+        if isinstance(entry, dict) and entry.get("itemId")
+    }
+    FACILITY_IMAGES_DIR.mkdir(parents=True, exist_ok=True)
+    from_enkad = 0
+    from_calc = 0
+    missing: list[str] = []
+    for fac in facilities:
+        fid = str(fac["id"]).upper()
+        png_bytes = fetch_bytes(ENKAD_ITEMICON_RAW + f"{fid.lower()}.png")
+        if png_bytes and png_bytes.startswith(PNG_MAGIC):
+            (FACILITY_IMAGES_DIR / f"{fid}.png").write_bytes(png_bytes)
+            from_enkad += 1
+            continue
+        bid = item_to_bid.get(fid)
+        if bid:
+            png_bytes = fetch_bytes(ENDFIELD_CALC_RAW + f"public/images/facilities/{bid}.png")
+            if png_bytes and png_bytes.startswith(PNG_MAGIC):
+                (FACILITY_IMAGES_DIR / f"{fid}.png").write_bytes(png_bytes)
+                from_calc += 1
+                continue
+        missing.append(fid)
+    assert not missing, f"Failed to fetch PNG icons for facilities: {missing}"
+    return from_enkad, from_calc
+
+
+def validate_facility_images(facilities: list[dict[str, Any]]) -> int:
+    missing: list[str] = []
+    invalid: list[str] = []
+    for fac in facilities:
+        fid = str(fac["id"]).upper()
+        png_path = FACILITY_IMAGES_DIR / f"{fid}.png"
+        if not png_path.is_file() or png_path.stat().st_size == 0:
+            missing.append(fid)
+        elif not png_path.read_bytes().startswith(PNG_MAGIC):
+            invalid.append(fid)
+    assert not missing, f"Missing PNG facility images under {FACILITY_IMAGES_DIR}: {missing}"
+    assert not invalid, f"Invalid (non-PNG) facility images under {FACILITY_IMAGES_DIR}: {invalid}"
+    return len(facilities)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Sync or validate Endfield JSON game data and locales.")
     group = parser.add_mutually_exclusive_group()
-    group.add_argument("--check", action="store_true", help="Validate local data/*.json and data/lang/*.json.")
+    group.add_argument("--check", action="store_true", help="Validate local data/*.json, data/lang/*.json, and images.")
     group.add_argument(
         "--sync-lang",
         action="store_true",
         help="Fetch upstream translations into data/lang/*.json for the existing local data/*.json.",
+    )
+    group.add_argument(
+        "--sync-images",
+        action="store_true",
+        help="Fetch upstream facility PNG icons into web/public/images/facilities/.",
     )
     args = parser.parse_args()
 
@@ -482,10 +550,21 @@ def main() -> int:
         recipes = json.loads((DATA_DIR / "recipes.json").read_text(encoding="utf-8"))
         locales = load_local_locales()
         validate_data(facilities, items, recipes, locales)
+        png_count = validate_facility_images(facilities)
         lang_list = ", ".join(sorted(locales.keys()))
         print(
             f"[OK] Validated {len(facilities)} facilities, {len(items)} items, "
-            f"{len(recipes)} recipes, {len(locales)} locales ({lang_list})"
+            f"{len(recipes)} recipes, {len(locales)} locales ({lang_list}), "
+            f"{png_count} PNG facility images"
+        )
+        return 0
+
+    if args.sync_images:
+        facilities = json.loads((DATA_DIR / "facilities.json").read_text(encoding="utf-8"))
+        from_enkad, from_calc = sync_facility_images(facilities)
+        print(
+            f"[OK] Synced {from_enkad + from_calc} PNG facility images "
+            f"({from_enkad} enkad.enka.network, {from_calc} endfield-calc) in {FACILITY_IMAGES_DIR}"
         )
         return 0
 

@@ -117,7 +117,7 @@ Then open `docs/doxygen/html/index.html`.
 
 ## Data Sources & Disclaimer
 
-- Static game data in `data/` (`facilities.json`, `items.json`, `recipes.json`) is synchronized via `scripts/sync_game_data.py` from community repositories [`JamboChen/endfield-calc`](https://github.com/JamboChen/endfield-calc) (items, recipes, locales — MIT License) and [`rmxlinux/EndfieldData`](https://github.com/rmxlinux/EndfieldData) (facility, logistics, and power tables — no upstream repository license declared). Validate local data integrity with `python3 scripts/sync_game_data.py --check`.
+- Static game data in `data/` (`facilities.json`, `items.json`, `recipes.json`, `lang/*.json`) and isometric facility PNG icons in `web/public/images/facilities/` are synchronized via `scripts/sync_game_data.py` from community sources [`EnKAD (enkad.enka.network)`](https://enkad.enka.network/) (facility PNG icons), [`JamboChen/endfield-calc`](https://github.com/JamboChen/endfield-calc) (items, recipes, locales, fallback facility PNGs — MIT License), and [`rmxlinux/EndfieldData`](https://github.com/rmxlinux/EndfieldData) (facility, logistics, power, and i18n tables — no upstream repository license declared). Validate local data and asset integrity with `python3 scripts/sync_game_data.py --check`.
 - This repository's MIT License applies to the original source code; underlying *Arknights: Endfield* game data, names, and trademarks belong to Hypergryph / Gryphline. This is an **unofficial fan-made project** and is not affiliated with, endorsed by, or associated with Hypergryph or Gryphline.
 
 ## License

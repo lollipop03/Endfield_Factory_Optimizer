@@ -72,13 +72,14 @@ engine/
     └── native-gui/          # Optional legacy Raylib + Dear ImGui UI
 
 web/                         # TypeScript + React + HTML5 Canvas Web GUI (Vite + Web Worker)
+├── public/images/facilities/ # Static facility PNG icons (50 official isometric PNGs)
 ├── generated/wasm/          # (gitignored) Compiled Emscripten JS/WASM artifacts
 └── src/
     ├── app/                 # App shell
     ├── domain/              # Pure TS models, port geometry, live-frame state transforms, and i18n
     ├── engine/              # Typed Worker RPC protocol, backend interface, Web Worker & WASM types
     ├── features/
-    │   ├── canvas/          # FactoryCanvas, HTML5 2D renderer, viewport geometry, colors
+    │   ├── canvas/          # FactoryCanvas, HTML5 2D renderer, viewport geometry, colors, facilityImages
     │   └── sidebar/         # Sidebar, FacilitiesTab, IOLinesTab, ControlsTab
     └── styles/              # Application CSS
 
@@ -86,7 +87,7 @@ data/                        # Shared immutable game data (facilities, items, re
 tests/
 ├── engine/                  # C++ unit tests (TestAssert.h, CompactorLPTests.cpp, RouterTests.cpp, CTest)
 ├── wasm/                    # Automated WASM smoke tests (verify-wasm.mjs)
-├── web/                     # Vitest pure TypeScript unit tests (geometry.test.ts, i18n.test.ts, stateTransforms.test.ts, viewportGeometry.test.ts)
+├── web/                     # Vitest pure TypeScript unit tests (facilityImages, geometry, i18n, stateTransforms, viewportGeometry)
 └── benchmarks/              # Router microbenchmark, WASM suite & native scale suite (RouterBenchmark.cpp, cases.json, run-benchmarks.mjs, scale-cases.json, run-scale-benchmarks.mjs)
 docs/                        # Doxyfile, generate_docs.sh, and project documentation
 ```
