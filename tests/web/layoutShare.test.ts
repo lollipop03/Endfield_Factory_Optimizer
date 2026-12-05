@@ -58,6 +58,54 @@ describe('domain/layoutShare', () => {
     expect(decoded).toBe(compact);
   });
 
+  it('preserves pinned facility flags across compaction and share hash round-trip', async () => {
+    const pinnedLayoutJson = JSON.stringify({
+      nodes: [
+        {
+          id: 0,
+          typeId: 'ITEM_PORT_UNLOADER_1',
+          baseW: 3,
+          baseH: 1,
+          x: 1,
+          y: 0,
+          rotation: 0,
+          recipeId: '',
+          pinned: true,
+        },
+        {
+          id: 1,
+          typeId: 'ITEM_PORT_FURNANCE_1',
+          baseW: 3,
+          baseH: 3,
+          x: 1,
+          y: 4,
+          rotation: 0,
+          recipeId: '',
+          pinned: false,
+        },
+      ],
+      nets: [
+        { srcId: 0, dstId: 1, itemId: 'manual_link', srcPortIdx: 0, dstPortIdx: 0, transport: 'conveyor' },
+      ],
+      ioLines: { enabled: true, region: 'valley_iv', lengths: [0, 20, 0, 20, 0, 0, 0, 0, 0] },
+      optimizerState: {
+        hasState: true,
+        currentState: { gridWidth: 24, gridHeight: 18, energy: 420, isValid: true },
+      },
+    });
+
+    const compact = JSON.parse(compactLayoutJsonForShare(pinnedLayoutJson));
+    expect(compact.nodes[0].pinned).toBe(true);
+    expect(compact.nodes[1].pinned).toBe(false);
+
+    const hash = await encodeLayoutToShareHash(pinnedLayoutJson);
+    const decoded = await decodeLayoutFromShareHash(hash);
+    expect(decoded).not.toBeNull();
+    const parsed = JSON.parse(decoded!);
+    expect(parsed.nodes[0].pinned).toBe(true);
+    expect(parsed.nodes[1].pinned).toBe(false);
+  });
+
   it('returns null for absent, malformed, or corrupted hashes', async () => {
     expect(await decodeLayoutFromShareHash('')).toBeNull();
     expect(await decodeLayoutFromShareHash('#other=abc')).toBeNull();

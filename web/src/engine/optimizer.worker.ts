@@ -131,6 +131,11 @@ async function handleCommand(cmd: WorkerCommand): Promise<unknown> {
       requireOptimizer().removeFacility(cmd.nodeId);
       return readFullState(true);
     }
+    case 'setFacilityPinned': {
+      stopLoop();
+      requireOptimizer().setFacilityPinned(cmd.nodeId, cmd.pinned);
+      return readFullState(true);
+    }
     case 'addConnection': {
       stopLoop();
       requireOptimizer().addConnection(

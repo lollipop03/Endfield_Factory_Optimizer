@@ -25,6 +25,7 @@ export interface OptimizerBackend {
   moveFacility(nodeId: number, gx: number, gy: number): Promise<SessionState>;
   rotateFacility(nodeId: number): Promise<SessionState>;
   removeFacility(nodeId: number): Promise<SessionState>;
+  setFacilityPinned(nodeId: number, pinned: boolean): Promise<SessionState>;
   addConnection(
     srcNodeId: number,
     srcPortIdx: number,

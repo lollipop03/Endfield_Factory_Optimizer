@@ -224,6 +224,15 @@ export default function App() {
     [applyFullState],
   );
 
+  const handleTogglePinFacility = useCallback(
+    (nodeId: number, pinned: boolean) => {
+      backendRef.current
+        ?.setFacilityPinned(nodeId, pinned)
+        .then((state) => applyFullState(state, true));
+    },
+    [applyFullState],
+  );
+
   const handleAddConnection = useCallback(
     (srcNodeId: number, srcPortIdx: number, dstNodeId: number, dstPortIdx: number) => {
       backendRef.current
@@ -567,6 +576,7 @@ export default function App() {
         onMoveFacility={handleMoveFacility}
         onRotateFacility={handleRotateFacility}
         onRemoveFacility={handleRemoveFacility}
+        onTogglePinFacility={handleTogglePinFacility}
         onAddConnection={handleAddConnection}
         onRemoveConnectionsOnPort={handleRemoveConnectionsOnPort}
         onAddConduitLink={handleAddConduitLink}

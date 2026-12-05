@@ -119,6 +119,10 @@ bool evaluateAndAccept(const std::vector<FacilityNode>& candNodes,
             if (n.x == -n.getW() || n.x == best.gridW) {
                 extMinH = std::max(extMinH, n.y + n.getH());
             }
+            if (n.pinned) {
+                if (n.x == best.gridW) extMinW = std::max(extMinW, best.gridW);
+                if (n.y == best.gridH) extMinH = std::max(extMinH, best.gridH);
+            }
             // Reserve 1 inward pipe-entry cell if an East/South pump would redock flush onto a building.
             const auto& outs = n.getWorldOutputs();
             for (const auto& po : outs) {
@@ -337,6 +341,18 @@ int foldEmptyLines(const std::vector<LogicNet>& nets,
         const int lineEnd = (isXAxis ? bounds.maxX : bounds.maxY) - 1;
         if (lineEnd < 0) continue;
 
+        bool hasPinnedBoundaryExtractor = false;
+        if (opts.ioLineConfig && opts.ioLineConfig->isWolong()) {
+            for (const auto& n : best.nodes) {
+                if (!n.pinned || !isExternalFluidExtractorType(n.typeId)) continue;
+                if ((isXAxis && n.x == best.gridW) || (!isXAxis && n.y == best.gridH)) {
+                    hasPinnedBoundaryExtractor = true;
+                    break;
+                }
+            }
+        }
+        if (hasPinnedBoundaryExtractor) continue;
+
         auto isExteriorLockedOnAxis = [&](const FacilityNode& n) {
             if (!isExteriorWaterExtractor(n, opts.ioLineConfig)) return false;
             return isXAxis
@@ -356,6 +372,10 @@ int foldEmptyLines(const std::vector<LogicNet>& nets,
                 const int start = isXAxis ? n.x : n.y;
                 const int size = isXAxis ? n.getW() : n.getH();
                 if (start <= line && line < start + size) {
+                    occupied = true;
+                    break;
+                }
+                if (n.pinned && start > line) {
                     occupied = true;
                     break;
                 }
@@ -410,7 +430,7 @@ int foldEmptyLines(const std::vector<LogicNet>& nets,
             std::vector<FacilityNode> cand = best.nodes;
             bool moved = false;
             for (auto& n : cand) {
-                if (isExteriorLockedOnAxis(n)) continue;
+                if (n.pinned || isExteriorLockedOnAxis(n)) continue;
                 int& axis = isXAxis ? n.x : n.y;
                 int shift = 0;
                 for (int sl : safeLines) {
@@ -449,7 +469,7 @@ int foldEmptyLines(const std::vector<LogicNet>& nets,
             std::vector<FacilityNode> cand = best.nodes;
             bool moved = false;
             for (auto& n : cand) {
-                if (isExteriorLockedOnAxis(n)) continue;
+                if (n.pinned || isExteriorLockedOnAxis(n)) continue;
                 int& axis = isXAxis ? n.x : n.y;
                 if (axis > line) {
                     axis -= 1;

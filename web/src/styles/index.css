@@ -108,6 +108,16 @@ body,
   background: var(--bg-hover);
 }
 
+.hud-btn.is-pinned {
+  background: rgba(12, 74, 110, 0.72);
+  color: #e0f2fe;
+  border-color: #38bdf8;
+}
+
+.hud-btn.is-pinned:hover {
+  background: rgba(14, 116, 144, 0.85);
+}
+
 .hud-hint {
   color: var(--text-muted);
   font-size: 11px;
