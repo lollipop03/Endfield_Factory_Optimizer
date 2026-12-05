@@ -321,7 +321,7 @@ void redockExteriorPumps(std::vector<FacilityNode>& nodes,
                          const IOLineConfig* ioCfg) {
     if (!ioCfg || !ioCfg->isWolong() || (oldW == newW && oldH == newH)) return;
     for (auto& n : nodes) {
-        if (!isExternalFluidExtractorType(n.typeId)) continue;
+        if (n.pinned || !isExternalFluidExtractorType(n.typeId)) continue;
         if (n.x == oldW && newW != oldW) {
             n.x = newW;
             n.invalidatePortCache();
@@ -358,6 +358,12 @@ bool compact1D(std::vector<FacilityNode>& nodes,
         if (isExteriorWaterExtractor(nodes[i], ioCfg) &&
             isValidExteriorWaterDock(nodes[i], gridW, gridH, *ioCfg, &dockSide)) {
             exteriorDockSide[i] = dockSide;
+            if (nodes[i].pinned) {
+                const int coord = isXAxis ? nodes[i].x : nodes[i].y;
+                lp.addLowerBound(i, coord);
+                lp.addUpperBound(i, coord);
+                continue;
+            }
             if (dockSide == IOLineConfig::WATER_W) {
                 if (isXAxis) { lp.addLowerBound(i, -w); lp.addUpperBound(i, -w); }
                 else { lp.addLowerBound(i, 0); if (gridH - h >= 0) lp.addUpperBound(i, gridH - h); }
@@ -376,9 +382,14 @@ bool compact1D(std::vector<FacilityNode>& nodes,
 
         const int dim = isXAxis ? w : h;
         const int coord = isXAxis ? nodes[i].x : nodes[i].y;
-        lp.addLowerBound(i, 0);
-        if (axisMax > 0 && coord >= 0 && coord + dim <= axisMax) {
-            lp.addUpperBound(i, axisMax - dim);
+        if (nodes[i].pinned) {
+            lp.addLowerBound(i, coord);
+            lp.addUpperBound(i, coord);
+        } else {
+            lp.addLowerBound(i, 0);
+            if (axisMax > 0 && coord >= 0 && coord + dim <= axisMax) {
+                lp.addUpperBound(i, axisMax - dim);
+            }
         }
         if (nodes[i].x < 0 || nodes[i].y < 0 ||
             nodes[i].x + w > gridW ||

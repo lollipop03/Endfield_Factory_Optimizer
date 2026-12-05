@@ -60,6 +60,19 @@ bool OptimizerSession::rotateFacility(int nodeId) {
     return false;
 }
 
+bool OptimizerSession::setFacilityPinned(int nodeId, bool pinned) {
+    for (auto& n : nodes) {
+        if (n.id == nodeId) {
+            if (n.pinned == pinned) return true;
+            stopAndJoin();
+            n.pinned = pinned;
+            refreshOptimizer(/*clearBestStates=*/true);
+            return true;
+        }
+    }
+    return false;
+}
+
 bool OptimizerSession::removeFacility(int nodeId) {
     auto it = std::find_if(nodes.begin(), nodes.end(),
                            [nodeId](const FacilityNode& n) { return n.id == nodeId; });

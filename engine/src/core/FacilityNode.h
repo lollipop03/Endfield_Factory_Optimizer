@@ -35,6 +35,9 @@ struct FacilityNode {
     /// IDs of other nodes connected to this one via logic nets
     std::vector<int> connectedNodeIds;
 
+    /// Whether position and rotation are locked during SA/LP optimization
+    bool pinned = false;
+
 private:
     // Port position caching to avoid repeated rotation calculations
     mutable std::vector<Port> cachedWorldInputs;

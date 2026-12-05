@@ -199,7 +199,8 @@ public:
                 {"x", n.x},
                 {"y", n.y},
                 {"rotation", n.rotation},
-                {"recipeId", n.recipeId}
+                {"recipeId", n.recipeId},
+                {"pinned", n.pinned}
             });
         }
 
@@ -328,6 +329,10 @@ public:
 
     bool rotateFacility(int nodeId) {
         return session_.rotateFacility(nodeId);
+    }
+
+    bool setFacilityPinned(int nodeId, bool pinned) {
+        return session_.setFacilityPinned(nodeId, pinned);
     }
 
     bool removeFacility(int nodeId) {
@@ -498,6 +503,7 @@ EMSCRIPTEN_BINDINGS(endfield_wasm) {
         .function("addFacility", &WasmOptimizer::addFacility)
         .function("moveFacility", &WasmOptimizer::moveFacility)
         .function("rotateFacility", &WasmOptimizer::rotateFacility)
+        .function("setFacilityPinned", &WasmOptimizer::setFacilityPinned)
         .function("removeFacility", &WasmOptimizer::removeFacility)
         .function("addConnection", &WasmOptimizer::addConnection)
         .function("removeConnectionsOnPort", &WasmOptimizer::removeConnectionsOnPort)

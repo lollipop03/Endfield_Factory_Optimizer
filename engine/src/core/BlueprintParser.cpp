@@ -23,7 +23,7 @@ NLOHMANN_JSON_SERIALIZE_ENUM(TransportKind, {
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Port, x, y, dx, dy, kind)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(RoutedNet, netIdx, path, success, length, bends, intersections, srcPortIdx, dstPortIdx, transport)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(FacilityNode, id, typeId, baseW, baseH, x, y, rotation, recipeId, connectedNodeIds)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FacilityNode, id, typeId, baseW, baseH, x, y, rotation, recipeId, connectedNodeIds, pinned)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(LogicNet, srcId, dstId, itemId, srcPortIdx, dstPortIdx, transport)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(IOLineConfig, region, enabled, lengths, waterSides, maxBusPorts, maxBusSections)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(BlueprintParser::LayoutStats,

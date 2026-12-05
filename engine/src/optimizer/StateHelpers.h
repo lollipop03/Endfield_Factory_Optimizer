@@ -216,6 +216,9 @@ public:
     /** @brief Rotates an existing facility by 90 degrees clockwise without invalidating best states. */
     bool rotateFacility(int nodeId);
 
+    /** @brief Locks or unlocks a facility's position and rotation during SA/LP optimization. */
+    bool setFacilityPinned(int nodeId, bool pinned);
+
     /** @brief Removes an existing facility and all attached nets, refreshing optimizer. */
     bool removeFacility(int nodeId);
 

@@ -287,7 +287,7 @@ bool CompactorSA::tryAutoShrinkStepLocked(int minGridSize, int alternationPeriod
         // Keep East/South exterior Wolong fluid extractors flush against the shrinking grid edge.
         if (ioLineConfig && ioLineConfig->isWolong()) {
             for (auto& n : currentState.nodes) {
-                if (!isExternalFluidExtractorType(n.typeId)) continue;
+                if (n.pinned || !isExternalFluidExtractorType(n.typeId)) continue;
                 if (shrinkWidth && n.x == originalW) {
                     n.x = grid->width;
                     n.invalidatePortCache();
@@ -348,6 +348,7 @@ bool CompactorSA::tryLPCompactionStep(bool allowShrinkGrid, int minGridSize, int
             mix(static_cast<uint64_t>(static_cast<uint32_t>(n.x)));
             mix(static_cast<uint64_t>(static_cast<uint32_t>(n.y)));
             mix(static_cast<uint64_t>(static_cast<uint32_t>(n.rotation)));
+            mix(static_cast<uint64_t>(n.pinned ? 1u : 0u));
         }
         if (sig == lastLPAttemptSignature_) {
             return false;

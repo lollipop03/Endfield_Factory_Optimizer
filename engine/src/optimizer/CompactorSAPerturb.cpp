@@ -101,8 +101,17 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
     const bool hasGrid = (gridW > 0 && gridH > 0);
     FixedOutlineGrid localGrid = hasGrid ? FixedOutlineGrid(gridW, gridH) : FixedOutlineGrid();
 
-    const int n = (int)state.nodes.size();
+    const int n = static_cast<int>(state.nodes.size());
     if (n == 0) return false;
+
+    std::vector<int> movable;
+    movable.reserve(state.nodes.size());
+    for (int i = 0; i < n; ++i) {
+        if (!state.nodes[i].pinned) {
+            movable.push_back(i);
+        }
+    }
+    if (movable.empty()) return false;
 
     // Ensure worker's incremental router is synchronized with current pre-move layout state.
     RouterOptions routerOpts;
@@ -124,12 +133,24 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
         }
     }
 
-    std::uniform_int_distribution<int> nodeDist(0, n - 1);
+    std::uniform_int_distribution<int> movableDist(0, static_cast<int>(movable.size()) - 1);
     std::uniform_int_distribution<int> actionDist(0, 2);
     int action = actionDist(localRng);
 
-    int idxA = nodeDist(localRng);
-    int idxB = nodeDist(localRng);
+    const int movablePosA = movableDist(localRng);
+    const int idxA = movable[movablePosA];
+    int idxB = idxA;
+
+    if (action == 0) {
+        if (movable.size() < 2) {
+            action = 2; // Fall back to MOVE when fewer than two nodes are movable
+        } else {
+            std::uniform_int_distribution<int> otherDist(0, static_cast<int>(movable.size()) - 2);
+            int movablePosB = otherDist(localRng);
+            if (movablePosB >= movablePosA) ++movablePosB;
+            idxB = movable[movablePosB];
+        }
+    }
 
     FacilityNode oldNodeA = state.nodes[idxA];
     FacilityNode oldNodeB = state.nodes[idxB];
