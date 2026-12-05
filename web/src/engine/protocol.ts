@@ -20,6 +20,7 @@ export interface WorkerCommandMap {
   moveFacility: { payload: { nodeId: number; gx: number; gy: number }; result: SessionState };
   rotateFacility: { payload: { nodeId: number }; result: SessionState };
   removeFacility: { payload: { nodeId: number }; result: SessionState };
+  setFacilityPinned: { payload: { nodeId: number; pinned: boolean }; result: SessionState };
   addConnection: {
     payload: { srcNodeId: number; srcPortIdx: number; dstNodeId: number; dstPortIdx: number };
     result: SessionState;

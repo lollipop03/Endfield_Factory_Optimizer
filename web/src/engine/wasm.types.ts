@@ -9,6 +9,7 @@ export interface WasmOptimizerHandle {
   moveFacility(nodeId: number, gx: number, gy: number): boolean;
   rotateFacility(nodeId: number): boolean;
   removeFacility(nodeId: number): boolean;
+  setFacilityPinned(nodeId: number, pinned: boolean): boolean;
   addConnection(srcNodeId: number, srcPortIdx: number, dstNodeId: number, dstPortIdx: number): boolean;
   removeConnectionsOnPort(nodeId: number, portIdx: number, isOutput: boolean): boolean;
   addConduitLink(inletNodeId: number, outletNodeId: number): boolean;

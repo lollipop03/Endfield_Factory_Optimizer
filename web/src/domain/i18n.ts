@@ -136,6 +136,10 @@ export interface UiMessages {
   // Canvas & HUD
   fitView: string;
   fitViewTooltip: string;
+  pinFacility: string;
+  unpinFacility: string;
+  pinFacilityTooltip: string;
+  unpinFacilityTooltip: string;
   canvasHudHint: string;
   canvasWaterBand: readonly [string, string, string, string];
   canvasNorthIO: string;
@@ -280,8 +284,12 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     },
     fitView: 'Fit View',
     fitViewTooltip: 'Fit grid to viewport (Space)',
+    pinFacility: 'Pin',
+    unpinFacility: 'Unpin',
+    pinFacilityTooltip: 'Lock selected facility position/rotation during optimization (P)',
+    unpinFacilityTooltip: 'Unlock selected facility for optimization (P)',
     canvasHudHint:
-      'Drag port→port: connect · Right-click: rotate / unlink · Wheel: zoom · R / Del',
+      'Drag port→port: connect · Right-click: rotate / unlink · Wheel: zoom · R / P / Del',
     canvasWaterBand: ['WATER IN (N)', 'WATER (E)', 'WATER IN (S)', 'WATER (W)'],
     canvasNorthIO: 'N-IO',
     canvasWestIO: 'W',
@@ -441,8 +449,12 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     },
     fitView: '화면 맞춤',
     fitViewTooltip: '그리드를 화면에 맞춤 (Space)',
+    pinFacility: '고정',
+    unpinFacility: '고정 해제',
+    pinFacilityTooltip: '최적화 중 선택한 시설의 위치와 회전을 고정합니다 (P)',
+    unpinFacilityTooltip: '선택한 시설의 고정을 해제해 최적화 대상에 포함합니다 (P)',
     canvasHudHint:
-      '포트 드래그: 연결 · 우클릭: 회전 / 연결 해제 · 휠: 확대/축소 · R / Del',
+      '포트 드래그: 연결 · 우클릭: 회전 / 연결 해제 · 휠: 확대/축소 · R / P / Del',
     canvasWaterBand: ['수자원 (북)', '수자원 (동)', '수자원 (남)', '수자원 (서)'],
     canvasNorthIO: '북-IO',
     canvasWestIO: '서',
@@ -602,8 +614,12 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     },
     fitView: '全体表示',
     fitViewTooltip: 'グリッドを画面に合わせる (Space)',
+    pinFacility: '固定',
+    unpinFacility: '固定解除',
+    pinFacilityTooltip: '最適化中に選択した施設の位置と回転を固定します (P)',
+    unpinFacilityTooltip: '選択した施設の固定を解除して最適化対象に戻します (P)',
     canvasHudHint:
-      'ポート間ドラッグ: 接続 · 右クリック: 回転 / 解除 · ホイール: 拡大縮小 · R / Del',
+      'ポート間ドラッグ: 接続 · 右クリック: 回転 / 解除 · ホイール: 拡大縮小 · R / P / Del',
     canvasWaterBand: ['水源 (北)', '水源 (東)', '水源 (南)', '水源 (西)'],
     canvasNorthIO: '北-IO',
     canvasWestIO: '西',
@@ -763,8 +779,12 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     },
     fitView: '适应视图',
     fitViewTooltip: '将网格缩放至视图大小 (Space)',
+    pinFacility: '固定',
+    unpinFacility: '取消固定',
+    pinFacilityTooltip: '优化时锁定选中设施的位置和旋转 (P)',
+    unpinFacilityTooltip: '解锁选中设施以参与优化 (P)',
     canvasHudHint:
-      '拖动端口相连 · 右键：旋转 / 断开 · 滚轮：缩放 · R / Del',
+      '拖动端口相连 · 右键：旋转 / 断开 · 滚轮：缩放 · R / P / Del',
     canvasWaterBand: ['水源 (北)', '水源 (东)', '水源 (南)', '水源 (西)'],
     canvasNorthIO: '北-IO',
     canvasWestIO: '西',
@@ -924,8 +944,12 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     },
     fitView: '適應檢視',
     fitViewTooltip: '將網格縮放至檢視大小 (Space)',
+    pinFacility: '固定',
+    unpinFacility: '取消固定',
+    pinFacilityTooltip: '優化時鎖定選取設施的位置與旋轉 (P)',
+    unpinFacilityTooltip: '解鎖選取設施以參與優化 (P)',
     canvasHudHint:
-      '拖曳連接埠相連 · 右鍵：旋轉 / 斷開 · 滾輪：縮放 · R / Del',
+      '拖曳連接埠相連 · 右鍵：旋轉 / 斷開 · 滾輪：縮放 · R / P / Del',
     canvasWaterBand: ['水源 (北)', '水源 (東)', '水源 (南)', '水源 (西)'],
     canvasNorthIO: '北-IO',
     canvasWestIO: '西',

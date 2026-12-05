@@ -124,6 +124,10 @@ export class WorkerWasmBackend implements OptimizerBackend {
     return this.call({ type: 'removeFacility', nodeId });
   }
 
+  setFacilityPinned(nodeId: number, pinned: boolean): Promise<SessionState> {
+    return this.call({ type: 'setFacilityPinned', nodeId, pinned });
+  }
+
   addConnection(
     srcNodeId: number,
     srcPortIdx: number,

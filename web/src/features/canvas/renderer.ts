@@ -327,6 +327,38 @@ function drawNodeDiagnostics(
   ctx.restore();
 }
 
+function drawPinnedIndicator(
+  ctx: CanvasRenderingContext2D,
+  px: number,
+  py: number,
+  w: number,
+  h: number,
+): void {
+  ctx.save();
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(px + 2, py + 2, Math.max(1, w - 4), Math.max(1, h - 4));
+
+  const tag = 'PIN';
+  ctx.font = '700 8px ui-monospace, SFMono-Regular, Menlo, monospace';
+  const pillW = Math.min(Math.max(12, w - 4), Math.ceil(ctx.measureText(tag).width) + 6);
+  const pillH = 12;
+  const pillX = px + 2;
+  const pillY = py + 2;
+
+  ctx.fillStyle = 'rgba(12, 74, 110, 0.92)';
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 1;
+  ctx.fillRect(pillX, pillY, pillW, pillH);
+  ctx.strokeRect(pillX, pillY, pillW, pillH);
+
+  ctx.fillStyle = '#e0f2fe';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(tag, pillX + pillW / 2, pillY + pillH / 2 + 0.5, Math.max(1, pillW - 3));
+  ctx.restore();
+}
+
 function drawFacilities(
   ctx: CanvasRenderingContext2D,
   nodes: FacilityNode[],
@@ -534,6 +566,10 @@ function drawFacilities(
       ctx.textBaseline = 'middle';
       const labelY = isConduitIn || isConduitOut ? py + Math.min(11, h * 0.22) : py + h / 2;
       ctx.fillText(label, px + w / 2, labelY, w - 6);
+    }
+
+    if (n.pinned) {
+      drawPinnedIndicator(ctx, px, py, w, h);
     }
 
     const nodeIssues = nodeIssuesMap.get(n.id);

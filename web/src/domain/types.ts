@@ -106,6 +106,7 @@ export interface FacilityNode {
   y: number;
   rotation: number;
   recipeId: string;
+  pinned?: boolean;
 }
 
 export interface LogicNet {

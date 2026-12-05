@@ -50,6 +50,7 @@ export interface FactoryCanvasProps {
   onMoveFacility: (nodeId: number, gx: number, gy: number) => void;
   onRotateFacility: (nodeId: number) => void;
   onRemoveFacility: (nodeId: number) => void;
+  onTogglePinFacility: (nodeId: number, pinned: boolean) => void;
   onAddConnection: (srcNodeId: number, srcPortIdx: number, dstNodeId: number, dstPortIdx: number) => void;
   onRemoveConnectionsOnPort: (nodeId: number, portIdx: number, isOutput: boolean) => void;
   onAddConduitLink: (inletNodeId: number, outletNodeId: number) => void;
@@ -72,6 +73,7 @@ export function FactoryCanvas({
   onMoveFacility,
   onRotateFacility,
   onRemoveFacility,
+  onTogglePinFacility,
   onAddConnection,
   onRemoveConnectionsOnPort,
   onAddConduitLink,
@@ -270,11 +272,16 @@ export function FactoryCanvas({
     };
   }, [scheduleRender]);
 
-  // Keyboard shortcuts (Space to fit view, R to rotate selected, Delete/Backspace to remove selected)
+  // Keyboard shortcuts (Space to fit view, R to rotate selected, P to pin/unpin selected, Delete/Backspace to remove selected)
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')
+      ) {
+        return;
+      }
 
       if (event.code === 'Space') {
         event.preventDefault();
@@ -282,6 +289,21 @@ export function FactoryCanvas({
       } else if ((event.key === 'r' || event.key === 'R') && overlayRef.current.selectedNodeId !== null) {
         event.preventDefault();
         onRotateFacility(overlayRef.current.selectedNodeId);
+      } else if (
+        (event.key === 'p' || event.key === 'P') &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey &&
+        overlayRef.current.selectedNodeId !== null &&
+        !sessionRef.current.stats.isOptimizing
+      ) {
+        const node = sessionRef.current.nodes.find(
+          (n) => n.id === overlayRef.current.selectedNodeId,
+        );
+        if (node) {
+          event.preventDefault();
+          onTogglePinFacility(node.id, !node.pinned);
+        }
       } else if (
         (event.key === 'Delete' || event.key === 'Backspace') &&
         overlayRef.current.selectedNodeId !== null
@@ -294,7 +316,7 @@ export function FactoryCanvas({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [fitCamera, onRemoveFacility, onRotateFacility, onSelectNode]);
+  }, [fitCamera, onRemoveFacility, onRotateFacility, onSelectNode, onTogglePinFacility]);
 
   const getLocalCoords = (clientX: number, clientY: number) => {
     const rect = canvasRef.current!.getBoundingClientRect();
@@ -558,6 +580,8 @@ export function FactoryCanvas({
   };
 
   const t = UI_MESSAGES[lang];
+  const selectedNode =
+    selectedNodeId !== null ? session.nodes.find((n) => n.id === selectedNodeId) ?? null : null;
   const inspectedNodeId =
     hoveredIssueNodeId !== null && nodeIssuesMap.has(hoveredIssueNodeId)
       ? hoveredIssueNodeId
@@ -632,6 +656,17 @@ export function FactoryCanvas({
         <button type="button" className="hud-btn" onClick={fitCamera} title={t.fitViewTooltip}>
           {t.fitView}
         </button>
+        {selectedNode && !session.stats.isOptimizing && (
+          <button
+            type="button"
+            className={`hud-btn${selectedNode.pinned ? ' is-pinned' : ''}`}
+            aria-pressed={Boolean(selectedNode.pinned)}
+            onClick={() => onTogglePinFacility(selectedNode.id, !selectedNode.pinned)}
+            title={selectedNode.pinned ? t.unpinFacilityTooltip : t.pinFacilityTooltip}
+          >
+            {selectedNode.pinned ? t.unpinFacility : t.pinFacility}
+          </button>
+        )}
         <span className="hud-hint">{t.canvasHudHint}</span>
       </div>
     </div>
