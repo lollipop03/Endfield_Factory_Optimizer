@@ -1,13 +1,19 @@
 import {
+  buildNodeIssuesMap,
   getFacilityNameById,
+  getInvalidConduitNetSet,
+  getIssueShortTag,
   getNodeHeight,
   getNodeWidth,
+  isSevereNodeIssue,
   UI_MESSAGES,
   type Catalog,
   type FacilityNode,
   type FacilityType,
   type IOLineConfig,
   type Language,
+  type LayoutDiagnostics,
+  type NodeIssueKind,
   type SessionState,
 } from '@/domain';
 import { getFacilityRgb, rgba } from './colors';
@@ -74,11 +80,32 @@ export function renderFactoryCanvas(
   for (const n of nodes) nodeById.set(n.id, n);
 
   const showRoutes = !state.stats.isOptimizing && state.routedNets.length > 0;
-  drawConnections(ctx, nodes, nodeById, state, catalog, facilityMap, overlay, showRoutes);
+  const activeDiagnostics = !state.stats.isOptimizing ? state.diagnostics : undefined;
+  drawConnections(
+    ctx,
+    nodes,
+    nodeById,
+    state,
+    catalog,
+    facilityMap,
+    overlay,
+    showRoutes,
+    activeDiagnostics,
+  );
   if (showRoutes) {
     drawRoutes(ctx, state);
   }
-  drawFacilities(ctx, nodes, state.ioLines, catalog, facilityMap, overlay, lang, imageCache);
+  drawFacilities(
+    ctx,
+    nodes,
+    state.ioLines,
+    catalog,
+    facilityMap,
+    overlay,
+    lang,
+    imageCache,
+    activeDiagnostics,
+  );
 
   if (overlay.dragPreview) {
     drawDragPreview(ctx, overlay.dragPreview, facilityMap, imageCache);
@@ -230,49 +257,6 @@ function drawIOLines(
   }
 }
 
-function computeActiveWolongBusIds(
-  nodes: FacilityNode[],
-  constants: Catalog['constants'],
-): Set<number> {
-  const ports: FacilityNode[] = [];
-  const sections: FacilityNode[] = [];
-  for (const n of nodes) {
-    if (n.typeId === constants.depotBusPortId) ports.push(n);
-    else if (n.typeId === constants.depotBusSectionId) sections.push(n);
-  }
-  const active = new Set<number>();
-  const queue: FacilityNode[] = [];
-  for (const p of ports) {
-    active.add(p.id);
-    queue.push(p);
-  }
-  const touchesOrthogonally = (a: FacilityNode, b: FacilityNode) => {
-    const ax1 = a.x;
-    const ay1 = a.y;
-    const ax2 = a.x + getNodeWidth(a);
-    const ay2 = a.y + getNodeHeight(a);
-    const bx1 = b.x;
-    const by1 = b.y;
-    const bx2 = b.x + getNodeWidth(b);
-    const by2 = b.y + getNodeHeight(b);
-    const hOv = Math.min(ax2, bx2) - Math.max(ax1, bx1);
-    const vOv = Math.min(ay2, by2) - Math.max(ay1, by1);
-    if (hOv > 0 && vOv > 0) return false; // overlapping
-    return ((by2 === ay1 || ay2 === by1) && hOv >= 1) || ((bx2 === ax1 || ax2 === bx1) && vOv >= 1);
-  };
-  while (queue.length > 0) {
-    const cur = queue.shift()!;
-    for (const sec of sections) {
-      if (active.has(sec.id)) continue;
-      if (touchesOrthogonally(cur, sec)) {
-        active.add(sec.id);
-        queue.push(sec);
-      }
-    }
-  }
-  return active;
-}
-
 function drawFacilityArtwork(
   ctx: CanvasRenderingContext2D,
   img: HTMLImageElement,
@@ -296,6 +280,53 @@ function drawFacilityArtwork(
   ctx.drawImage(img, cx - drawW / 2, cy - drawH / 2, drawW, drawH);
 }
 
+function drawNodeDiagnostics(
+  ctx: CanvasRenderingContext2D,
+  px: number,
+  py: number,
+  w: number,
+  h: number,
+  issues: NodeIssueKind[],
+): void {
+  const severe = issues.some(isSevereNodeIssue);
+  const tint = severe ? 'rgba(239, 68, 68, 0.16)' : 'rgba(245, 158, 11, 0.14)';
+  const stroke = severe ? 'rgba(248, 113, 113, 0.96)' : 'rgba(251, 191, 36, 0.96)';
+  const pillBg = severe ? 'rgba(153, 27, 27, 0.94)' : 'rgba(120, 53, 15, 0.94)';
+  const pillText = severe ? '#fee2e2' : '#fef3c7';
+
+  ctx.save();
+  ctx.fillStyle = tint;
+  ctx.fillRect(px, py, w, h);
+
+  ctx.setLineDash([5, 3]);
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 2.2;
+  ctx.strokeRect(px + 1, py + 1, Math.max(1, w - 2), Math.max(1, h - 2));
+  ctx.setLineDash([]);
+
+  const tag =
+    issues.length > 1
+      ? `${getIssueShortTag(issues[0])}+${issues.length - 1}`
+      : getIssueShortTag(issues[0]);
+  ctx.font = '700 8.5px ui-monospace, SFMono-Regular, Menlo, monospace';
+  const pillW = Math.min(w - 2, ctx.measureText(tag).width + 7);
+  const pillH = 12;
+  const pillX = px + Math.max(1, w - pillW - 2);
+  const pillY = py + 2;
+
+  ctx.fillStyle = pillBg;
+  ctx.strokeStyle = stroke;
+  ctx.lineWidth = 1;
+  ctx.fillRect(pillX, pillY, pillW, pillH);
+  ctx.strokeRect(pillX, pillY, pillW, pillH);
+
+  ctx.fillStyle = pillText;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(tag, pillX + pillW / 2, pillY + pillH / 2 + 0.5, pillW - 3);
+  ctx.restore();
+}
+
 function drawFacilities(
   ctx: CanvasRenderingContext2D,
   nodes: FacilityNode[],
@@ -305,10 +336,12 @@ function drawFacilities(
   overlay: RenderOverlayState,
   lang: Language,
   imageCache?: FacilityImageCache,
+  diagnostics?: LayoutDiagnostics,
 ): void {
   const { constants } = catalog;
   const activeBusIds =
-    ioLines.region === 'wolong' ? computeActiveWolongBusIds(nodes, constants) : null;
+    ioLines.region === 'wolong' && diagnostics ? new Set(diagnostics.activeBusNodeIds) : null;
+  const nodeIssuesMap = buildNodeIssuesMap(diagnostics);
 
   // Draw pylon supply ranges underneath facility bodies so labels remain legible
   for (const n of nodes) {
@@ -502,6 +535,11 @@ function drawFacilities(
       const labelY = isConduitIn || isConduitOut ? py + Math.min(11, h * 0.22) : py + h / 2;
       ctx.fillText(label, px + w / 2, labelY, w - 6);
     }
+
+    const nodeIssues = nodeIssuesMap.get(n.id);
+    if (nodeIssues && nodeIssues.length > 0) {
+      drawNodeDiagnostics(ctx, px, py, w, h, nodeIssues);
+    }
   }
 }
 
@@ -514,8 +552,10 @@ function drawConnections(
   facilityMap: Map<string, FacilityType>,
   overlay: RenderOverlayState,
   showRouteStatus: boolean,
+  diagnostics?: LayoutDiagnostics,
 ): void {
   const { constants } = catalog;
+  const invalidConduitNets = getInvalidConduitNetSet(diagnostics);
   const routeByNetIdx = new Map<number, (typeof state.routedNets)[number]>();
   if (showRouteStatus) {
     for (const r of state.routedNets) {
@@ -560,7 +600,8 @@ function drawConnections(
       const dxCells = b.x + getNodeWidth(b) / 2 - (a.x + getNodeWidth(a) / 2);
       const dyCells = b.y + getNodeHeight(b) / 2 - (a.y + getNodeHeight(a) / 2);
       const dist = Math.hypot(dxCells, dyCells);
-      const validLink = success && dist <= constants.udPipeMaxDistance + 1e-6;
+      const validLink =
+        success && !invalidConduitNets.has(i) && dist <= constants.udPipeMaxDistance + 1e-6;
 
       ctx.save();
       ctx.setLineDash([7, 5]);
@@ -600,19 +641,39 @@ function drawConnections(
       ctx.lineTo(ex, ey);
       ctx.stroke();
     } else {
-      ctx.strokeStyle = 'rgba(255, 60, 60, 0.85)';
-      ctx.lineWidth = 3;
+      ctx.save();
+      ctx.setLineDash([6, 4]);
+      ctx.strokeStyle = 'rgba(248, 113, 113, 0.92)';
+      ctx.lineWidth = 2.8;
       ctx.beginPath();
       ctx.moveTo(sx, sy);
       ctx.lineTo(sx, ey);
       ctx.lineTo(ex, ey);
       ctx.stroke();
+      ctx.setLineDash([]);
 
-      ctx.fillStyle = '#ff3c3c';
+      ctx.fillStyle = '#ef4444';
       ctx.beginPath();
       ctx.arc(sx, sy, 3.5, 0, Math.PI * 2);
       ctx.arc(ex, ey, 3.5, 0, Math.PI * 2);
       ctx.fill();
+
+      // Corner marker highlighting unrouted net failure
+      const mx = sx;
+      const my = ey;
+      ctx.fillStyle = 'rgba(127, 29, 29, 0.95)';
+      ctx.strokeStyle = 'rgba(248, 113, 113, 0.95)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(mx, my, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fee2e2';
+      ctx.font = '700 9px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('×', mx, my + 0.5);
+      ctx.restore();
     }
   }
 

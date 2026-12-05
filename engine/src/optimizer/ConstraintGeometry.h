@@ -200,4 +200,29 @@ struct WolongAttachmentAnalysis {
                                     int gridW = -1,
                                     int gridH = -1);
 
+/**
+ * @brief Per-node and per-net constraint violation diagnostics mirroring all optimizer penalties.
+ */
+struct LayoutDiagnostics {
+    std::vector<int> overlappingNodeIds;
+    std::vector<int> oobNodeIds;
+    std::vector<int> unpoweredNodeIds;
+    std::vector<int> illegalRegionNodeIds;
+    std::vector<int> invalidValleyIONodeIds;
+    std::vector<int> activeBusNodeIds;
+    std::vector<int> invalidBusNodeIds;
+    std::vector<int> invalidWaterNodeIds;
+    std::vector<int> invalidConduitNetIndices;
+};
+
+/**
+ * @brief Computes exact per-node and per-net constraint diagnostics (single source of truth for UI).
+ */
+[[nodiscard]] LayoutDiagnostics analyzeLayoutDiagnostics(
+    const std::vector<FacilityNode>& nodes,
+    int gridW,
+    int gridH,
+    const IOLineConfig* ioCfg,
+    const std::vector<LogicNet>* nets = nullptr);
+
 } // namespace OptimizerGeometry

@@ -6,7 +6,7 @@ Factory layout optimizer for **Arknights: Endfield** blueprints, with a WebAssem
 
 - **Optimization**: Single-threaded (`CompactorSA`) and multi-threaded (`CompactorMT`) Simulated Annealing, constraint-aware LP compaction (`CompactorLP`), and dual-layer A* belt/pipe routing (`Router`).
 - **Regions & Transport**: Valley IV (N/W Depot IO lines) and Wolong / Wuling (Depot Bus graph, exterior water docking, water/gas pipes, underground conduits).
-- **Web GUI**: Interactive React + TypeScript + HTML5 Canvas editor powered by an Emscripten WASM Web Worker, with 50 official facility PNG icons, 5 UI/game languages (`EN`, `한국어`, `日本語`, `简体中文`, `繁體中文`), built-in starter examples, shareable URL links (`#layout=...`), and PNG blueprint export.
+- **Web GUI**: Interactive React + TypeScript + HTML5 Canvas editor powered by an Emscripten WASM Web Worker, with 50 official facility PNG icons, 5 UI/game languages (`EN`, `한국어`, `日本語`, `简体中文`, `繁體中文`), on-canvas constraint diagnostics, built-in starter examples, shareable URL links (`#layout=...`), and PNG blueprint export.
 - **Automation**: Headless JSON import/export CLI, C++ unit/sanitizer suites, WASM smoke tests, and timed benchmarks.
 
 ## Quick Start

@@ -1,11 +1,25 @@
-import { useCallback, useEffect, useMemo, useRef, type DragEvent, type PointerEvent, type WheelEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type PointerEvent,
+  type WheelEvent,
+} from 'react';
 import {
   applyLiveFrameToState,
+  buildNodeIssuesMap,
+  getFacilityNameById,
+  isSevereNodeIssue,
+  summarizeLayoutIssues,
   UI_MESSAGES,
   type Catalog,
   type FacilityType,
   type Language,
   type LiveFrame,
+  type NodeIssueKind,
   type SessionState,
 } from '@/domain';
 import {
@@ -75,6 +89,21 @@ export function FactoryCanvas({
   }, [catalog]);
 
   const imageCache = useMemo(() => new FacilityImageCache(), []);
+  const nodeIssuesMap = useMemo(
+    () =>
+      session.stats.isOptimizing
+        ? new Map<number, NodeIssueKind[]>()
+        : buildNodeIssuesMap(session.diagnostics),
+    [session.diagnostics, session.stats.isOptimizing],
+  );
+  const issueSummaries = useMemo(
+    () => (session.stats.isOptimizing ? [] : summarizeLayoutIssues(session)),
+    [session],
+  );
+  const [hoveredIssueNodeId, setHoveredIssueNodeId] = useState<number | null>(null);
+  const hoveredIssueNodeIdRef = useRef<number | null>(null);
+  const nodeIssuesMapRef = useRef(nodeIssuesMap);
+  const issueCycleIdxRef = useRef<Record<string, number>>({});
 
   // Mutable refs keep 60 FPS canvas interaction & live SA updates completely free of React re-renders
   const sessionRef = useRef<SessionState>(session);
@@ -164,6 +193,13 @@ export function FactoryCanvas({
       scheduleRender();
     }
   }, [session, fitCamera, scheduleRender]);
+
+  useEffect(() => {
+    nodeIssuesMapRef.current = nodeIssuesMap;
+    if (hoveredIssueNodeIdRef.current !== null && !nodeIssuesMap.has(hoveredIssueNodeIdRef.current)) {
+      hoveredIssueNodeIdRef.current = null;
+    }
+  }, [nodeIssuesMap]);
 
   useEffect(() => {
     overlayRef.current.selectedNodeId = selectedNodeId;
@@ -389,8 +425,14 @@ export function FactoryCanvas({
       return;
     }
 
-    // Idle hover highlight on ports
+    // Idle hover highlight on ports and offending diagnostic facilities
     const hit = hitTestTopmost(sessionRef.current.nodes, gx, gy, facilityMap, catalog.constants);
+    const nextIssueHover =
+      hit.nodeId !== null && nodeIssuesMapRef.current.has(hit.nodeId) ? hit.nodeId : null;
+    if (nextIssueHover !== hoveredIssueNodeIdRef.current) {
+      hoveredIssueNodeIdRef.current = nextIssueHover;
+      setHoveredIssueNodeId(nextIssueHover);
+    }
     const prev = overlayRef.current.hoveredPort;
     const next: PortHit | null = hit.port;
     const changed =
@@ -516,6 +558,23 @@ export function FactoryCanvas({
   };
 
   const t = UI_MESSAGES[lang];
+  const inspectedNodeId =
+    hoveredIssueNodeId !== null && nodeIssuesMap.has(hoveredIssueNodeId)
+      ? hoveredIssueNodeId
+      : selectedNodeId !== null && nodeIssuesMap.has(selectedNodeId)
+        ? selectedNodeId
+        : null;
+  const inspectedNode =
+    inspectedNodeId !== null ? session.nodes.find((n) => n.id === inspectedNodeId) ?? null : null;
+  const inspectedIssues = inspectedNodeId !== null ? nodeIssuesMap.get(inspectedNodeId) ?? [] : [];
+  const totalIssueCount = issueSummaries.reduce((sum, item) => sum + item.count, 0);
+
+  const handleFocusIssueCategory = (kind: string, nodeIds: number[]) => {
+    if (nodeIds.length === 0) return;
+    const nextIdx = (issueCycleIdxRef.current[kind] ?? 0) % nodeIds.length;
+    issueCycleIdxRef.current[kind] = nextIdx + 1;
+    onSelectNode(nodeIds[nextIdx]);
+  };
 
   return (
     <div ref={containerRef} className="canvas-viewport">
@@ -526,11 +585,49 @@ export function FactoryCanvas({
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
+        onPointerLeave={() => {
+          if (hoveredIssueNodeIdRef.current !== null) {
+            hoveredIssueNodeIdRef.current = null;
+            setHoveredIssueNodeId(null);
+          }
+        }}
         onContextMenu={(e) => e.preventDefault()}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
       />
+      {!session.stats.isOptimizing && issueSummaries.length > 0 && (
+        <div className="canvas-diagnostics" role="status" aria-live="polite">
+          <div className="diag-summary-bar">
+            <span className="diag-header">{t.diagnosticsSummary(totalIssueCount)}</span>
+            {issueSummaries.map((item) => {
+              const severe =
+                item.kind === 'unrouted' ||
+                item.kind === 'conduit' ||
+                isSevereNodeIssue(item.kind);
+              return (
+                <button
+                  key={item.kind}
+                  type="button"
+                  className={`diag-chip${severe ? ' is-severe' : ''}`}
+                  disabled={item.nodeIds.length === 0}
+                  onClick={() => handleFocusIssueCategory(item.kind, item.nodeIds)}
+                >
+                  {t.diagnosticLabels[item.kind]} ({item.count})
+                </button>
+              );
+            })}
+          </div>
+          {inspectedNode && inspectedIssues.length > 0 && (
+            <div className="diag-detail">
+              <strong className="diag-detail-name">
+                {getFacilityNameById(inspectedNode.typeId, lang, facilityMap, catalog.locales)}:
+              </strong>{' '}
+              {inspectedIssues.map((kind) => t.diagnosticHints[kind]).join(' · ')}
+            </div>
+          )}
+        </div>
+      )}
       <div className="canvas-hud">
         <button type="button" className="hud-btn" onClick={fitCamera} title={t.fitViewTooltip}>
           {t.fitView}

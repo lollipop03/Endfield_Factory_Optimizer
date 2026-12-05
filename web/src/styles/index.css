@@ -113,6 +113,72 @@ body,
   font-size: 11px;
 }
 
+.canvas-diagnostics {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  max-width: min(560px, calc(100% - 24px));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 10px;
+  background: rgba(25, 28, 36, 0.9);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  border-radius: 6px;
+  pointer-events: auto;
+}
+
+.diag-summary-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.diag-header {
+  font-size: 11px;
+  font-weight: 700;
+  color: #fde68a;
+  margin-right: 2px;
+}
+
+.diag-chip {
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #fef3c7;
+  background: rgba(180, 83, 9, 0.32);
+  border: 1px solid rgba(251, 191, 36, 0.65);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.diag-chip:hover:not(:disabled) {
+  background: rgba(180, 83, 9, 0.52);
+}
+
+.diag-chip.is-severe {
+  color: #fee2e2;
+  background: rgba(185, 28, 28, 0.34);
+  border-color: rgba(248, 113, 113, 0.72);
+}
+
+.diag-chip.is-severe:hover:not(:disabled) {
+  background: rgba(185, 28, 28, 0.54);
+}
+
+.diag-detail {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-primary);
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 5px;
+}
+
+.diag-detail-name {
+  color: #fde68a;
+}
+
 /* Sidebar */
 .sidebar {
   width: 340px;

@@ -237,6 +237,8 @@ public:
         }
 
         const auto snap = session_.sa.getStatsSnapshot();
+        const auto diag = OptimizerGeometry::analyzeLayoutDiagnostics(
+            session_.nodes, session_.grid.width, session_.grid.height, &session_.ioLineConfig, &session_.nets);
         json out = {
             {"grid", {{"width", session_.grid.width}, {"height", session_.grid.height}}},
             {"ioLines", {
@@ -258,7 +260,18 @@ public:
                 {"enableDynamicPorts", saConfig_.enableDynamicPorts},
                 {"maxIterations", session_.maxIterations}
             }},
-            {"stats", statsToJson(snap, session_, session_.nodes)}
+            {"stats", statsToJson(snap, session_, session_.nodes)},
+            {"diagnostics", {
+                {"overlappingNodeIds", diag.overlappingNodeIds},
+                {"oobNodeIds", diag.oobNodeIds},
+                {"unpoweredNodeIds", diag.unpoweredNodeIds},
+                {"illegalRegionNodeIds", diag.illegalRegionNodeIds},
+                {"invalidValleyIONodeIds", diag.invalidValleyIONodeIds},
+                {"activeBusNodeIds", diag.activeBusNodeIds},
+                {"invalidBusNodeIds", diag.invalidBusNodeIds},
+                {"invalidWaterNodeIds", diag.invalidWaterNodeIds},
+                {"invalidConduitNetIndices", diag.invalidConduitNetIndices}
+            }}
         };
         return out.dump();
     }

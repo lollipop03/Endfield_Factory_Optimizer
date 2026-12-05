@@ -1,3 +1,4 @@
+import type { LayoutIssueKind, NodeIssueKind } from './diagnostics';
 import type { StarterPresetId } from './starterPresets';
 import type { CatalogLocales, FacilityType } from './types';
 
@@ -139,6 +140,9 @@ export interface UiMessages {
   canvasWaterBand: readonly [string, string, string, string];
   canvasNorthIO: string;
   canvasWestIO: string;
+  diagnosticsSummary: (count: number) => string;
+  diagnosticLabels: Record<LayoutIssueKind, string>;
+  diagnosticHints: Record<NodeIssueKind, string>;
 }
 
 export const UI_MESSAGES: Record<Language, UiMessages> = {
@@ -281,6 +285,27 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     canvasWaterBand: ['WATER IN (N)', 'WATER (E)', 'WATER IN (S)', 'WATER (W)'],
     canvasNorthIO: 'N-IO',
     canvasWestIO: 'W',
+    diagnosticsSummary: (count) => (count === 1 ? '1 issue' : `${count} issues`),
+    diagnosticLabels: {
+      overlap: 'Overlap',
+      oob: 'Out of Bounds',
+      region: 'Wrong Region',
+      unpowered: 'Unpowered',
+      valleyIo: 'Valley IO',
+      bus: 'Depot Bus',
+      water: 'Water Dock',
+      unrouted: 'Unrouted',
+      conduit: 'Conduit',
+    },
+    diagnosticHints: {
+      overlap: 'Overlaps another facility',
+      oob: 'Outside target grid bounds',
+      region: 'Not allowed in Valley IV mode (switch to Wolong)',
+      unpowered: 'Unpowered — place an Electric or Xiranite Pylon within range',
+      valleyIo: 'Must sit flush on North/West IO line facing inward',
+      bus: 'Disconnected from Depot Bus Port, over bus cap, or unattached loader',
+      water: 'Must dock outside an enabled Wolong water edge facing inward',
+    },
   },
   ko: {
     appTitle: '엔드필드 공장 최적화 도구',
@@ -421,6 +446,27 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     canvasWaterBand: ['수자원 (북)', '수자원 (동)', '수자원 (남)', '수자원 (서)'],
     canvasNorthIO: '북-IO',
     canvasWestIO: '서',
+    diagnosticsSummary: (count) => `문제 ${count}건`,
+    diagnosticLabels: {
+      overlap: '겹침',
+      oob: '영역 초과',
+      region: '지역 제한',
+      unpowered: '전력 없음',
+      valleyIo: '협곡 IO',
+      bus: '버스 연결',
+      water: '수원 도킹',
+      unrouted: '배선 실패',
+      conduit: '암관 오류',
+    },
+    diagnosticHints: {
+      overlap: '다른 시설과 겹쳐 있습니다',
+      oob: '목표 그리드 영역을 벗어났습니다',
+      region: '4번 협곡에서 사용할 수 없는 시설입니다 (무릉으로 전환)',
+      unpowered: '전력 미공급 — 중계기 또는 식양 중계기 범위 안에 배치하세요',
+      valleyIo: '북쪽/서쪽 IO 라인에 밀착해 안쪽을 향해야 합니다',
+      bus: '창고 입출력 라인 원점과 분리되었거나 한도 초과/미부착 상태입니다',
+      water: '활성화된 무릉 수자원 외곽 경계에 안쪽 방향으로 도킹해야 합니다',
+    },
   },
   ja: {
     appTitle: 'エンドフィールド工場最適化ツール',
@@ -561,6 +607,27 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     canvasWaterBand: ['水源 (北)', '水源 (東)', '水源 (南)', '水源 (西)'],
     canvasNorthIO: '北-IO',
     canvasWestIO: '西',
+    diagnosticsSummary: (count) => `問題 ${count}件`,
+    diagnosticLabels: {
+      overlap: '重複',
+      oob: '範囲外',
+      region: '地域制限',
+      unpowered: '未給電',
+      valleyIo: '谷地IO',
+      bus: 'バス未接続',
+      water: '水源ドック',
+      unrouted: '配線失敗',
+      conduit: '暗管エラー',
+    },
+    diagnosticHints: {
+      overlap: '他の設備と重なっています',
+      oob: '目標グリッドの範囲外です',
+      region: '四号谷地では使用できない設備です（武陵に切替）',
+      unpowered: '電力未供給 — 中継タワーまたは息壌中継タワーの範囲内に配置してください',
+      valleyIo: '北・西のIOラインに密着し、内側向きに配置してください',
+      bus: '倉庫連結ハブと未接続、上限超過、またはローダー未接続です',
+      water: '有効な武陵の水源外周に内側向きでドッキングしてください',
+    },
   },
   'zh-Hans': {
     appTitle: '终末地工厂布局优化器',
@@ -701,6 +768,27 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     canvasWaterBand: ['水源 (北)', '水源 (东)', '水源 (南)', '水源 (西)'],
     canvasNorthIO: '北-IO',
     canvasWestIO: '西',
+    diagnosticsSummary: (count) => `${count} 项问题`,
+    diagnosticLabels: {
+      overlap: '重叠',
+      oob: '越界',
+      region: '地区限制',
+      unpowered: '未供电',
+      valleyIo: '谷地存取',
+      bus: '存取线',
+      water: '水源停靠',
+      unrouted: '布线失败',
+      conduit: '暗管错误',
+    },
+    diagnosticHints: {
+      overlap: '与其他设施发生重叠',
+      oob: '超出目标网格边界',
+      region: '四号谷地模式下不可使用（请切换至武陵）',
+      unpowered: '未供电 — 请在供电桩或息壤供电桩范围内放置',
+      valleyIo: '需紧贴北侧/西侧存取线且端口朝向场内',
+      bus: '未连接至仓库存取线源桩、超过数量上限或存取机未贴合',
+      water: '需停靠在已启用的武陵外部水源边界外侧且管道朝向场内',
+    },
   },
   'zh-Hant': {
     appTitle: '終末地工廠佈局優化器',
@@ -841,6 +929,27 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     canvasWaterBand: ['水源 (北)', '水源 (東)', '水源 (南)', '水源 (西)'],
     canvasNorthIO: '北-IO',
     canvasWestIO: '西',
+    diagnosticsSummary: (count) => `${count} 項問題`,
+    diagnosticLabels: {
+      overlap: '重疊',
+      oob: '越界',
+      region: '地區限制',
+      unpowered: '未供電',
+      valleyIo: '谷地存取',
+      bus: '存取線',
+      water: '水源停靠',
+      unrouted: '佈線失敗',
+      conduit: '暗管錯誤',
+    },
+    diagnosticHints: {
+      overlap: '與其他設施發生重疊',
+      oob: '超出目標網格邊界',
+      region: '四號谷地模式下不可使用（請切換至武陵）',
+      unpowered: '未供電 — 請在供電樁或息壤供電樁範圍內放置',
+      valleyIo: '需緊貼北側/西側存取線且連接埠朝向場內',
+      bus: '未連接至倉庫存取線源樁、超過數量上限或存取機未貼合',
+      water: '需停靠在已啟用的武陵外部水源邊界外側且管道朝向場內',
+    },
   },
 };
 

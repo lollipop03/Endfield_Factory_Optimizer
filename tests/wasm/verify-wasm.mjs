@@ -166,6 +166,11 @@ async function main() {
     assert.equal(valleyBlockedState.ioLines.region, 'valley_iv');
     assert.ok(valleyBlockedState.stats.regionPenalty > 0, 'Valley IV must penalize fluid facilities');
     assert.equal(valleyBlockedState.stats.isValid, false, 'Valley IV with fluid facilities must be invalid');
+    assert.ok(
+      valleyBlockedState.diagnostics.illegalRegionNodeIds.includes(pumpId) &&
+        valleyBlockedState.diagnostics.illegalRegionNodeIds.includes(crucibleId),
+      'Diagnostics must identify illegal Valley IV fluid facilities',
+    );
 
     opt.setRegionMode('wolong');
     assert.equal(opt.addConnection(pumpId, 0, crucibleId, 0), false, 'Pipe->belt on Crucible must fail');
@@ -200,6 +205,9 @@ async function main() {
 
     const finalState = JSON.parse(opt.getStateJson(true));
     assert.equal(finalState.stats.isValid, true, `Expected valid layout, got ${JSON.stringify(finalState.stats)}`);
+    assert.equal(finalState.diagnostics.overlappingNodeIds.length, 0);
+    assert.equal(finalState.diagnostics.oobNodeIds.length, 0);
+    assert.equal(finalState.diagnostics.unpoweredNodeIds.length, 0);
     assert.equal(finalState.routedNets.length, 1, 'Expected 1 routed net');
     assert.equal(finalState.routedNets[0].success, true, 'Expected successful routing');
     assertRoutedPathsPhysicallyValid(finalState);
@@ -257,6 +265,14 @@ async function main() {
     assert.equal(multiState.stats.waterPenalty, 0, 'Exterior pump must satisfy West water side');
     assert.equal(multiState.stats.busPenalty, 0, 'Depot Bus Port + Section + Unloader must be valid');
     assert.equal(multiState.stats.conduitPenalty, 0, 'Underground conduit link must be valid');
+    assert.ok(
+      multiState.diagnostics.activeBusNodeIds.includes(fBusPort) &&
+        multiState.diagnostics.activeBusNodeIds.includes(fBusSec),
+      'Diagnostics must report active Wolong bus nodes',
+    );
+    assert.equal(multiState.diagnostics.invalidBusNodeIds.length, 0);
+    assert.equal(multiState.diagnostics.invalidWaterNodeIds.length, 0);
+    assert.equal(multiState.diagnostics.invalidConduitNetIndices.length, 0);
     assert.equal(multiState.routedNets.length, 5);
     assert.ok(multiState.routedNets.every((r) => r.success), 'All 5 Wolong nets (belt + pipe + conduit) must succeed');
     assertRoutedPathsPhysicallyValid(multiState);

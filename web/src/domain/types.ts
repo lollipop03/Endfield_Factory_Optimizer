@@ -193,6 +193,18 @@ export interface FinishSummary {
   lpLinesFolded?: number;
 }
 
+export interface LayoutDiagnostics {
+  overlappingNodeIds: number[];
+  oobNodeIds: number[];
+  unpoweredNodeIds: number[];
+  illegalRegionNodeIds: number[];
+  invalidValleyIONodeIds: number[];
+  activeBusNodeIds: number[];
+  invalidBusNodeIds: number[];
+  invalidWaterNodeIds: number[];
+  invalidConduitNetIndices: number[];
+}
+
 export interface SessionState {
   grid: { width: number; height: number };
   ioLines: IOLineConfig;
@@ -201,6 +213,7 @@ export interface SessionState {
   routedNets: RoutedNet[];
   options: OptimizerOptions;
   stats: OptimizerStats;
+  diagnostics?: LayoutDiagnostics;
 }
 
 /** Compact live-frame update emitted at ~25 Hz during active SA without routing bloat. */
