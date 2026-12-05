@@ -149,6 +149,11 @@ describe('domain/i18n', () => {
           }
         }
       }
+      expect(dict.pinFacility.trim().length).toBeGreaterThan(0);
+      expect(dict.unpinFacility.trim().length).toBeGreaterThan(0);
+      expect(dict.pinFacilityTooltip.trim().length).toBeGreaterThan(0);
+      expect(dict.unpinFacilityTooltip.trim().length).toBeGreaterThan(0);
+      expect(dict.canvasHudHint).toContain('P');
       expect(dict.formatStatusNote({ kind: 'loaded', filename: 'a.json', nodes: 2, nets: 1 })).toContain('a.json');
       expect(dict.formatStatusNote({ kind: 'parseFailed', filename: 'bad.json' })).toContain('bad.json');
       expect(dict.formatStatusNote({ kind: 'exported' }).length).toBeGreaterThan(0);

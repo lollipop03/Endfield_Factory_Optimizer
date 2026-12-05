@@ -3,11 +3,13 @@
  * @brief Deterministic unit tests for constraint-aware CompactorLP (Final & FastInProgress modes).
  */
 
+#include "core/BlueprintParser.h"
 #include "core/FacilityNode.h"
 #include "core/GameData.h"
 #include "core/IOLineConfig.h"
 #include "core/LogicNet.h"
 #include "optimizer/CompactorLP.h"
+#include "optimizer/CompactorSA.h"
 #include "optimizer/ConstraintGeometry.h"
 #include "optimizer/Router.h"
 #include "optimizer/StateHelpers.h"
@@ -785,6 +787,205 @@ void testLayoutDiagnostics() {
     std::cout << "[PASS] testLayoutDiagnostics\n";
 }
 
+void testPinnedFacilityPreservation() {
+    // 1. Legacy JSON without "pinned" defaults to false; explicit pinned=true round-trips.
+    {
+        const std::string legacyJson =
+            R"({"nodes":[{"id":0,"typeId":"ITEM_PORT_FURNANCE_1","baseW":3,"baseH":3,"x":2,"y":3,"rotation":90,"recipeId":"","connectedNodeIds":[]}],"nets":[]})";
+        BlueprintParser::Layout loaded;
+        CHECK(BlueprintParser::deserializeLayoutFromString(loaded, legacyJson));
+        CHECK_EQ(loaded.nodes.size(), 1u);
+        CHECK(!loaded.nodes[0].pinned);
+
+        loaded.nodes[0].pinned = true;
+        std::string serialized;
+        CHECK(BlueprintParser::serializeLayoutToString(loaded, serialized, -1));
+
+        BlueprintParser::Layout roundTripped;
+        CHECK(BlueprintParser::deserializeLayoutFromString(roundTripped, serialized));
+        CHECK_EQ(roundTripped.nodes.size(), 1u);
+        CHECK(roundTripped.nodes[0].pinned);
+        CHECK_EQ(roundTripped.nodes[0].x, 2);
+        CHECK_EQ(roundTripped.nodes[0].y, 3);
+        CHECK_EQ(roundTripped.nodes[0].rotation, 90);
+    }
+
+    // 2a. CompactorLP (FullFinal + allowShrinkGrid) preserves a pinned facility away from origin
+    //     (including empty columns/rows before it that empty-line folding must not collapse) while
+    //     compacting unpinned facilities around it.
+    {
+        std::vector<FacilityNode> nodes = {
+            makeFacilityNode(0, "ITEM_PORT_FURNANCE_1", 6, 5, 90),
+            makeFacilityNode(1, "ITEM_PORT_GRINDER_1", 14, 5, 0),
+            makeFacilityNode(2, PYLON_ID, 10, 8, 0),
+        };
+        nodes[0].pinned = true;
+        std::vector<LogicNet> nets = {
+            {0, 1, "manual_link", 0, 0},
+        };
+        auto initRoutes = Router::routeAll(nodes, nets, 20, 16, 10.0f, true, nullptr);
+        CHECK(areAllRoutesValid(initRoutes, nets.size()));
+
+        CompactorLP::Options opts;
+        opts.initialRoutes = &initRoutes;
+        opts.gridW = 20;
+        opts.gridH = 16;
+        opts.minGridSize = 5;
+        opts.allowShrinkGrid = true;
+        opts.mode = CompactorLP::Mode::FullFinal;
+
+        const auto res = CompactorLP::compact(nodes, nets, opts);
+        CHECK(res.valid);
+        CHECK(res.improved);
+        CHECK(res.gridW * res.gridH < 20 * 16);
+        CHECK_GE(res.gridW, 9);
+        CHECK_GE(res.gridH, 8);
+        CHECK(nodes[0].pinned);
+        CHECK_EQ(nodes[0].x, 6);
+        CHECK_EQ(nodes[0].y, 5);
+        CHECK_EQ(nodes[0].rotation, 90);
+        CHECK(nodes[1].x != 14 || nodes[1].y != 5);
+        verifyLayoutValid(nodes, nets, res.gridW, res.gridH, nullptr);
+    }
+
+    // 2b. Pinned East exterior Wolong water pump stays locked at x == gridW while gridH shrinks.
+    {
+        IOLineConfig io;
+        io.enabled = true;
+        io.region = RegionMode::Wolong;
+        io.waterSides = {false, true, false, false}; // East only
+
+        std::vector<FacilityNode> nodes = {
+            makeFacilityNode(0, PUMP_1_ID, 18, 4, 180),
+            makeFacilityNode(1, "ITEM_PORT_MIX_POOL_1", 6, 4, 0),
+            makeFacilityNode(2, XIRANITE_PYLON_ID, 8, 11, 0),
+        };
+        nodes[0].pinned = true;
+        std::vector<LogicNet> nets = {
+            {0, 1, "ITEM_LIQUID_WATER", 0, 2, TransportKind::Pipe},
+        };
+        auto initRoutes = Router::routeAll(nodes, nets, 18, 16, 10.0f, true, nullptr);
+        CHECK(areAllRoutesValid(initRoutes, nets.size()));
+
+        CompactorLP::Options opts;
+        opts.initialRoutes = &initRoutes;
+        opts.ioLineConfig = &io;
+        opts.gridW = 18;
+        opts.gridH = 16;
+        opts.minGridSize = 5;
+        opts.allowShrinkGrid = true;
+        opts.mode = CompactorLP::Mode::FullFinal;
+
+        const auto res = CompactorLP::compact(nodes, nets, opts);
+        CHECK(res.valid);
+        CHECK(res.improved);
+        CHECK_EQ(res.gridW, 18);
+        CHECK_LT(res.gridH, 16);
+        CHECK(nodes[0].pinned);
+        CHECK_EQ(nodes[0].x, 18);
+        CHECK_EQ(nodes[0].y, 4);
+        CHECK_EQ(nodes[0].rotation, 180);
+        verifyLayoutValid(nodes, nets, res.gridW, res.gridH, &io);
+    }
+
+    // 3. CompactorSA optimization over several hundred steps never alters a pinned facility's
+    //    (x, y, rotation) while moving unpinned facilities.
+    {
+        OptimizerHelpers::OptimizerSession session;
+        session.initEmpty(20, 20);
+        const int pinnedId = session.addFacility("ITEM_PORT_FURNANCE_1", 7, 6);
+        const int freeId1 = session.addFacility("ITEM_PORT_GRINDER_1", 13, 12);
+        const int freeId2 = session.addFacility(PYLON_ID, 10, 9);
+        CHECK(session.rotateFacility(pinnedId)); // rotation = 90
+        CHECK(session.addConnection(pinnedId, 0, freeId1, 0));
+
+        CHECK(!session.setFacilityPinned(9999, true));
+        CHECK(session.setFacilityPinned(pinnedId, true));
+        CHECK(session.setFacilityPinned(pinnedId, true)); // idempotent no-op
+        CHECK(session.nodes[0].pinned);
+        CHECK(!session.nodes[1].pinned);
+        CHECK(!session.nodes[2].pinned);
+
+        CompactorSA::SAConfig cfg = session.sa.config;
+        cfg.initialTemp = 50.0f;
+        cfg.coolingRate = 0.999f;
+        session.maxIterations = 600;
+        session.autoShrink = true;
+        session.enableLP = true;
+        session.startSingleThread(cfg);
+
+        bool unpinnedMoved = false;
+        while (session.isSingleThreadRunning()) {
+            session.stepOptimization(100, /*syncDisplayState=*/true);
+            CHECK_EQ(session.nodes[0].id, pinnedId);
+            CHECK_EQ(session.nodes[0].x, 7);
+            CHECK_EQ(session.nodes[0].y, 6);
+            CHECK_EQ(session.nodes[0].rotation, 90);
+            CHECK(session.nodes[0].pinned);
+            if (session.nodes[1].x != 13 || session.nodes[1].y != 12 || session.nodes[1].rotation != 0 ||
+                session.nodes[2].x != 10 || session.nodes[2].y != 9 || session.nodes[2].rotation != 0) {
+                unpinnedMoved = true;
+            }
+        }
+        session.pollOptimizationFinished();
+
+        CHECK(unpinnedMoved);
+        CHECK_EQ(session.nodes[0].x, 7);
+        CHECK_EQ(session.nodes[0].y, 6);
+        CHECK_EQ(session.nodes[0].rotation, 90);
+        CHECK(session.nodes[0].pinned);
+
+        // Single movable node fallback (SWAP -> MOVE) and all-pinned no-op safety.
+        CHECK(session.setFacilityPinned(freeId2, true));
+        const int fixed2X = session.nodes[2].x;
+        const int fixed2Y = session.nodes[2].y;
+        const int fixed2Rot = session.nodes[2].rotation;
+        session.maxIterations = 120;
+        session.startSingleThread(cfg);
+        while (session.isSingleThreadRunning()) {
+            session.stepOptimization(60, /*syncDisplayState=*/true);
+            CHECK_EQ(session.nodes[0].x, 7);
+            CHECK_EQ(session.nodes[0].y, 6);
+            CHECK_EQ(session.nodes[0].rotation, 90);
+            CHECK_EQ(session.nodes[2].x, fixed2X);
+            CHECK_EQ(session.nodes[2].y, fixed2Y);
+            CHECK_EQ(session.nodes[2].rotation, fixed2Rot);
+        }
+        session.pollOptimizationFinished();
+        CHECK_EQ(session.nodes[0].x, 7);
+        CHECK_EQ(session.nodes[0].y, 6);
+        CHECK_EQ(session.nodes[0].rotation, 90);
+        CHECK_EQ(session.nodes[2].x, fixed2X);
+        CHECK_EQ(session.nodes[2].y, fixed2Y);
+        CHECK_EQ(session.nodes[2].rotation, fixed2Rot);
+
+        CHECK(session.setFacilityPinned(freeId1, true));
+        const int fixed1X = session.nodes[1].x;
+        const int fixed1Y = session.nodes[1].y;
+        const int fixed1Rot = session.nodes[1].rotation;
+        session.maxIterations = 50;
+        session.startSingleThread(cfg);
+        while (session.isSingleThreadRunning()) {
+            session.stepOptimization(50, /*syncDisplayState=*/true);
+        }
+        session.pollOptimizationFinished();
+        CHECK_EQ(session.nodes[0].x, 7);
+        CHECK_EQ(session.nodes[0].y, 6);
+        CHECK_EQ(session.nodes[0].rotation, 90);
+        CHECK_EQ(session.nodes[1].x, fixed1X);
+        CHECK_EQ(session.nodes[1].y, fixed1Y);
+        CHECK_EQ(session.nodes[1].rotation, fixed1Rot);
+        CHECK_EQ(session.nodes[2].x, fixed2X);
+        CHECK_EQ(session.nodes[2].y, fixed2Y);
+        CHECK_EQ(session.nodes[2].rotation, fixed2Rot);
+
+        CHECK(session.setFacilityPinned(pinnedId, false));
+        CHECK(!session.nodes[0].pinned);
+    }
+
+    std::cout << "[PASS] testPinnedFacilityPreservation\n";
+}
+
 } // namespace
 
 int main() {
@@ -813,6 +1014,7 @@ int main() {
     testWolongExteriorWaterDockingAndLP();
     testWolongUndergroundConduitFreeWithConstraints();
     testValleyIVBlocksWolongAndFluidFacilities();
+    testPinnedFacilityPreservation();
 
     std::cout << "All CompactorLP unit tests PASSED!\n";
     return 0;

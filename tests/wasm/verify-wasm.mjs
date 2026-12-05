@@ -185,6 +185,20 @@ async function main() {
     assert.equal(opt.removeFacility(crucibleId), true);
     opt.setRegionMode('valley_iv');
 
+    // 2c. Verify facility pinning API and state serialization
+    assert.equal(opt.setFacilityPinned(9999, true), false, 'Pinning unknown node ID must fail');
+    assert.equal(opt.setFacilityPinned(id0, true), true, 'Pinning id0 should succeed');
+    assert.equal(opt.setFacilityPinned(id0, true), true, 'Pinning already-pinned id0 should be a no-op');
+    const preOptState = JSON.parse(opt.getStateJson(false));
+    const prePinned0 = preOptState.nodes.find((n) => n.id === id0);
+    assert.ok(prePinned0, 'Pinned id0 should exist in state.nodes');
+    assert.equal(prePinned0.pinned, true, 'id0 should have pinned=true');
+    for (const n of preOptState.nodes) {
+      if (n.id !== id0) {
+        assert.equal(n.pinned, false, `Unpinned node ${n.id} should have pinned=false`);
+      }
+    }
+
     // 3. Verify ST-SA optimization + compact live frame + export/reload round-trip
     assert.equal(
       opt.setOptionsJson(JSON.stringify({ maxIterations: 2000, autoShrink: true, enableLP: true })),
@@ -212,16 +226,49 @@ async function main() {
     assert.equal(finalState.routedNets[0].success, true, 'Expected successful routing');
     assertRoutedPathsPhysicallyValid(finalState);
 
+    const postPinned0 = finalState.nodes.find((n) => n.id === id0);
+    assert.ok(postPinned0, 'id0 should exist after ST-SA + LP');
+    assert.equal(postPinned0.pinned, true, 'id0 should remain pinned=true after ST-SA + LP');
+    assert.equal(postPinned0.x, prePinned0.x, 'Pinned id0 x must remain unchanged across ST-SA + LP');
+    assert.equal(postPinned0.y, prePinned0.y, 'Pinned id0 y must remain unchanged across ST-SA + LP');
+    assert.equal(postPinned0.rotation, prePinned0.rotation, 'Pinned id0 rotation must remain unchanged across ST-SA + LP');
+    for (const n of finalState.nodes) {
+      if (n.id !== id0) {
+        assert.equal(n.pinned, false, `Unpinned node ${n.id} should remain pinned=false after ST-SA + LP`);
+      }
+    }
+
     const exported = opt.exportLayoutJson();
     assert.ok(exported.length > 0, 'Exported layout JSON must be non-empty');
 
-    // Verify reload produces identical validity & dimensions
+    // Verify reload produces identical validity, dimensions, and pinned pose
     assert.equal(opt.loadLayoutJson(exported), true, 'Reloading exported JSON should succeed');
     const reloaded = JSON.parse(opt.getStateJson(true));
     assert.equal(reloaded.stats.isValid, true, 'Reloaded layout should remain valid');
     assert.equal(reloaded.grid.width, finalState.grid.width);
     assert.equal(reloaded.grid.height, finalState.grid.height);
     assertRoutedPathsPhysicallyValid(reloaded);
+
+    const reloadedPinned0 = reloaded.nodes.find((n) => n.id === id0);
+    assert.ok(reloadedPinned0, 'id0 should exist after JSON reload');
+    assert.equal(reloadedPinned0.pinned, true, 'Pinned flag must survive JSON export/reload round-trip');
+    assert.equal(reloadedPinned0.x, prePinned0.x, 'Reloaded pinned id0 x must remain unchanged');
+    assert.equal(reloadedPinned0.y, prePinned0.y, 'Reloaded pinned id0 y must remain unchanged');
+    assert.equal(reloadedPinned0.rotation, prePinned0.rotation, 'Reloaded pinned id0 rotation must remain unchanged');
+    for (const n of reloaded.nodes) {
+      if (n.id !== id0) {
+        assert.equal(n.pinned, false, `Reloaded unpinned node ${n.id} should remain pinned=false`);
+      }
+    }
+
+    // Verify unpinning back to false
+    assert.equal(opt.setFacilityPinned(id0, false), true, 'Unpinning id0 should succeed');
+    const unpinnedState = JSON.parse(opt.getStateJson(false));
+    assert.equal(
+      unpinnedState.nodes.find((n) => n.id === id0)?.pinned,
+      false,
+      'id0 should be unpinned=false after setFacilityPinned(id0, false)',
+    );
 
     // 4. Multi-facility Wolong dual-layer (conveyor + water pipe + exterior pump + underground conduit + Depot Bus)
     opt.initEmpty(24, 18);
