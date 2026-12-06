@@ -17,12 +17,6 @@ if(ENABLE_DEBUG_OUTPUT)
     message(STATUS "Debug output enabled (DEBUG_OUTPUT defined)")
 endif()
 
-# Option to build native Raylib + Dear ImGui GUI (disabled automatically for Emscripten)
-option(BUILD_NATIVE_GUI "Build native Raylib/ImGui graphical interface" ON)
-if(EMSCRIPTEN)
-    set(BUILD_NATIVE_GUI OFF CACHE BOOL "Native Raylib/ImGui GUI is disabled for Emscripten builds" FORCE)
-endif()
-
 # Optional sanitizer mode for native GCC/Clang builds: OFF, asan (ASan+UBSan), or tsan (TSan)
 set(ENABLE_SANITIZER "OFF" CACHE STRING "Enable sanitizer instrumentation (OFF, asan, tsan)")
 set_property(CACHE ENABLE_SANITIZER PROPERTY STRINGS "OFF" "asan" "tsan")
@@ -30,7 +24,7 @@ set_property(CACHE ENABLE_SANITIZER PROPERTY STRINGS "OFF" "asan" "tsan")
 # --- Shared C++ Dependencies ---
 include(FetchContent)
 
-# nlohmann-json (shared by core, CLI, native GUI, and WASM)
+# nlohmann-json (shared by core, CLI, and WASM)
 find_package(nlohmann_json QUIET)
 if(NOT nlohmann_json_FOUND)
     FetchContent_Declare(

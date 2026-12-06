@@ -54,6 +54,3 @@ docs/doxygen/
 
 # --- Typst Paper ---
 docs/paper/
-
-# --- External Libraries ---
-vendor/

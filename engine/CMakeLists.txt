@@ -111,7 +111,7 @@ if(EMSCRIPTEN)
     target_link_options(endfield_wasm PRIVATE ${WASM_LINK_OPTIONS})
 endif()
 
-# --- Native Executable (CLI + Optional Legacy Raylib/ImGui GUI) ---
+# --- Native CLI Executable ---
 if(NOT EMSCRIPTEN)
     set(APP_SOURCES
         ${ENGINE_SRC_DIR}/cli/main.cpp
@@ -119,90 +119,12 @@ if(NOT EMSCRIPTEN)
         ${ENGINE_SRC_DIR}/cli/HeadlessRunner.cpp
     )
 
-    if(BUILD_NATIVE_GUI)
-        # Raylib (Try precompiled first, then system, then FetchContent)
-        set(RAYLIB_ROOT "${CMAKE_SOURCE_DIR}/vendor/raylib_lib")
-        set(RAYLIB_LIB_DIR "${RAYLIB_ROOT}/lib")
-        set(RAYLIB_INCLUDE_DIR "${RAYLIB_ROOT}/include")
-
-        if(EXISTS "${RAYLIB_LIB_DIR}/libraylib.a" AND EXISTS "${RAYLIB_INCLUDE_DIR}/raylib.h")
-            add_library(raylib STATIC IMPORTED)
-            set_target_properties(raylib PROPERTIES
-                IMPORTED_LOCATION "${RAYLIB_LIB_DIR}/libraylib.a"
-                INTERFACE_INCLUDE_DIRECTORIES "${RAYLIB_INCLUDE_DIR}"
-            )
-            message(STATUS "Using precompiled raylib from vendor/raylib_lib")
-        else()
-            find_package(raylib QUIET)
-            if(raylib_FOUND)
-                message(STATUS "Using system-installed raylib")
-            else()
-                message(STATUS "Raylib not found. Fetching from GitHub...")
-                set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-                set(BUILD_GAMES OFF CACHE BOOL "" FORCE)
-                FetchContent_Declare(
-                    raylib
-                    GIT_REPOSITORY https://github.com/raysan5/raylib.git
-                    GIT_TAG 5.5
-                    GIT_SHALLOW TRUE
-                )
-                FetchContent_MakeAvailable(raylib)
-            endif()
-        endif()
-
-        # Dear ImGui (docking branch, pinned release tag)
-        FetchContent_Declare(
-            imgui
-            GIT_REPOSITORY https://github.com/ocornut/imgui.git
-            GIT_TAG         v1.92.9b-docking
-            GIT_SHALLOW     TRUE
-        )
-        FetchContent_MakeAvailable(imgui)
-
-        add_library(imgui_lib STATIC
-            ${imgui_SOURCE_DIR}/imgui.cpp
-            ${imgui_SOURCE_DIR}/imgui_draw.cpp
-            ${imgui_SOURCE_DIR}/imgui_tables.cpp
-            ${imgui_SOURCE_DIR}/imgui_widgets.cpp
-        )
-        target_include_directories(imgui_lib SYSTEM PUBLIC ${imgui_SOURCE_DIR})
-
-        # rlImGui (Raylib ImGui binding, pinned commit)
-        FetchContent_Declare(
-            rlimgui
-            GIT_REPOSITORY https://github.com/raylib-extras/rlImGui.git
-            GIT_TAG         5c17e70e98ae9f50ca94bdcad0e3b3536b46a203
-        )
-        FetchContent_MakeAvailable(rlimgui)
-
-        add_library(rlimgui_lib STATIC
-            ${rlimgui_SOURCE_DIR}/rlImGui.cpp
-        )
-        target_include_directories(rlimgui_lib SYSTEM PUBLIC ${rlimgui_SOURCE_DIR})
-        target_link_libraries(rlimgui_lib PUBLIC raylib imgui_lib)
-
-        list(APPEND APP_SOURCES
-            ${ENGINE_SRC_DIR}/native-gui/AppWindow.cpp
-            ${ENGINE_SRC_DIR}/native-gui/GuiRunner.cpp
-            ${ENGINE_SRC_DIR}/native-gui/ImGuiLayer.cpp
-        )
-    endif()
-
     add_executable(${PROJECT_NAME} ${APP_SOURCES})
     set_target_properties(${PROJECT_NAME} PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
     )
     target_link_libraries(${PROJECT_NAME} PRIVATE endfield_core)
     target_compile_options(${PROJECT_NAME} PRIVATE ${ENDFIELD_WARNING_FLAGS})
-
-    if(BUILD_NATIVE_GUI)
-        target_compile_definitions(${PROJECT_NAME} PRIVATE BUILD_NATIVE_GUI=1)
-        target_link_libraries(${PROJECT_NAME} PRIVATE
-            raylib
-            imgui_lib
-            rlimgui_lib
-        )
-    endif()
 
     if(BUILD_TESTING)
         add_executable(endfield_compactor_lp_tests

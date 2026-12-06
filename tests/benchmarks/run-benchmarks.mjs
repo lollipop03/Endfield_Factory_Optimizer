@@ -31,7 +31,7 @@ function verifyNativeRoundTrip(nativeCliPath, exportedJson, caseName) {
     fs.writeFileSync(inFile, exportedJson, 'utf8');
     execFileSync(
       nativeCliPath,
-      ['--headless', '--input', inFile, '--output', outFile, '--iterations', '100'],
+      ['--input', inFile, '--output', outFile, '--iterations', '100'],
       { cwd: repoRoot, stdio: 'pipe', timeout: 15000 },
     );
     const cliResult = JSON.parse(fs.readFileSync(outFile, 'utf8'));

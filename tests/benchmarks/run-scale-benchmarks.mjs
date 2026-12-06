@@ -43,7 +43,6 @@ function runCliCase(cliPath, tc, threads) {
     fs.writeFileSync(inFile, JSON.stringify(tc.layout), 'utf8');
 
     const cliArgs = [
-      '--headless',
       '--input',
       inFile,
       '--output',

@@ -6,14 +6,13 @@ Build, test, lint, and benchmark scripts are centralized in `package.json` (see 
 
 ```text
 engine/
-├── CMakeLists.txt           # endfield_core, endfield_wasm, native CLI (+ optional legacy native GUI)
+├── CMakeLists.txt           # endfield_core, endfield_wasm, native CLI
 └── src/
     ├── core/                # FacilityNode, LogicNet, IOLineConfig, GameData, BlueprintParser, Debug
     ├── optimizer/           # CompactorSA*, CompactorMT, CompactorLP*, ConstraintGeometry, WolongGeometry,
     │                        # Router*, IncrementalRouter, StateHelpers, OptimizerSessionEdits, FixedOutlineGrid
     ├── cli/                 # main.cpp, Arguments, HeadlessRunner
-    ├── wasm/                # Emscripten embind bridge (WasmBindings.cpp)
-    └── native-gui/          # Optional legacy Raylib + Dear ImGui UI
+    └── wasm/                # Emscripten embind bridge (WasmBindings.cpp)
 web/                         # React + TypeScript + HTML5 Canvas Web GUI (Vite + Web Worker)
 ├── public/images/facilities/# 50 in-game facility PNG icons keyed by uppercase ID
 ├── generated/wasm/          # (gitignored) Compiled Emscripten JS/WASM outputs

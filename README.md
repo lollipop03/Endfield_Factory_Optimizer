@@ -21,10 +21,8 @@ npm run web:dev           # or npm run web:build
 ### Headless CLI (C++17 + CMake 3.20+)
 ```bash
 npm run build:cli
-./build/headless/Endfield_Factory_Optimizer --headless --input layout.json --output result.json
+./build/headless/Endfield_Factory_Optimizer --input layout.json --output result.json
 ```
-
-Optional legacy desktop GUI (Raylib + Dear ImGui): `npm run build:native-gui` → `./build/native-gui/Endfield_Factory_Optimizer`.
 
 ## Validation & Docs
 
@@ -57,7 +55,7 @@ npm run benchmark:scale   # 32–50 facility native ST vs. MT-SA benchmarks
   - [EnKAD (`enkad.enka.network`)](https://enkad.enka.network/) — in-game facility PNG icons.
   - [`JamboChen/endfield-calc`](https://github.com/JamboChen/endfield-calc) — items, recipes, locales, and fallback facility icon (MIT License).
   - [`rmxlinux/EndfieldData`](https://github.com/rmxlinux/EndfieldData) — building, logistics, power, and i18n tables (no upstream repository license declared).
-- **Open-source libraries & toolchains**: Thanks to [`nlohmann/json`](https://github.com/nlohmann/json), [Emscripten](https://emscripten.org/), [React](https://react.dev/), [Vite](https://vite.dev/), and (for the optional legacy desktop GUI) [`raylib`](https://github.com/raysan5/raylib), [`Dear ImGui`](https://github.com/ocornut/imgui), and [`rlImGui`](https://github.com/raylib-extras/rlImGui).
+- **Open-source libraries & toolchains**: Thanks to [`nlohmann/json`](https://github.com/nlohmann/json), [Emscripten](https://emscripten.org/), [React](https://react.dev/), and [Vite](https://vite.dev/).
 - **Algorithm reference**: The multi-threaded cooperative Simulated Annealing (`CompactorMT`) exchange strategy is adapted from Vales-Alonso et al. (2003), *"A parallel optimization approach for controlling allele diversity in conservation schemes,"* *Mathematical Biosciences*, 183(2), 161–173.
 
 ## License

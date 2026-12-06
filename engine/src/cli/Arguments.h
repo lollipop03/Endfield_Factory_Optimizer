@@ -13,18 +13,14 @@ namespace CLI {
 /**
  * @brief Container for all command-line arguments and options.
  * 
- * Represents the parsed and validated configuration for both GUI
- * and headless operation modes, using the canonical GUI defaults
- * from OptimizerHelpers::Defaults.
+ * Represents the parsed and validated CLI configuration using
+ * canonical defaults from OptimizerHelpers::Defaults.
  */
 struct Arguments {
-    // Operation mode
-    bool headless = false;
     bool showHelp = false;
     
     // File paths
     std::string inputFile = "layout.json";
-    bool inputFileSpecified = false;
     std::string outputFile = "optimized_layout.json";
     
     // Optimization parameters (defaults match GUI via OptimizerHelpers::Defaults)
@@ -45,8 +41,7 @@ struct Arguments {
     bool debugOutput = false;
     
     // MT-SA configuration
-    int threads = 0;  // 0 = single-SA in headless mode, >0 = MT-SA with N threads
-    bool threadsSpecified = false;
+    int threads = 0;  // 0 = ST-SA, >0 = MT-SA with N threads
     
     // IO Line & Region configuration (overrides JSON)
     int northIO = -1;        // -1: use JSON, >=0: length [0..80]
