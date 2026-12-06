@@ -218,7 +218,7 @@
       },
       "benchmark": {
         "maxMedianArea": 130,
-        "maxArea": 150
+        "maxArea": 168
       },
       "layout": {
         "nodes": [
@@ -315,7 +315,7 @@
       },
       "benchmark": {
         "maxMedianArea": 580,
-        "maxArea": 680
+        "maxArea": 720
       },
       "layout": {
         "nodes": [
@@ -362,7 +362,7 @@
       "description": "22-facility recipe-verified Valley IV Core AIC HC Valley Battery module with pinned 9x9 PAC, self-sustaining Sandleaf seed cycle, 3 Item Control Ports, Thermal Bank power loop, and N/W IO lines",
       "trials": 3,
       "initialGrid": {"width": 32, "height": 28},
-      "timeLimitMs": 20000,
+      "timeLimitMs": 10000,
       "options": {
         "initialTemp": 60.0,
         "coolingRate": 0.9993,

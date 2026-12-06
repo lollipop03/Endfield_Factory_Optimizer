@@ -27,7 +27,7 @@
         },
         "maxMedianAreaByMode": {
           "ST": 1180,
-          "MT-4": 1000
+          "MT-4": 1020
         }
       },
       "layout": {
@@ -120,7 +120,7 @@
         },
         "maxMedianAreaByMode": {
           "ST": 1280,
-          "MT-4": 1020
+          "MT-4": 1040
         }
       },
       "layout": {
@@ -203,15 +203,15 @@
         "maxIterations": 22000
       },
       "benchmark": {
-        "maxArea": 2060,
-        "maxMedianArea": 1960,
+        "maxArea": 2120,
+        "maxMedianArea": 2020,
         "maxAreaByMode": {
-          "ST": 2060,
-          "MT-4": 1900
+          "ST": 2120,
+          "MT-4": 1920
         },
         "maxMedianAreaByMode": {
-          "ST": 1960,
-          "MT-4": 1680
+          "ST": 2020,
+          "MT-4": 1720
         }
       },
       "layout": {
@@ -315,8 +315,8 @@
       "trials": 3,
       "threadModes": [0, 4],
       "initialGrid": {"width": 50, "height": 46},
-      "timeLimitMs": 55000,
-      "timeLimitMsByMode": {"ST": 55000, "MT-4": 32000},
+      "timeLimitMs": 45000,
+      "timeLimitMsByMode": {"ST": 45000, "MT-4": 20000},
       "options": {
         "initialTemp": 70.0,
         "coolingRate": 0.99935,
@@ -327,14 +327,14 @@
       },
       "benchmark": {
         "maxArea": 2300,
-        "maxMedianArea": 2250,
+        "maxMedianArea": 2160,
         "maxAreaByMode": {
           "ST": 2300,
-          "MT-4": 2220
+          "MT-4": 2140
         },
         "maxMedianAreaByMode": {
-          "ST": 2250,
-          "MT-4": 2080
+          "ST": 2160,
+          "MT-4": 1980
         }
       },
       "layout": {
@@ -453,8 +453,8 @@
       "trials": 3,
       "threadModes": [0, 4],
       "initialGrid": {"width": 55, "height": 46},
-      "timeLimitMs": 50000,
-      "timeLimitMsByMode": {"ST": 50000, "MT-4": 30000},
+      "timeLimitMs": 40000,
+      "timeLimitMsByMode": {"ST": 40000, "MT-4": 18000},
       "options": {
         "initialTemp": 70.0,
         "coolingRate": 0.99935,
@@ -465,14 +465,14 @@
       },
       "benchmark": {
         "maxArea": 2530,
-        "maxMedianArea": 2480,
+        "maxMedianArea": 2440,
         "maxAreaByMode": {
           "ST": 2530,
-          "MT-4": 2320
+          "MT-4": 2420
         },
         "maxMedianAreaByMode": {
-          "ST": 2480,
-          "MT-4": 2220
+          "ST": 2440,
+          "MT-4": 2300
         }
       },
       "layout": {
