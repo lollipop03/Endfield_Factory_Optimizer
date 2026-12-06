@@ -10,7 +10,7 @@ engine/
 └── src/
     ├── core/                # FacilityNode, LogicNet, IOLineConfig, GameData, BlueprintParser, Debug
     ├── optimizer/           # CompactorSA*, CompactorMT, CompactorLP*, ConstraintGeometry, WolongGeometry,
-    │                        # Router*, IncrementalRouter, StateHelpers, OptimizerSessionEdits, FixedOutlineGrid
+    │                        # PylonManager, Router*, IncrementalRouter, StateHelpers, OptimizerSessionEdits, FixedOutlineGrid
     ├── cli/                 # main.cpp, Arguments, HeadlessRunner
     ├── wasm/                # Emscripten embind bridge (WasmBindings.cpp)
     └── native-gui/          # Optional legacy Raylib + Dear ImGui UI
