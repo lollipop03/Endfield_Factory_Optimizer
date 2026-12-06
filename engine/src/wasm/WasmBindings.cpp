@@ -170,6 +170,7 @@ public:
                 {"autoShrink", Defaults::AUTO_SHRINK},
                 {"enableLP", Defaults::ENABLE_LP},
                 {"enableDynamicPorts", Defaults::ENABLE_DYNAMIC_PORTS},
+                {"autoManagePylons", Defaults::AUTO_MANAGE_PYLONS},
                 {"minIOLength", Defaults::MIN_IO_LENGTH},
                 {"maxIOLength", Defaults::MAX_IO_LENGTH}
             }},
@@ -259,6 +260,7 @@ public:
                 {"autoShrink", session_.autoShrink},
                 {"enableLP", session_.enableLP},
                 {"enableDynamicPorts", saConfig_.enableDynamicPorts},
+                {"autoManagePylons", session_.autoManagePylons},
                 {"maxIterations", session_.maxIterations}
             }},
             {"stats", statsToJson(snap, session_, session_.nodes)},
@@ -416,6 +418,9 @@ public:
             if (j.contains("enableLP")) {
                 session_.enableLP = j["enableLP"].get<bool>();
             }
+            if (j.contains("autoManagePylons")) {
+                session_.autoManagePylons = j["autoManagePylons"].get<bool>();
+            }
             if (j.contains("maxIterations")) {
                 const int maxIter = j["maxIterations"].get<int>();
                 session_.maxIterations = (maxIter <= 0)
@@ -461,7 +466,9 @@ public:
                 {"lpReverted", summary.lpReverted},
                 {"lpSkippedInvalid", summary.lpSkippedInvalid},
                 {"lpAreaSaved", summary.lpAreaSaved},
-                {"lpLinesFolded", summary.lpLinesFolded}
+                {"lpLinesFolded", summary.lpLinesFolded},
+                {"pylonsAdded", summary.pylonsAdded},
+                {"pylonsRemoved", summary.pylonsRemoved}
             };
         }
         return out.dump();

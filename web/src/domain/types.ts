@@ -73,6 +73,7 @@ export interface OptimizerDefaults {
   autoShrink: boolean;
   enableLP: boolean;
   enableDynamicPorts: boolean;
+  autoManagePylons: boolean;
   minIOLength: number;
   maxIOLength: number;
 }
@@ -151,6 +152,7 @@ export interface OptimizerOptions {
   autoShrink: boolean;
   enableLP: boolean;
   enableDynamicPorts: boolean;
+  autoManagePylons: boolean;
   maxIterations: number;
 }
 
@@ -192,6 +194,8 @@ export interface FinishSummary {
   lpSkippedInvalid: boolean;
   lpAreaSaved?: number;
   lpLinesFolded?: number;
+  pylonsAdded?: number;
+  pylonsRemoved?: number;
 }
 
 export interface LayoutDiagnostics {

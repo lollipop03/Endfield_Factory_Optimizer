@@ -291,6 +291,14 @@ export function ControlsTab({
           />
           <span>{t.dynamicPortRouting}</span>
         </label>
+        <label className="checkbox-row" title={t.autoManagePylonsTooltip}>
+          <input
+            type="checkbox"
+            checked={options.autoManagePylons}
+            onChange={(e) => onOptionsChange({ autoManagePylons: e.target.checked })}
+          />
+          <span>{t.autoManagePylons}</span>
+        </label>
       </div>
 
       {!optimizing ? (
