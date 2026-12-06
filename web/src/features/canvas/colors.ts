@@ -1,5 +1,5 @@
 /**
- * Facility display colors matching AppWindow::getFacilityColor in engine/src/native-gui/AppWindow.cpp.
+ * Facility display colors for canvas rendering.
  */
 const FACILITY_RGB: Record<string, [number, number, number]> = {
   ITEM_PORT_FURNANCE_1: [255, 100, 50],

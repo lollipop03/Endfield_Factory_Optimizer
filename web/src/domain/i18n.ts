@@ -347,7 +347,7 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     aboutCreditEndfieldCalcDesc: 'Items, recipes, locales & fallback icon (MIT)',
     aboutCreditEndfieldDataDesc: 'Building, logistics, power & i18n tables',
     aboutCreditStackNote:
-      'Built with nlohmann/json, Emscripten, React, and Vite (+ Raylib, Dear ImGui, rlImGui for native GUI). MT-SA adapted from Vales-Alonso et al. (2003).',
+      'Built with nlohmann/json, Emscripten, React, and Vite. MT-SA adapted from Vales-Alonso et al. (2003).',
     aboutSourceHeading: 'Source & License',
     aboutSourceBody:
       'Original source code is licensed under the MIT License. Rights holders may open a GitHub issue to request removal of any asset or table.',
@@ -533,7 +533,7 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     aboutCreditEndfieldCalcDesc: '아이템, 레시피, 번역 및 대체 아이콘 (MIT)',
     aboutCreditEndfieldDataDesc: '시설, 물류, 전력 및 다국어 테이블',
     aboutCreditStackNote:
-      'nlohmann/json, Emscripten, React, Vite(네이티브 GUI: Raylib, Dear ImGui, rlImGui)로 제작되었으며, MT-SA는 Vales-Alonso et al. (2003)을 참고해 적용했습니다.',
+      'nlohmann/json, Emscripten, React, Vite로 제작되었으며, MT-SA는 Vales-Alonso et al. (2003)을 참고해 적용했습니다.',
     aboutSourceHeading: '소스 코드 및 라이선스',
     aboutSourceBody:
       '원본 소스 코드는 MIT 라이선스를 따릅니다. 권리자께서는 에셋 또는 테이블 삭제가 필요한 경우 GitHub 이슈로 요청해 주세요.',
@@ -719,7 +719,7 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     aboutCreditEndfieldCalcDesc: 'アイテム・レシピ・翻訳および予備アイコン (MIT)',
     aboutCreditEndfieldDataDesc: '施設・物流・電力・多言語テーブル',
     aboutCreditStackNote:
-      'nlohmann/json、Emscripten、React、Vite（ネイティブ GUI は Raylib・Dear ImGui・rlImGui）を使用。MT-SA は Vales-Alonso et al. (2003) を参考に実装しています。',
+      'nlohmann/json、Emscripten、React、Vite を使用。MT-SA は Vales-Alonso et al. (2003) を参考に実装しています。',
     aboutSourceHeading: 'ソースコード・ライセンス',
     aboutSourceBody:
       '独自ソースコードは MIT ライセンスで公開されています。権利者様からの素材・データ削除要請は GitHub Issue よりご連絡ください。',
@@ -905,7 +905,7 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     aboutCreditEndfieldCalcDesc: '物品、配方、多语言文本与备用图标 (MIT)',
     aboutCreditEndfieldDataDesc: '设施、物流、电力与多语言数据表',
     aboutCreditStackNote:
-      '基于 nlohmann/json、Emscripten、React 与 Vite 构建（原生 GUI 使用 Raylib、Dear ImGui、rlImGui）；MT-SA 并行策略改编自 Vales-Alonso et al. (2003)。',
+      '基于 nlohmann/json、Emscripten、React 与 Vite 构建；MT-SA 并行策略改编自 Vales-Alonso et al. (2003)。',
     aboutSourceHeading: '源代码与许可证',
     aboutSourceBody:
       '本项目原创源代码采用 MIT 许可证。版权方或上游维护者如需移除素材或数据表，请通过 GitHub Issue 联系。',
@@ -1091,7 +1091,7 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     aboutCreditEndfieldCalcDesc: '物品、配方、多語言文本與備用圖示 (MIT)',
     aboutCreditEndfieldDataDesc: '設施、物流、電力與多語言資料表',
     aboutCreditStackNote:
-      '以 nlohmann/json、Emscripten、React 與 Vite 建置（原生 GUI 使用 Raylib、Dear ImGui、rlImGui）；MT-SA 並行策略改編自 Vales-Alonso et al. (2003)。',
+      '以 nlohmann/json、Emscripten、React 與 Vite 建置；MT-SA 並行策略改編自 Vales-Alonso et al. (2003)。',
     aboutSourceHeading: '原始碼與授權',
     aboutSourceBody:
       '本專案原創原始碼採用 MIT 授權條款。權利人或上游維護者如需移除素材或資料表，請透過 GitHub Issue 聯繫。',

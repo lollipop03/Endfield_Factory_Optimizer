@@ -64,11 +64,9 @@ FILE_PATTERNS          = *.h \
                          *.md
 RECURSIVE              = YES
 EXCLUDE                = build/ \
-                         vendor/ \
                          .git/
 EXCLUDE_SYMLINKS       = NO
 EXCLUDE_PATTERNS       = */build/* \
-                         */vendor/* \
                          */.git/*
 EXAMPLE_PATH           = 
 EXAMPLE_PATTERNS       = 

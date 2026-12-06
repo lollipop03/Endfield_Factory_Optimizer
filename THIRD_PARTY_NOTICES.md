@@ -31,10 +31,7 @@ Fetched at build time via CMake `FetchContent` (or system packages) and statical
 
 | Library | Repository / URL | Pinned Version | Targets | License |
 |---|---|---|---|---|
-| **nlohmann/json** | https://github.com/nlohmann/json | `v3.11.3` | Core, CLI, Native GUI, WASM | MIT License (Copyright © 2013–2023 Niels Lohmann) |
-| **raylib** | https://github.com/raysan5/raylib | `5.5` | Legacy Native GUI (`BUILD_NATIVE_GUI=ON`) | zlib/libpng License (Copyright © 2013–2024 Ramon Santamaria) |
-| **Dear ImGui** | https://github.com/ocornut/imgui | `v1.92.9b-docking` | Legacy Native GUI | MIT License (Copyright © 2014–2026 Omar Cornut) |
-| **rlImGui** | https://github.com/raylib-extras/rlImGui | `5c17e70e98ae9f50ca94bdcad0e3b3536b46a203` | Legacy Native GUI | zlib/libpng License (Copyright © 2020–2021 Jeffery Myers) |
+| **nlohmann/json** | https://github.com/nlohmann/json | `v3.11.3` | Core, CLI, WASM | MIT License (Copyright © 2013–2023 Niels Lohmann) |
 | **Emscripten SDK** | https://emscripten.org/ | `7.0.1` (CI) | WebAssembly runtime & toolchain | Dual MIT / University of Illinois/NCSA Open Source License (Copyright © 2010–2014 Emscripten authors) |
 
 ---
@@ -58,18 +55,10 @@ Build, lint, and test devDependencies (not shipped at runtime): **Vite** (MIT), 
 
 ## Summary of Applicable Permissive Licenses
 
-### MIT License (applies to `nlohmann/json`, `Dear ImGui`, `JamboChen/endfield-calc`, `React`, `React DOM`, `Emscripten`)
+### MIT License (applies to `nlohmann/json`, `JamboChen/endfield-calc`, `React`, `React DOM`, `Emscripten`)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-### zlib/libpng License (applies to `raylib`, `rlImGui`)
-
-This software is provided "as-is", without any express or implied warranty. In no event will the authors be held liable for any damages arising from the use of this software. Permission is granted to anyone to use this software for any purpose, including commercial applications, and to alter it and redistribute it freely, subject to the following restrictions:
-
-1. The origin of this software must not be misrepresented; you must not claim that you wrote the original software. If you use this software in a product, an acknowledgment in the product documentation would be appreciated but is not required.
-2. Altered source versions must be plainly marked as such, and must not be misrepresented as being the original software.
-3. This notice may not be removed or altered from any source distribution.

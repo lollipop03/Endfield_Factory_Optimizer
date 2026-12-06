@@ -6,17 +6,7 @@
       "displayName": "Native Headless CLI (Release)",
       "binaryDir": "${sourceDir}/build/headless",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "BUILD_NATIVE_GUI": "OFF"
-      }
-    },
-    {
-      "name": "native-gui",
-      "displayName": "Native Desktop GUI + CLI (Release)",
-      "binaryDir": "${sourceDir}/build/native-gui",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "BUILD_NATIVE_GUI": "ON"
+        "CMAKE_BUILD_TYPE": "Release"
       }
     },
     {
@@ -34,7 +24,6 @@
       "binaryDir": "${sourceDir}/build/headless-asan",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "BUILD_NATIVE_GUI": "OFF",
         "ENABLE_SANITIZER": "asan"
       }
     },
@@ -44,7 +33,6 @@
       "binaryDir": "${sourceDir}/build/headless-tsan",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "BUILD_NATIVE_GUI": "OFF",
         "ENABLE_SANITIZER": "tsan"
       }
     }
@@ -53,10 +41,6 @@
     {
       "name": "headless",
       "configurePreset": "headless"
-    },
-    {
-      "name": "native-gui",
-      "configurePreset": "native-gui"
     },
     {
       "name": "debug",

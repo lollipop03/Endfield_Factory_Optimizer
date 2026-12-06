@@ -7,6 +7,9 @@ Release tags use `v<GAME_MAJOR>.<GAME_MINOR>.<PATCH>` synced with the bundled *A
 
 ## [Unreleased]
 
+### Removed
+- Legacy native desktop GUI (`engine/src/native-gui/`, Raylib/Dear ImGui/rlImGui dependencies, `BUILD_NATIVE_GUI`, `native-gui` preset, and `npm run build:native-gui`).
+
 ## [1.5.0] - 2026-12-06
 
 ### Added

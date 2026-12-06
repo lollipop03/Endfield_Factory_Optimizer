@@ -24,7 +24,7 @@ A clear and concise description of what you expected to happen.
 If applicable, add screenshots to help explain your problem.
 
 **Environment**
-- Mode: [Web GUI / Headless CLI / Legacy Native GUI]
+- Mode: [Web GUI / Headless CLI]
 - OS & Browser (if Web GUI): [e.g. Ubuntu 24.04 + Chrome 131 / Windows 11]
 - Region mode: [Valley IV / Wolong]
 - Commit / Release tag: [e.g. `main` or `v1.0.0-b`]

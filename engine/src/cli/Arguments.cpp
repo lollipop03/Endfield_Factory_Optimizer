@@ -27,11 +27,10 @@ Arguments parseArguments(int argc, char* argv[]) {
             args.showHelp = true;
         }
         else if (arg == "--headless") {
-            args.headless = true;
+            // Backward-compatible no-op; CLI always runs headless.
         }
         else if (arg == "--input" && i + 1 < argc) {
             args.inputFile = argv[++i];
-            args.inputFileSpecified = true;
         }
         else if (arg == "--output" && i + 1 < argc) {
             args.outputFile = argv[++i];
@@ -97,7 +96,6 @@ Arguments parseArguments(int argc, char* argv[]) {
         else if (arg == "--threads" && i + 1 < argc) {
             try {
                 args.threads = std::stoi(argv[++i]);
-                args.threadsSpecified = true;
             } catch (const std::exception&) {
                 std::cerr << "WARNING: Invalid threads value, using default\n";
             }
@@ -164,7 +162,6 @@ void printHelp() {
     std::cout << "Usage:\n";
     std::cout << "  Endfield_Factory_Optimizer [OPTIONS]\n\n";
     std::cout << "Options:\n";
-    std::cout << "  --headless                Run optimization without GUI\n";
     std::cout << "  --input FILE              Input layout file (default: layout.json)\n";
     std::cout << "  --output FILE             Output layout file (default: optimized_layout.json)\n";
     std::cout << "  --iterations N            Max SA iterations (default: 0 = cool to min temp, MT-SA cap: "
@@ -181,8 +178,7 @@ void printHelp() {
     std::cout << "  --disable-lp              Disable LP compaction\n";
     std::cout << "  --enable-dynamic-ports    Enable dynamic port routing (default)\n";
     std::cout << "  --disable-dynamic-ports   Disable dynamic port routing\n";
-    std::cout << "  --threads N               Use MT-SA with N threads (default: 0 = ST-SA in headless; GUI default: "
-              << DEFAULT_GUI_THREADS << ")\n";
+    std::cout << "  --threads N               Use MT-SA with N threads (default: 0 = ST-SA)\n";
     std::cout << "  --north-io N              Set North IO line length [" << MIN_IO_LENGTH << ".." << MAX_IO_LENGTH
               << "] (overrides JSON)\n";
     std::cout << "  --west-io N               Set West IO line length [" << MIN_IO_LENGTH << ".." << MAX_IO_LENGTH
@@ -192,12 +188,10 @@ void printHelp() {
     std::cout << "  --debug-output, --debug   Enable DEBUG_OUTPUT logs to stderr\n";
     std::cout << "  --help, -h                Show this help message\n\n";
     std::cout << "Examples:\n";
-    std::cout << "  # GUI mode (default)\n";
-    std::cout << "  ./Endfield_Factory_Optimizer\n\n";
-    std::cout << "  # Headless optimization (uses GUI defaults)\n";
-    std::cout << "  ./Endfield_Factory_Optimizer --headless --input layout.json --output result.json\n\n";
+    std::cout << "  # Default optimization\n";
+    std::cout << "  ./Endfield_Factory_Optimizer --input layout.json --output result.json\n\n";
     std::cout << "  # Custom optimization parameters\n";
-    std::cout << "  ./Endfield_Factory_Optimizer --headless --threads 4 --temp 60 --cooling 0.99985\n";
+    std::cout << "  ./Endfield_Factory_Optimizer --threads 4 --temp 60 --cooling 0.99985\n";
 }
 
 } // namespace CLI
