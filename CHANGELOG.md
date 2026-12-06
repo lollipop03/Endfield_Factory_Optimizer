@@ -2,11 +2,12 @@
 
 All notable changes to **Endfield Factory Optimizer** will be documented in this file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
-using `vMAJOR.MINOR.PATCH` release tags (pre-releases use suffixes such as `-alpha`, `-beta`, or `-b`).
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+Release tags use `v<GAME_MAJOR>.<GAME_MINOR>.<PATCH>` synced with the bundled *Arknights: Endfield* game version (`MAJOR.MINOR` tracks the game version; `PATCH` tracks optimizer releases for that game version; pre-releases use suffixes such as `-alpha`, `-beta`, or `-rc.1`).
 
 ## [Unreleased]
+
+## [1.5.0] - 2026-12-06
 
 ### Added
 - **Wolong (Wuling) factory logic (#49)**: Dual-region mode (`valley_iv` / `wolong`), Depot Bus + Section attachment constraints, exterior Fluid Pump / Gas Extractor water-side rules, and Underground Conduit manifolds.
@@ -20,8 +21,8 @@ using `vMAJOR.MINOR.PATCH` release tags (pre-releases use suffixes such as `-alp
 - **Facility artwork rendering on Web GUI canvas & sidebar (#55, closes #10)**: Added 50 in-game uppercase-ID facility PNG icons under `web/public/images/facilities/` (synced via `scripts/sync_game_data.py --sync-images` from `enkad.enka.network` and `JamboChen/endfield-calc`), lazy HTML5 Canvas image cache (`facilityImages.ts`) with aspect-fitted artwork and compact label overlays, drag-preview artwork, and sidebar thumbnails.
 - **GitHub Pages deployment, starter presets, shareable URLs & PNG export (#58)**: Added a `deploy-pages` job to `.github/workflows/web-wasm.yml`, 3 built-in Valley IV / Wolong starter presets (`starterPresets.ts`), compressed `#layout=...` URL hash sharing (`layoutShare.ts`), and HiDPI blueprint PNG export (`exportPng.ts`) localized across all 5 languages.
 - **Visual constraint diagnostics on canvas (#59)**: Added `OptimizerGeometry::analyzeLayoutDiagnostics()` in C++ (`ConstraintGeometry`), exposed per-node/per-net diagnostics via `WasmBindings::getStateJson()`, replaced the duplicated client-side Wolong bus BFS in `renderer.ts`, and rendered facility issue badges, dashed unrouted-net markers, and a localized interactive diagnostics HUD on the canvas.
-- **Pin / Lock facilities (`pinned` flag)**: Added backward-compatible `FacilityNode::pinned` JSON serialization, locked pinned facilities across SA perturbations, auto-shrink, 1D LP compaction, and empty-line folding, exposed `setFacilityPinned()` in `OptimizerSession` / WASM worker bridge, and added canvas `PIN` badges plus a `P` hotkey and HUD toggle button localized in all 5 languages.
-- **Fan-project notices, third-party attributions & Web GUI About/Credits modal**: Added `THIRD_PARTY_NOTICES.md` (included in multi-platform release packages), expanded `README.md` disclaimer/warnings/acknowledgements (including Vales-Alonso et al. 2003 and open-source C++/Web dependencies), added a subtle localized sidebar footer + About/Credits & Disclaimer modal across all 5 languages in the Web GUI (`web/index.html`, `Sidebar.tsx`, `AboutModal.tsx`, `i18n.ts`), added a matching 2-line notice to the legacy native ImGui panel, and ignored root `/package-lock.json` and `/node_modules/` in `.gitignore`.
+- **Pin / Lock facilities (`pinned` flag) (#60)**: Added backward-compatible `FacilityNode::pinned` JSON serialization, locked pinned facilities across SA perturbations, auto-shrink, 1D LP compaction, and empty-line folding, exposed `setFacilityPinned()` in `OptimizerSession` / WASM worker bridge, and added canvas `PIN` badges plus a `P` hotkey and HUD toggle button localized in all 5 languages.
+- **Fan-project notices, third-party attributions & Web GUI About/Credits modal (#61)**: Added `THIRD_PARTY_NOTICES.md` (included in multi-platform release packages), expanded `README.md` disclaimer/warnings/acknowledgements (including Vales-Alonso et al. 2003 and open-source C++/Web dependencies), added a subtle localized sidebar footer + About/Credits & Disclaimer modal across all 5 languages in the Web GUI (`web/index.html`, `Sidebar.tsx`, `AboutModal.tsx`, `i18n.ts`), added a matching 2-line notice to the legacy native ImGui panel, and ignored root `/package-lock.json` and `/node_modules/` in `.gitignore`.
 
 ### Changed
 - Pinned all FetchContent and CI dependencies (`nlohmann/json` SHA-256, Dear ImGui `v1.92.9b-docking`, `rlImGui` commit, `emsdk` `7.0.1`) and enabled `-Wall -Wextra` (`/W4`) warnings on engine/test targets (#50).

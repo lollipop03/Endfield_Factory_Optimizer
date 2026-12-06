@@ -41,7 +41,7 @@ npm run benchmark:scale   # 32–50 facility native ST vs. MT-SA benchmarks
 
 - **API Docs**: Run `npm run docs:generate` (requires `doxygen`, optional `graphviz`) and open `docs/doxygen/html/index.html`.
 - **Web Deployment**: Pushes to `main` automatically publish `web/dist` via `.github/workflows/web-wasm.yml` (`deploy-pages` job; enable **Settings → Pages → Source: GitHub Actions**).
-- **Releases**: Pushing a `vX.Y.Z` tag triggers `.github/workflows/cmake-multi-platform.yml` for Linux, Windows, and macOS packages.
+- **Releases**: Versions follow `v<GAME_MAJOR>.<GAME_MINOR>.<PATCH>` synced with the bundled *Arknights: Endfield* game version (e.g., `v1.5.0`). Pushing a `v*` tag triggers `.github/workflows/cmake-multi-platform.yml` for Linux, Windows, and macOS packages.
 - **Project Docs**: [CHANGELOG.md](CHANGELOG.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) · [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 
 ## Disclaimer

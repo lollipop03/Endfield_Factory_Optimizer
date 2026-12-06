@@ -6,7 +6,7 @@
 
 DOXYFILE_ENCODING      = UTF-8
 PROJECT_NAME           = "Endfield Factory Optimizer"
-PROJECT_NUMBER         = 1.0
+PROJECT_NUMBER         = 1.5.0
 PROJECT_BRIEF          = "Factory layout optimization using Simulated Annealing, LP compaction, and dual-layer A* routing"
 OUTPUT_DIRECTORY       = docs/doxygen
 CREATE_SUBDIRS         = NO

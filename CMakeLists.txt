@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20...4.0)
-project(Endfield_Factory_Optimizer LANGUAGES CXX)
+project(Endfield_Factory_Optimizer VERSION 1.5.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
