@@ -1,7 +1,7 @@
 /**
  * Facility PNG artwork manifest, URL resolver, and lazy HTML5 Canvas image cache.
  *
- * Official isometric PNG icons for all 50 facilities live under
+ * In-game isometric PNG icons for all 50 facilities live under
  * web/public/images/facilities/<UPPERCASE_ID>.png (synced via
  * scripts/sync_game_data.py --sync-images from enkad.enka.network and
  * JamboChen/endfield-calc).

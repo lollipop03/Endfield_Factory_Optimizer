@@ -147,6 +147,24 @@ export interface UiMessages {
   diagnosticsSummary: (count: number) => string;
   diagnosticLabels: Record<LayoutIssueKind, string>;
   diagnosticHints: Record<NodeIssueKind, string>;
+  // Footer & About/Credits Modal
+  footerUnofficialTag: string;
+  footerAboutButton: string;
+  aboutModalTitle: string;
+  aboutCloseLabel: string;
+  aboutDisclaimerHeading: string;
+  aboutDisclaimerBody: string;
+  aboutWarningHeading: string;
+  aboutWarningBody: string;
+  aboutCreditsHeading: string;
+  aboutCreditEnkadDesc: string;
+  aboutCreditEndfieldCalcDesc: string;
+  aboutCreditEndfieldDataDesc: string;
+  aboutCreditStackNote: string;
+  aboutSourceHeading: string;
+  aboutSourceBody: string;
+  aboutRepoLinkLabel: string;
+  aboutNoticesLinkLabel: string;
 }
 
 export const UI_MESSAGES: Record<Language, UiMessages> = {
@@ -314,6 +332,27 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
       bus: 'Disconnected from Depot Bus Port, over bus cap, or unattached loader',
       water: 'Must dock outside an enabled Wolong water edge facing inward',
     },
+    footerUnofficialTag: 'Unofficial fan tool',
+    footerAboutButton: 'About & Credits',
+    aboutModalTitle: 'About & Credits',
+    aboutCloseLabel: 'Close',
+    aboutDisclaimerHeading: 'Unofficial Fan Project',
+    aboutDisclaimerBody:
+      'Endfield Factory Optimizer is an unofficial, non-commercial fan-made tool for Arknights: Endfield and is not affiliated with, endorsed by, or associated with Hypergryph or Gryphline. All game data, facility icons, names, and trademarks belong to Hypergryph / Gryphline.',
+    aboutWarningHeading: 'Notice',
+    aboutWarningBody:
+      'Bundled game tables reflect community v1.5 data and may differ from future game patches. Optimization results are heuristic and provided as-is.',
+    aboutCreditsHeading: 'Data, Assets & Thanks',
+    aboutCreditEnkadDesc: 'In-game facility PNG icons',
+    aboutCreditEndfieldCalcDesc: 'Items, recipes, locales & fallback icon (MIT)',
+    aboutCreditEndfieldDataDesc: 'Building, logistics, power & i18n tables',
+    aboutCreditStackNote:
+      'Built with nlohmann/json, Emscripten, React, and Vite (+ Raylib, Dear ImGui, rlImGui for native GUI). MT-SA adapted from Vales-Alonso et al. (2003).',
+    aboutSourceHeading: 'Source & License',
+    aboutSourceBody:
+      'Original source code is licensed under the MIT License. Rights holders may open a GitHub issue to request removal of any asset or table.',
+    aboutRepoLinkLabel: 'GitHub Repository',
+    aboutNoticesLinkLabel: 'Third-Party Notices',
   },
   ko: {
     appTitle: '엔드필드 공장 최적화 도구',
@@ -479,6 +518,27 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
       bus: '창고 입출력 라인 원점과 분리되었거나 한도 초과/미부착 상태입니다',
       water: '활성화된 무릉 수자원 외곽 경계에 안쪽 방향으로 도킹해야 합니다',
     },
+    footerUnofficialTag: '비공식 팬 도구',
+    footerAboutButton: '정보 · 출처',
+    aboutModalTitle: '정보 및 출처',
+    aboutCloseLabel: '닫기',
+    aboutDisclaimerHeading: '비공식 팬 프로젝트',
+    aboutDisclaimerBody:
+      'Endfield Factory Optimizer는 명일방주: 엔드필드의 비공식·비상업적 팬 제작 도구이며 Hypergryph 또는 Gryphline과 제휴, 보증 또는 관련이 없습니다. 모든 게임 데이터, 시설 아이콘, 명칭 및 상표의 권리는 Hypergryph / Gryphline에 귀속됩니다.',
+    aboutWarningHeading: '주의사항',
+    aboutWarningBody:
+      '포함된 게임 데이터는 커뮤니티 v1.5 테이블 기준이며 향후 게임 패치와 다를 수 있습니다. 최적화 결과는 휴리스틱 기반으로 현 상태 그대로 제공됩니다.',
+    aboutCreditsHeading: '데이터 · 에셋 및 감사',
+    aboutCreditEnkadDesc: '인게임 시설 PNG 아이콘',
+    aboutCreditEndfieldCalcDesc: '아이템, 레시피, 번역 및 대체 아이콘 (MIT)',
+    aboutCreditEndfieldDataDesc: '시설, 물류, 전력 및 다국어 테이블',
+    aboutCreditStackNote:
+      'nlohmann/json, Emscripten, React, Vite(네이티브 GUI: Raylib, Dear ImGui, rlImGui)로 제작되었으며, MT-SA는 Vales-Alonso et al. (2003)을 참고해 적용했습니다.',
+    aboutSourceHeading: '소스 코드 및 라이선스',
+    aboutSourceBody:
+      '원본 소스 코드는 MIT 라이선스를 따릅니다. 권리자께서는 에셋 또는 테이블 삭제가 필요한 경우 GitHub 이슈로 요청해 주세요.',
+    aboutRepoLinkLabel: 'GitHub 저장소',
+    aboutNoticesLinkLabel: '서드파티 고지',
   },
   ja: {
     appTitle: 'エンドフィールド工場最適化ツール',
@@ -644,6 +704,27 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
       bus: '倉庫連結ハブと未接続、上限超過、またはローダー未接続です',
       water: '有効な武陵の水源外周に内側向きでドッキングしてください',
     },
+    footerUnofficialTag: '非公式ファンツール',
+    footerAboutButton: '情報・クレジット',
+    aboutModalTitle: '情報・クレジット',
+    aboutCloseLabel: '閉じる',
+    aboutDisclaimerHeading: '非公式ファンプロジェクト',
+    aboutDisclaimerBody:
+      'Endfield Factory Optimizer は『アークナイツ：エンドフィールド』の非公式・非商用ファンツールであり、Hypergryph および Gryphline とは一切関係・提携・公認されていません。すべてのゲームデータ、施設アイコン、名称および商標は Hypergryph / Gryphline に帰属します。',
+    aboutWarningHeading: 'ご注意',
+    aboutWarningBody:
+      '収録データはコミュニティの v1.5 テーブルに基づいており、今後のゲームアップデートと異なる場合があります。最適化結果はヒューリスティック手法によるもので、無保証で提供されます。',
+    aboutCreditsHeading: 'データ・素材・謝辞',
+    aboutCreditEnkadDesc: 'ゲーム内施設 PNG アイコン',
+    aboutCreditEndfieldCalcDesc: 'アイテム・レシピ・翻訳および予備アイコン (MIT)',
+    aboutCreditEndfieldDataDesc: '施設・物流・電力・多言語テーブル',
+    aboutCreditStackNote:
+      'nlohmann/json、Emscripten、React、Vite（ネイティブ GUI は Raylib・Dear ImGui・rlImGui）を使用。MT-SA は Vales-Alonso et al. (2003) を参考に実装しています。',
+    aboutSourceHeading: 'ソースコード・ライセンス',
+    aboutSourceBody:
+      '独自ソースコードは MIT ライセンスで公開されています。権利者様からの素材・データ削除要請は GitHub Issue よりご連絡ください。',
+    aboutRepoLinkLabel: 'GitHub リポジトリ',
+    aboutNoticesLinkLabel: 'サードパーティ通知',
   },
   'zh-Hans': {
     appTitle: '终末地工厂布局优化器',
@@ -809,6 +890,27 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
       bus: '未连接至仓库存取线源桩、超过数量上限或存取机未贴合',
       water: '需停靠在已启用的武陵外部水源边界外侧且管道朝向场内',
     },
+    footerUnofficialTag: '非官方同人工具',
+    footerAboutButton: '关于与致谢',
+    aboutModalTitle: '关于与致谢',
+    aboutCloseLabel: '关闭',
+    aboutDisclaimerHeading: '非官方同人项目',
+    aboutDisclaimerBody:
+      'Endfield Factory Optimizer 是《明日方舟：终末地》的非官方、非商业粉丝工具，与 Hypergryph 或 Gryphline 无任何关联、赞助或背书关系。所有游戏数据、设施图标、名称及商标均归 Hypergryph / Gryphline 所有。',
+    aboutWarningHeading: '注意事项',
+    aboutWarningBody:
+      '内置游戏数据基于社区 v1.5 数据表，可能与后续游戏更新存在差异。布局优化结果为启发式计算结果，按现状提供。',
+    aboutCreditsHeading: '数据、素材与致谢',
+    aboutCreditEnkadDesc: '游戏内设施 PNG 图标',
+    aboutCreditEndfieldCalcDesc: '物品、配方、多语言文本与备用图标 (MIT)',
+    aboutCreditEndfieldDataDesc: '设施、物流、电力与多语言数据表',
+    aboutCreditStackNote:
+      '基于 nlohmann/json、Emscripten、React 与 Vite 构建（原生 GUI 使用 Raylib、Dear ImGui、rlImGui）；MT-SA 并行策略改编自 Vales-Alonso et al. (2003)。',
+    aboutSourceHeading: '源代码与许可证',
+    aboutSourceBody:
+      '本项目原创源代码采用 MIT 许可证。版权方或上游维护者如需移除素材或数据表，请通过 GitHub Issue 联系。',
+    aboutRepoLinkLabel: 'GitHub 仓库',
+    aboutNoticesLinkLabel: '第三方声明',
   },
   'zh-Hant': {
     appTitle: '終末地工廠佈局優化器',
@@ -974,6 +1076,27 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
       bus: '未連接至倉庫存取線源樁、超過數量上限或存取機未貼合',
       water: '需停靠在已啟用的武陵外部水源邊界外側且管道朝向場內',
     },
+    footerUnofficialTag: '非官方同人工具',
+    footerAboutButton: '關於與致謝',
+    aboutModalTitle: '關於與致謝',
+    aboutCloseLabel: '關閉',
+    aboutDisclaimerHeading: '非官方同人專案',
+    aboutDisclaimerBody:
+      'Endfield Factory Optimizer 是《明日方舟：終末地》的非官方、非商業粉絲工具，與 Hypergryph 或 Gryphline 無任何關聯、贊助或背書關係。所有遊戲資料、設施圖示、名稱及商標皆歸 Hypergryph / Gryphline 所有。',
+    aboutWarningHeading: '注意事項',
+    aboutWarningBody:
+      '內建遊戲資料基於社群 v1.5 資料表，可能與後續遊戲更新有所差異。佈局優化結果為啟發式演算法產出，依現狀提供。',
+    aboutCreditsHeading: '資料、素材與致謝',
+    aboutCreditEnkadDesc: '遊戲內設施 PNG 圖示',
+    aboutCreditEndfieldCalcDesc: '物品、配方、多語言文本與備用圖示 (MIT)',
+    aboutCreditEndfieldDataDesc: '設施、物流、電力與多語言資料表',
+    aboutCreditStackNote:
+      '以 nlohmann/json、Emscripten、React 與 Vite 建置（原生 GUI 使用 Raylib、Dear ImGui、rlImGui）；MT-SA 並行策略改編自 Vales-Alonso et al. (2003)。',
+    aboutSourceHeading: '原始碼與授權',
+    aboutSourceBody:
+      '本專案原創原始碼採用 MIT 授權條款。權利人或上游維護者如需移除素材或資料表，請透過 GitHub Issue 聯繫。',
+    aboutRepoLinkLabel: 'GitHub 儲存庫',
+    aboutNoticesLinkLabel: '第三方聲明',
   },
 };
 

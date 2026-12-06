@@ -68,7 +68,7 @@ jobs:
           fi
           PKG_DIR="Endfield_Factory_Optimizer-${VERSION}-${{ matrix.target }}"
           mkdir -p "${PKG_DIR}"
-          cp README.md LICENSE "${PKG_DIR}/"
+          cp README.md LICENSE THIRD_PARTY_NOTICES.md "${PKG_DIR}/"
           cp -r data "${PKG_DIR}/data"
 
           EXE_PATH="$(find build -maxdepth 4 -type f -name Endfield_Factory_Optimizer | head -n 1)"
@@ -90,7 +90,7 @@ jobs:
           $pkgDir = "Endfield_Factory_Optimizer-$version-${{ matrix.target }}"
           New-Item -ItemType Directory -Path $pkgDir -Force | Out-Null
 
-          Copy-Item README.md, LICENSE -Destination $pkgDir
+          Copy-Item README.md, LICENSE, THIRD_PARTY_NOTICES.md -Destination $pkgDir
           Copy-Item data -Destination "$pkgDir\data" -Recurse -Force
 
           $exe = Get-ChildItem -Path build -Filter Endfield_Factory_Optimizer.exe -Recurse | Select-Object -First 1
