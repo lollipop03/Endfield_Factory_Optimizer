@@ -62,6 +62,7 @@ namespace Defaults {
     inline constexpr bool AUTO_SHRINK = true;
     inline constexpr bool ENABLE_LP = true;
     inline constexpr bool ENABLE_DYNAMIC_PORTS = true;
+    inline constexpr bool AUTO_MANAGE_PYLONS = false;
 
     // IO line length bounds
     inline constexpr int MIN_IO_LENGTH = 0;
@@ -78,6 +79,8 @@ struct FinishSummary {
     bool lpSkippedInvalid = false;
     int lpAreaSaved = 0;
     int lpLinesFolded = 0;
+    int pylonsAdded = 0;
+    int pylonsRemoved = 0;
 };
 
 /**
@@ -161,6 +164,7 @@ public:
     bool routingDirty = true;
     bool autoShrink = Defaults::AUTO_SHRINK;
     bool enableLP = Defaults::ENABLE_LP;
+    bool autoManagePylons = Defaults::AUTO_MANAGE_PYLONS;
     int threadCount = Defaults::DEFAULT_GUI_THREADS;
     int maxIterations = Defaults::DEFAULT_ITERATIONS;
 
@@ -318,12 +322,14 @@ private:
                            int regionOverride = -1,
                            const std::array<bool, 4>* waterSidesOverride = nullptr);
     BlueprintParser::Layout buildExportLayout();
+    void preparePylonsBeforeStart();
     void applyLPAndFinalize(FinishSummary& summary);
     void updateBestStatesFromCurrent(bool syncSamePlacement);
 
     std::thread mtRunnerThread_;
     std::atomic<bool> mtLaunched_{false};
     bool wasRunning_ = false;
+    int runPylonsAdded_ = 0;
 };
 
 } // namespace OptimizerHelpers
