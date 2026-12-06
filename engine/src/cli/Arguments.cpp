@@ -91,6 +91,12 @@ Arguments parseArguments(int argc, char* argv[]) {
         else if (arg == "--disable-dynamic-ports" || arg == "--no-dynamic-ports") {
             args.enableDynamicPorts = false;
         }
+        else if (arg == "--auto-pylons" || arg == "--enable-auto-pylons") {
+            args.autoManagePylons = true;
+        }
+        else if (arg == "--no-auto-pylons" || arg == "--disable-auto-pylons") {
+            args.autoManagePylons = false;
+        }
         else if (arg == "--debug-output" || arg == "--debug") {
             args.debugOutput = true;
         }
@@ -181,6 +187,8 @@ void printHelp() {
     std::cout << "  --disable-lp              Disable LP compaction\n";
     std::cout << "  --enable-dynamic-ports    Enable dynamic port routing (default)\n";
     std::cout << "  --disable-dynamic-ports   Disable dynamic port routing\n";
+    std::cout << "  --auto-pylons             Auto-add pylons on starvation and prune excess on compaction\n";
+    std::cout << "  --no-auto-pylons          Keep user pylon count fixed (default)\n";
     std::cout << "  --threads N               Use MT-SA with N threads (default: 0 = ST-SA in headless; GUI default: "
               << DEFAULT_GUI_THREADS << ")\n";
     std::cout << "  --north-io N              Set North IO line length [" << MIN_IO_LENGTH << ".." << MAX_IO_LENGTH

@@ -38,6 +38,7 @@ int run(const CLI::Arguments& args) {
     gui.saConfig.enableDynamicPorts = args.enableDynamicPorts;
     gui.autoShrink = args.autoShrink;
     gui.enableLP = args.enableLP;
+    gui.autoManagePylons = args.autoManagePylons;
     if (args.threadsSpecified && args.threads > 0) {
         gui.threadCount = std::clamp(args.threads, Defaults::MIN_GUI_THREADS, Defaults::MAX_GUI_THREADS);
     }
@@ -46,6 +47,7 @@ int run(const CLI::Arguments& args) {
     session.initEmpty(gui.gridWidth, gui.gridHeight);
     session.autoShrink = gui.autoShrink;
     session.enableLP = gui.enableLP;
+    session.autoManagePylons = gui.autoManagePylons;
     session.maxIterations = args.iterations;
     session.sa.config = gui.saConfig;
     session.sa.temperature = gui.saConfig.initialTemp;
@@ -104,6 +106,7 @@ int run(const CLI::Arguments& args) {
         // Keep session options synchronized with GUI checkboxes
         session.autoShrink = gui.autoShrink;
         session.enableLP = gui.enableLP;
+        session.autoManagePylons = gui.autoManagePylons;
         if (!session.isOptimizing()) {
             session.sa.config.enableDynamicPorts = gui.saConfig.enableDynamicPorts;
         }

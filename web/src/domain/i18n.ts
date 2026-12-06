@@ -97,6 +97,8 @@ export interface UiMessages {
   autoShrinkBox: string;
   enableLPCompaction: string;
   dynamicPortRouting: string;
+  autoManagePylons: string;
+  autoManagePylonsTooltip: string;
   startSTSA: string;
   startMTSA: string;
   startMTSATooltipSupported: string;
@@ -239,6 +241,8 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     autoShrinkBox: 'Auto-Shrink Box',
     enableLPCompaction: 'Enable LP Compaction',
     dynamicPortRouting: 'Dynamic Port Routing',
+    autoManagePylons: 'Auto-Manage Pylons',
+    autoManagePylonsTooltip: 'Add pylons on power starvation and prune redundant unpinned pylons during compaction',
     startSTSA: 'Start ST-SA',
     startMTSA: 'Start MT-SA',
     startMTSATooltipSupported: 'Run parallel Multi-Threaded SA',
@@ -425,6 +429,8 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     autoShrinkBox: '영역 자동 축소',
     enableLPCompaction: 'LP 압축 활성화',
     dynamicPortRouting: '동적 포트 라우팅',
+    autoManagePylons: '전력 공급기 자동 관리',
+    autoManagePylonsTooltip: '전력 부족 시 공급기를 추가하고 압축 중 불필요한 미고정 공급기를 제거합니다',
     startSTSA: 'ST-SA 시작',
     startMTSA: 'MT-SA 시작',
     startMTSATooltipSupported: '병렬 멀티스레드 SA 실행',
@@ -611,6 +617,8 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     autoShrinkBox: '領域の自動縮小',
     enableLPCompaction: 'LP 圧縮を有効化',
     dynamicPortRouting: '動的ポート配線',
+    autoManagePylons: '送電スタンド自動管理',
+    autoManagePylonsTooltip: '電力不足時に送電スタンドを追加し、圧縮時に不要な未固定スタンドを削除します',
     startSTSA: 'ST-SA 開始',
     startMTSA: 'MT-SA 開始',
     startMTSATooltipSupported: 'マルチスレッド並列 SA を実行',
@@ -797,6 +805,8 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     autoShrinkBox: '自动收缩区域',
     enableLPCompaction: '启用 LP 压缩',
     dynamicPortRouting: '动态端口布线',
+    autoManagePylons: '自动管理供电桩',
+    autoManagePylonsTooltip: '供电不足时自动补充供电桩，并在压缩时移除多余的未固定供电桩',
     startSTSA: '启动 ST-SA',
     startMTSA: '启动 MT-SA',
     startMTSATooltipSupported: '运行多线程并行 SA',
@@ -983,6 +993,8 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     autoShrinkBox: '自動收縮區域',
     enableLPCompaction: '啟用 LP 壓縮',
     dynamicPortRouting: '動態連接埠佈線',
+    autoManagePylons: '自動管理供電樁',
+    autoManagePylonsTooltip: '供電不足時自動補充供電樁，並在壓縮時移除多餘的未固定供電樁',
     startSTSA: '啟動 ST-SA',
     startMTSA: '啟動 MT-SA',
     startMTSATooltipSupported: '執行多執行緒並行 SA',

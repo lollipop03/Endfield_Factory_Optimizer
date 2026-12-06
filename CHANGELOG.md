@@ -7,6 +7,9 @@ Release tags use `v<GAME_MAJOR>.<GAME_MINOR>.<PATCH>` synced with the bundled *A
 
 ## [Unreleased]
 
+### Added
+- **Opt-in automatic Electric/Xiranite Pylon management (`autoManagePylons`, default `false`)**: Added `PylonManager` with pre-SA starvation bootstrap, post-SA starvation repair, and compaction-time excess pylon pruning & `2×2` set-cover consolidation (preserving pinned pylons, region legality, and Undo/Reset fidelity), wired across CLI (`--auto-pylons` / `--no-auto-pylons`), WASM, Web GUI (5 locales), and legacy native GUI.
+
 ## [1.5.0] - 2026-12-06
 
 ### Added

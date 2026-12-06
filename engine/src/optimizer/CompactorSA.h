@@ -185,6 +185,10 @@ public:
 
     /** @brief Synchronizes the internal state with external nodes and routing results. */
     void syncState(const std::vector<FacilityNode>& externalNodes, const std::vector<RoutedNet>& routedNets = {});
+    /** @brief Rebuilds internal node-index to net lookup tables after node count or ID changes. */
+    void rebuildNetIndices();
+    /** @brief Sets the snapshot captured for Undo on the next start()/prepareParallelRun() call. */
+    void setPendingSnapshot(const std::vector<FacilityNode>& snap);
     /** @brief Updates grid dimensions under optimizer state lock (safe with MT-SA readers). */
     void setGridDimensionsThreadSafe(int width, int height, bool reheatIfValid = false);
     /** @brief Atomically attempts a single safe auto-shrink step under optimizer state lock. */
@@ -249,10 +253,12 @@ private:
                                                                    const std::vector<int>& changedNodeIndices,
                                                                    RouterWorkspace* workspace = nullptr) const;
 
+    void rebuildNetIndicesUnlocked();
     void refreshStateUnlocked();
     void updateBestStatesUnlocked(const LayoutState& candidate);
 
     std::vector<FacilityNode> initialState_;
+    std::vector<FacilityNode> pendingSnapshot_;
     std::mt19937 rng_;
     std::vector<std::pair<int, int>> mappedNetIndices_;
     std::vector<TransportKind> mappedNetTransports_;
