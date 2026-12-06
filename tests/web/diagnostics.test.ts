@@ -78,6 +78,7 @@ function makeSessionState(overrides: Partial<SessionState> = {}): SessionState {
       autoShrink: true,
       enableLP: true,
       enableDynamicPorts: true,
+      autoManagePylons: false,
       maxIterations: 2000,
     },
     stats: {

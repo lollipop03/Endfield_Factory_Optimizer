@@ -11,6 +11,7 @@
 #include "optimizer/CompactorLP.h"
 #include "optimizer/CompactorSA.h"
 #include "optimizer/ConstraintGeometry.h"
+#include "optimizer/PylonManager.h"
 #include "optimizer/Router.h"
 #include "optimizer/StateHelpers.h"
 
@@ -986,6 +987,235 @@ void testPinnedFacilityPreservation() {
     std::cout << "[PASS] testPinnedFacilityPreservation\n";
 }
 
+void testAutoPylonManagement() {
+    auto countPylons = [](const std::vector<FacilityNode>& nodes) {
+        int count = 0;
+        for (const auto& n : nodes) {
+            if (OptimizerGeometry::getNodePowerSupplyReach(n) > 0) ++count;
+        }
+        return count;
+    };
+
+    // 1. Default autoManagePylons=false leaves pylon count untouched (no add on starvation, no prune on excess).
+    {
+        OptimizerHelpers::OptimizerSession session;
+        CHECK(!session.autoManagePylons);
+        session.initEmpty(18, 18);
+        const int a = session.addFacility("ITEM_PORT_FURNANCE_1", 2, 2);
+        const int b = session.addFacility("ITEM_PORT_GRINDER_1", 8, 2);
+        CHECK(session.addConnection(a, 0, b, 0));
+
+        CompactorSA::SAConfig cfg = session.sa.config;
+        cfg.initialTemp = 30.0f;
+        cfg.coolingRate = 0.999f;
+        session.maxIterations = 300;
+        session.startSingleThread(cfg);
+        while (session.isSingleThreadRunning()) {
+            session.stepOptimization(150, /*syncDisplayState=*/false);
+        }
+        const auto summary = session.finishOptimization();
+        CHECK_EQ(summary.pylonsAdded, 0);
+        CHECK_EQ(summary.pylonsRemoved, 0);
+        CHECK_EQ(countPylons(session.nodes), 0);
+        CHECK_GT(session.sa.currentState.curPowerPenalty, 0);
+    }
+
+    // 2. Valley IV 0-pylon starvation bootstrap + ST-SA + LP + Undo/Reset fidelity.
+    {
+        OptimizerHelpers::OptimizerSession session;
+        session.initEmpty(18, 18);
+        session.autoManagePylons = true;
+        session.autoShrink = true;
+        session.enableLP = true;
+        const int a = session.addFacility("ITEM_PORT_FURNANCE_1", 2, 2);
+        const int b = session.addFacility("ITEM_PORT_GRINDER_1", 9, 2);
+        CHECK(session.addConnection(a, 0, b, 0));
+        CHECK_EQ(countPylons(session.nodes), 0);
+
+        CompactorSA::SAConfig cfg = session.sa.config;
+        cfg.initialTemp = 40.0f;
+        cfg.coolingRate = 0.999f;
+        session.maxIterations = 1200;
+        session.startSingleThread(cfg);
+        while (session.isSingleThreadRunning()) {
+            session.stepOptimization(200, /*syncDisplayState=*/true);
+        }
+        const auto summary = session.finishOptimization();
+        CHECK(session.sa.currentState.isValid());
+        CHECK_EQ(session.sa.currentState.curPowerPenalty, 0);
+        CHECK_GE(summary.pylonsAdded, 1);
+        CHECK_EQ(countPylons(session.nodes), 1);
+        for (const auto& n : session.nodes) {
+            if (isPowerPylonType(n.typeId)) {
+                CHECK(n.typeId == PYLON_ID); // Valley IV must add Electric Pylon only
+            }
+        }
+        verifyLayoutValid(session.nodes, session.nets, session.grid.width, session.grid.height, &session.ioLineConfig);
+
+        // Undo restores pre-optimization user nodes (0 pylons) cleanly.
+        session.undo();
+        CHECK_EQ(session.nodes.size(), 2u);
+        CHECK_EQ(countPylons(session.nodes), 0);
+
+        // Reset restores initial layout (0 pylons) cleanly.
+        session.reset();
+        CHECK_EQ(session.nodes.size(), 2u);
+        CHECK_EQ(countPylons(session.nodes), 0);
+    }
+
+    // 3. Pinned starvation (2 pinned machines >16 cells apart with 1 pylon) + pinned pylon preservation.
+    {
+        OptimizerHelpers::OptimizerSession session;
+        session.initEmpty(26, 14);
+        session.autoManagePylons = true;
+        session.autoShrink = false;
+        session.enableLP = true;
+        const int left = session.addFacility("ITEM_PORT_FURNANCE_1", 1, 4);
+        const int right = session.addFacility("ITEM_PORT_GRINDER_1", 21, 4);
+        const int p0 = session.addFacility(PYLON_ID, 5, 4);
+        CHECK(session.setFacilityPinned(left, true));
+        CHECK(session.setFacilityPinned(right, true));
+        CHECK(session.setFacilityPinned(p0, true));
+
+        CompactorSA::SAConfig cfg = session.sa.config;
+        session.maxIterations = 400;
+        session.startSingleThread(cfg);
+        while (session.isSingleThreadRunning()) {
+            session.stepOptimization(200, /*syncDisplayState=*/false);
+        }
+        const auto summary = session.finishOptimization();
+        CHECK(session.sa.currentState.isValid());
+        CHECK_EQ(session.sa.currentState.curPowerPenalty, 0);
+        CHECK_GE(summary.pylonsAdded, 1);
+        CHECK_GE(countPylons(session.nodes), 2);
+        // Pinned pylon p0 must remain at exact original pose.
+        bool foundPinnedPylon = false;
+        for (const auto& n : session.nodes) {
+            if (n.id == p0) {
+                foundPinnedPylon = true;
+                CHECK(n.pinned);
+                CHECK_EQ(n.x, 5);
+                CHECK_EQ(n.y, 4);
+            }
+        }
+        CHECK(foundPinnedPylon);
+    }
+
+    // 4. Excess pylon consolidation (2 non-redundant-in-place pylons -> 1 centered pylon) + pinned pylon kept.
+    {
+        // Furnace A at [1..4), Furnace B at [10..13): pylon 1 at (0,1) covers only A; pylon 2 at (14,1) covers only B.
+        // Neither can be deleted in-place, but 1 centered pylon covers both!
+        std::vector<FacilityNode> nodes = {
+            makeFacilityNode(0, "ITEM_PORT_FURNANCE_1", 1, 4, 0),
+            makeFacilityNode(1, "ITEM_PORT_GRINDER_1", 10, 4, 0),
+            makeFacilityNode(2, PYLON_ID, 0, 1, 0),   // reach [-5..7): covers A only
+            makeFacilityNode(3, PYLON_ID, 14, 1, 0),  // reach [9..21): covers B only
+        };
+        std::vector<LogicNet> nets = {LogicNet{0, 1, "manual_link", 0, 0}};
+        FixedOutlineGrid grid(18, 12);
+        RouterOptions rOpts;
+        rOpts.enableDynamicPorts = true;
+        auto routes = Router::routeAll(nodes, nets, grid.width, grid.height, rOpts);
+        CHECK(routes.size() == 1 && routes[0].success);
+        CHECK_EQ(calcPowerPenalty(nodes), 0);
+
+        const int removed = PylonManager::pruneExcessPylons(nodes, nets, grid, nullptr, rOpts, &routes);
+        CHECK_EQ(removed, 1);
+        CHECK_EQ(countPylons(nodes), 1);
+        verifyLayoutValid(nodes, nets, grid.width, grid.height, nullptr);
+
+        // Pinned pylons must NEVER be pruned even when fully redundant.
+        std::vector<FacilityNode> pinnedNodes = {
+            makeFacilityNode(0, "ITEM_PORT_FURNANCE_1", 5, 5, 0),
+            makeFacilityNode(1, PYLON_ID, 5, 2, 0),
+            makeFacilityNode(2, PYLON_ID, 5, 9, 0),
+            makeFacilityNode(3, PYLON_ID, 9, 5, 0),
+        };
+        pinnedNodes[1].pinned = true;
+        pinnedNodes[2].pinned = true;
+        std::vector<LogicNet> emptyNets;
+        const int pruned = PylonManager::pruneExcessPylons(pinnedNodes, emptyNets, grid, nullptr, rOpts, nullptr);
+        CHECK_EQ(pruned, 1); // Only unpinned pylon id=3 removed
+        CHECK_EQ(countPylons(pinnedNodes), 2);
+        CHECK(pinnedNodes[1].id == 1 && pinnedNodes[1].pinned);
+        CHECK(pinnedNodes[2].id == 2 && pinnedNodes[2].pinned);
+    }
+
+    // 5. Wolong region selects Xiranite Pylon when adding from 0 pylons, preserves Electric Pylon when present.
+    {
+        IOLineConfig wolongIO;
+        wolongIO.enabled = true;
+        wolongIO.region = RegionMode::Wolong;
+
+        std::vector<FacilityNode> wNodes = {
+            makeFacilityNode(0, "ITEM_PORT_MIX_POOL_1", 4, 4, 0),
+        };
+        FixedOutlineGrid grid(16, 16);
+        const int added = PylonManager::bootstrapForStarvation(wNodes, grid, &wolongIO);
+        CHECK_EQ(added, 1);
+        CHECK_EQ(wNodes.size(), 2u);
+        CHECK(wNodes[1].typeId == XIRANITE_PYLON_ID);
+        CHECK_EQ(calcPowerPenalty(wNodes, &wolongIO), 0);
+        CHECK_EQ(OptimizerGeometry::calcRegionFacilityPenalty(wNodes, &wolongIO), 0);
+
+        // When Electric Pylon is already in use in Wolong, preserve that choice.
+        std::vector<FacilityNode> wElec = {
+            makeFacilityNode(0, "ITEM_PORT_MIX_POOL_1", 0, 0, 0),
+            makeFacilityNode(1, PYLON_ID, 10, 10, 0),
+        };
+        CHECK(PylonManager::selectPylonType(wElec, &wolongIO) == PYLON_ID);
+    }
+
+    // 6. Post-SA repairStarvation expands a completely packed grid when no free 2x2 cell exists inside bounds.
+    {
+        // Two 3x3 furnaces fill a 6x3 grid completely (zero free 2x2 cells).
+        std::vector<FacilityNode> packed = {
+            makeFacilityNode(0, "ITEM_PORT_FURNANCE_1", 0, 0, 0),
+            makeFacilityNode(1, "ITEM_PORT_GRINDER_1", 3, 0, 0),
+        };
+        std::vector<LogicNet> emptyNets;
+        FixedOutlineGrid grid(6, 3);
+        RouterOptions rOpts;
+        const int repaired = PylonManager::repairStarvation(packed, emptyNets, grid, nullptr, rOpts, nullptr);
+        CHECK_EQ(repaired, 1);
+        CHECK_EQ(calcPowerPenalty(packed), 0);
+        CHECK_EQ(OptimizerGeometry::calcOverlapArea(packed), 0);
+        CHECK_EQ(grid.calcOutOfBoundsPenalty(packed), 0);
+        CHECK(grid.width > 6 || grid.height > 3);
+    }
+
+    // 7. MT-SA parallel run with autoManagePylons=true and Undo.
+    {
+        OptimizerHelpers::OptimizerSession session;
+        session.initEmpty(18, 18);
+        session.autoManagePylons = true;
+        session.autoShrink = true;
+        session.enableLP = true;
+        const int a = session.addFacility("ITEM_PORT_FURNANCE_1", 2, 2);
+        const int b = session.addFacility("ITEM_PORT_GRINDER_1", 9, 2);
+        CHECK(session.addConnection(a, 0, b, 0));
+
+        CompactorSA::SAConfig cfg = session.sa.config;
+        cfg.initialTemp = 30.0f;
+        cfg.coolingRate = 0.999f;
+        session.startParallel(cfg, 2, 1000);
+        while (session.isOptimizing()) {
+            session.stepOptimization(0, /*syncDisplayState=*/false);
+        }
+        const auto summary = session.finishOptimization();
+        CHECK(session.sa.currentState.isValid());
+        CHECK_EQ(session.sa.currentState.curPowerPenalty, 0);
+        CHECK_GE(summary.pylonsAdded, 1);
+        verifyLayoutValid(session.nodes, session.nets, session.grid.width, session.grid.height, &session.ioLineConfig);
+
+        session.undo();
+        CHECK_EQ(session.nodes.size(), 2u);
+        CHECK_EQ(countPylons(session.nodes), 0);
+    }
+
+    std::cout << "[PASS] testAutoPylonManagement\n";
+}
+
 } // namespace
 
 int main() {
@@ -1015,6 +1245,7 @@ int main() {
     testWolongUndergroundConduitFreeWithConstraints();
     testValleyIVBlocksWolongAndFluidFacilities();
     testPinnedFacilityPreservation();
+    testAutoPylonManagement();
 
     std::cout << "All CompactorLP unit tests PASSED!\n";
     return 0;
