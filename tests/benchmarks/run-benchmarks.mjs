@@ -4,7 +4,13 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import createEndfieldModule from '../../web/generated/wasm/endfield_wasm.js';
-import { checkValleyIOLongSide } from './benchmark-utils.mjs';
+import {
+  checkPinnedPreserved,
+  checkValleyIOLongSide,
+  computeMedian,
+  loadGameCatalog,
+  validateCaseRecipeIntegrity,
+} from './benchmark-utils.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../..');
@@ -12,18 +18,29 @@ const repoRoot = path.resolve(__dirname, '../..');
 function parseArgs(argv) {
   let suitePath = path.join(__dirname, 'cases.json');
   let nativeCliPath = null;
+  let caseFilter = null;
+  let trialsOverride = null;
+  let timeScale = 1;
 
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--suite' && argv[i + 1]) {
       suitePath = path.resolve(argv[++i]);
     } else if (argv[i] === '--native-cli' && argv[i + 1]) {
       nativeCliPath = path.resolve(argv[++i]);
+    } else if (argv[i] === '--case' && argv[i + 1]) {
+      caseFilter = argv[++i];
+    } else if (argv[i] === '--trials' && argv[i + 1]) {
+      const parsed = Number.parseInt(argv[++i], 10);
+      if (!Number.isNaN(parsed) && parsed >= 1) trialsOverride = parsed;
+    } else if (argv[i] === '--time-scale' && argv[i + 1]) {
+      const parsed = Number.parseFloat(argv[++i]);
+      if (!Number.isNaN(parsed) && parsed > 0) timeScale = parsed;
     }
   }
-  return { suitePath, nativeCliPath };
+  return { suitePath, nativeCliPath, caseFilter, trialsOverride, timeScale };
 }
 
-function verifyNativeRoundTrip(nativeCliPath, exportedJson, caseName) {
+function verifyNativeRoundTrip(nativeCliPath, exportedJson, caseName, inputNodes) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `efo-bench-${caseName}-`));
   const inFile = path.join(tmpDir, 'wasm_out.json');
   const outFile = path.join(tmpDir, 'cli_out.json');
@@ -32,11 +49,14 @@ function verifyNativeRoundTrip(nativeCliPath, exportedJson, caseName) {
     execFileSync(
       nativeCliPath,
       ['--headless', '--input', inFile, '--output', outFile, '--iterations', '100'],
-      { cwd: repoRoot, stdio: 'pipe', timeout: 15000 },
+      { cwd: repoRoot, stdio: 'pipe', timeout: 20000 },
     );
     const cliResult = JSON.parse(fs.readFileSync(outFile, 'utf8'));
     const valid = Boolean(cliResult?.optimizerState?.currentState?.isValid);
-    return { ok: valid, detail: valid ? 'OK' : 'CLI output invalid' };
+    if (!valid) return { ok: false, detail: 'CLI output invalid' };
+    const pinCheck = checkPinnedPreserved(inputNodes, cliResult.nodes);
+    if (!pinCheck.ok) return { ok: false, detail: pinCheck.detail };
+    return { ok: true, detail: 'OK' };
   } catch (err) {
     return { ok: false, detail: err instanceof Error ? err.message : String(err) };
   } finally {
@@ -45,8 +65,20 @@ function verifyNativeRoundTrip(nativeCliPath, exportedJson, caseName) {
 }
 
 async function main() {
-  const { suitePath, nativeCliPath } = parseArgs(process.argv.slice(2));
+  const { suitePath, nativeCliPath, caseFilter, trialsOverride, timeScale } = parseArgs(
+    process.argv.slice(2),
+  );
   const suite = JSON.parse(fs.readFileSync(suitePath, 'utf8'));
+  const catalog = loadGameCatalog(repoRoot);
+  const selectedCases = caseFilter
+    ? suite.cases.filter((c) => c.name === caseFilter)
+    : suite.cases;
+
+  if (selectedCases.length === 0) {
+    console.error(`No WASM benchmark cases matched filter: ${caseFilter}`);
+    process.exit(1);
+  }
+
   const mod = await createEndfieldModule();
   const opt = new mod.WasmOptimizer();
 
@@ -54,95 +86,191 @@ async function main() {
   let failures = 0;
 
   try {
-    for (const tc of suite.cases) {
-      opt.initEmpty(tc.initialGrid.width, tc.initialGrid.height);
-      const loaded = opt.loadLayoutJson(JSON.stringify(tc.layout));
-      if (!loaded) {
+    for (const tc of selectedCases) {
+      const integrity = validateCaseRecipeIntegrity(tc, catalog);
+      if (!integrity.ok) {
         failures++;
         rows.push({
           name: tc.name,
-          elapsedMs: 0,
-          iterations: 0,
-          valid: false,
-          box: 'N/A',
-          area: 'N/A',
-          bench: `${tc.benchmark.maxArea}`,
+          trials: `${trialsOverride ?? tc.trials ?? 1}`,
+          elapsedMs: 'N/A',
+          valid: 'FAIL',
+          medBox: 'N/A',
+          medArea: 'N/A',
+          worstArea: `N/A <= ${tc.benchmark.maxArea}`,
+          cliCheck: 'SKIP',
+          status: `FAIL (schema): ${integrity.errors.slice(0, 2).join('; ')}`,
+        });
+        continue;
+      }
+
+      const trials = trialsOverride ?? tc.trials ?? 1;
+      const effectiveTimeLimitMs = Math.round(tc.timeLimitMs * timeScale);
+      const trialResults = [];
+      let loadFailed = false;
+
+      for (let t = 0; t < trials; t++) {
+        opt.initEmpty(tc.initialGrid.width, tc.initialGrid.height);
+        const loaded = opt.loadLayoutJson(JSON.stringify(tc.layout));
+        if (!loaded) {
+          loadFailed = true;
+          break;
+        }
+
+        // Restore initial grid dimensions (loadLayoutJson uses saved grid if present)
+        opt.setGridDimensions(tc.initialGrid.width, tc.initialGrid.height, false);
+        opt.setOptionsJson(JSON.stringify(tc.options));
+
+        const startMs = performance.now();
+        const deadlineMs = startMs + effectiveTimeLimitMs;
+        opt.startSingleThread();
+
+        let timedOut = false;
+        let finished = false;
+        while (!finished) {
+          if (performance.now() >= deadlineMs) {
+            timedOut = true;
+            opt.stopOptimization();
+            opt.applyBestValid();
+            break;
+          }
+          const step = JSON.parse(opt.stepOptimization(50, false));
+          finished = step.finished || !step.isOptimizing;
+        }
+        const elapsedMs = Math.round(performance.now() - startMs);
+
+        const finalState = JSON.parse(opt.getStateJson(true));
+        const { grid, stats, routedNets } = finalState;
+        const area = grid.width * grid.height;
+
+        // Check 1: Validity (zero penalties + all routes succeeded + Valley IO long-side + pinned preserved)
+        const allRoutesOk = routedNets.every((r) => r.success);
+        const ioLongSideOk = checkValleyIOLongSide(finalState);
+        const pinCheck = checkPinnedPreserved(tc.layout.nodes, finalState.nodes);
+        const isValid = Boolean(stats.isValid) && allRoutesOk && ioLongSideOk && pinCheck.ok;
+
+        // Check 2: Per-trial bounding box & time limits
+        const areaOk = area <= tc.benchmark.maxArea;
+        const widthOk = tc.benchmark.maxWidth === undefined || grid.width <= tc.benchmark.maxWidth;
+        const heightOk = tc.benchmark.maxHeight === undefined || grid.height <= tc.benchmark.maxHeight;
+        const boxOk = areaOk && widthOk && heightOk;
+        const timeOk = !timedOut && elapsedMs <= effectiveTimeLimitMs;
+
+        const reasons = [];
+        if (!isValid) {
+          if (!pinCheck.ok) {
+            reasons.push(pinCheck.detail);
+          } else if (!ioLongSideOk) {
+            reasons.push('valley-io-orientation');
+          } else {
+            reasons.push(
+              `invalid(ov=${stats.overlap},oob=${stats.oob},unr=${stats.unrouted},pwr=${stats.powerPenalty},io=${stats.ioLinePenalty})`,
+            );
+          }
+        }
+        if (!boxOk) {
+          reasons.push(
+            `box ${grid.width}x${grid.height}(${area}) > max ${tc.benchmark.maxWidth ?? '*'}x${tc.benchmark.maxHeight ?? '*'}(${tc.benchmark.maxArea})`,
+          );
+        }
+        if (!timeOk) {
+          reasons.push(
+            `time ${elapsedMs}ms > ${effectiveTimeLimitMs}ms${timedOut ? ' (timeout)' : ''}`,
+          );
+        }
+
+        const exportedJson = nativeCliPath ? opt.exportLayoutJson() : null;
+        trialResults.push({
+          elapsedMs,
+          timedOut,
+          iterations: stats.iteration,
+          isValid,
+          width: grid.width,
+          height: grid.height,
+          area,
+          boxOk,
+          timeOk,
+          reasons,
+          exportedJson,
+        });
+      }
+
+      if (loadFailed || trialResults.length === 0) {
+        failures++;
+        rows.push({
+          name: tc.name,
+          trials: `0/${trials}`,
+          elapsedMs: 'N/A',
+          valid: 'FAIL',
+          medBox: 'N/A',
+          medArea: 'N/A',
+          worstArea: `N/A <= ${tc.benchmark.maxArea}`,
           cliCheck: 'SKIP',
           status: 'FAIL (load)',
         });
         continue;
       }
 
-      // Restore initial grid dimensions (loadLayoutJson uses saved grid if present)
-      opt.setGridDimensions(tc.initialGrid.width, tc.initialGrid.height, false);
-      opt.setOptionsJson(JSON.stringify(tc.options));
+      const sortedByArea = [...trialResults].sort((a, b) => a.area - b.area);
+      const medianTrial = sortedByArea[Math.floor(sortedByArea.length / 2)];
+      const medianArea = computeMedian(trialResults.map((r) => r.area));
+      const worstArea = sortedByArea[sortedByArea.length - 1].area;
+      const medianElapsedMs = computeMedian(trialResults.map((r) => r.elapsedMs));
+      const maxElapsedMs = Math.max(...trialResults.map((r) => r.elapsedMs));
+      const anyTimedOut = trialResults.some((r) => r.timedOut);
 
-      const startMs = performance.now();
-      const deadlineMs = startMs + tc.timeLimitMs;
-      opt.startSingleThread();
+      const validCount = trialResults.filter((r) => r.isValid).length;
+      const allValid = validCount === trialResults.length;
+      const allBoxesOk = trialResults.every((r) => r.boxOk);
+      const allTimesOk = trialResults.every((r) => r.timeOk);
+      const medianAreaOk =
+        tc.benchmark.maxMedianArea === undefined || medianArea <= tc.benchmark.maxMedianArea;
 
-      let timedOut = false;
-      let finished = false;
-      while (!finished) {
-        if (performance.now() >= deadlineMs) {
-          timedOut = true;
-          opt.stopOptimization();
-          opt.applyBestValid();
-          break;
-        }
-        const step = JSON.parse(opt.stepOptimization(50, false));
-        finished = step.finished || !step.isOptimizing;
-      }
-      const elapsedMs = Math.round(performance.now() - startMs);
-
-      const finalState = JSON.parse(opt.getStateJson(true));
-      const { grid, stats, routedNets } = finalState;
-      const area = grid.width * grid.height;
-
-      // Check 1: Validity (zero overlap/OOB/unrouted/unpowered/IO penalties + all routes succeeded + long-side Valley IO)
-      const allRoutesOk = routedNets.every((r) => r.success);
-      const ioLongSideOk = checkValleyIOLongSide(finalState);
-      const isValid = Boolean(stats.isValid) && allRoutesOk && ioLongSideOk;
-
-      // Check 2: Box size <= benchmark (area + optional width/height bounds)
-      const areaOk = area <= tc.benchmark.maxArea;
-      const widthOk = tc.benchmark.maxWidth === undefined || grid.width <= tc.benchmark.maxWidth;
-      const heightOk = tc.benchmark.maxHeight === undefined || grid.height <= tc.benchmark.maxHeight;
-      const boxOk = areaOk && widthOk && heightOk;
-
-      // Optional native CLI round-trip compatibility check
+      // Optional native CLI round-trip compatibility check (on median-area trial)
       let cliOk = true;
       let cliLabel = 'N/A';
-      if (nativeCliPath) {
-        const exported = opt.exportLayoutJson();
-        const cliRes = verifyNativeRoundTrip(nativeCliPath, exported, tc.name);
+      if (nativeCliPath && medianTrial.exportedJson) {
+        const cliRes = verifyNativeRoundTrip(
+          nativeCliPath,
+          medianTrial.exportedJson,
+          tc.name,
+          tc.layout.nodes,
+        );
         cliOk = cliRes.ok;
         cliLabel = cliRes.ok ? 'PASS' : `FAIL (${cliRes.detail})`;
       }
 
-      const passed = isValid && boxOk && cliOk;
+      const passed = allValid && allBoxesOk && allTimesOk && medianAreaOk && cliOk;
       if (!passed) failures++;
 
       const reasons = [];
-      if (!isValid) {
-        reasons.push(
-          `invalid(ov=${stats.overlap},oob=${stats.oob},unr=${stats.unrouted},pwr=${stats.powerPenalty},io=${stats.ioLinePenalty})`,
-        );
+      for (let i = 0; i < trialResults.length; i++) {
+        if (trialResults[i].reasons.length > 0) {
+          reasons.push(`t${i + 1}:${trialResults[i].reasons.join(',')}`);
+        }
       }
-      if (!boxOk) {
-        reasons.push(
-          `box ${grid.width}x${grid.height}(${area}) > max ${tc.benchmark.maxWidth ?? '*'}x${tc.benchmark.maxHeight ?? '*'}(${tc.benchmark.maxArea})`,
-        );
+      if (!medianAreaOk) {
+        reasons.push(`medArea ${medianArea} > ${tc.benchmark.maxMedianArea}`);
       }
       if (!cliOk) reasons.push(`cli:${cliLabel}`);
 
+      const medAreaCol =
+        tc.benchmark.maxMedianArea !== undefined
+          ? `${medianArea} <= ${tc.benchmark.maxMedianArea}`
+          : `${medianArea}`;
+      const elapsedCol =
+        trials > 1
+          ? `${medianElapsedMs}m/${maxElapsedMs}x (${effectiveTimeLimitMs}ms)${anyTimedOut ? '*' : ''}`
+          : `${maxElapsedMs}/${effectiveTimeLimitMs}ms${anyTimedOut ? '*' : ''}`;
+
       rows.push({
         name: tc.name,
-        elapsedMs: `${elapsedMs}/${tc.timeLimitMs}ms${timedOut ? '*' : ''}`,
-        iterations: stats.iteration,
-        valid: isValid ? 'PASS' : 'FAIL',
-        box: `${grid.width}x${grid.height}`,
-        area: `${area} <= ${tc.benchmark.maxArea}`,
+        trials: `${validCount}/${trials}`,
+        elapsedMs: elapsedCol,
+        valid: allValid ? 'PASS' : 'FAIL',
+        medBox: `${medianTrial.width}x${medianTrial.height}`,
+        medArea: medAreaCol,
+        worstArea: `${worstArea} <= ${tc.benchmark.maxArea}`,
         cliCheck: cliLabel,
         status: passed ? 'PASS' : `FAIL: ${reasons.join('; ')}`,
       });
@@ -158,7 +286,7 @@ async function main() {
     console.error(`\nBenchmark FAILED: ${failures}/${rows.length} case(s) failed.`);
     process.exit(1);
   }
-  console.log(`\nBenchmark PASSED: all ${rows.length} case(s) valid and within box-size benchmarks.`);
+  console.log(`\nBenchmark PASSED: all ${rows.length} case(s) valid and within tight baselines.`);
 }
 
 main().catch((err) => {

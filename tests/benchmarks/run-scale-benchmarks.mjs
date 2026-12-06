@@ -3,7 +3,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { checkValleyIOLongSide } from './benchmark-utils.mjs';
+import {
+  checkPinnedPreserved,
+  checkValleyIOLongSide,
+  computeMedian,
+  loadGameCatalog,
+  resolveModeThresholds,
+  validateCaseRecipeIntegrity,
+} from './benchmark-utils.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../..');
@@ -13,6 +20,8 @@ function parseArgs(argv) {
   let cliPath = path.join(repoRoot, 'build/headless/Endfield_Factory_Optimizer');
   let caseFilter = null;
   let threadsOverride = null;
+  let trialsOverride = null;
+  let timeScale = 1;
   let requiredOnly = false;
 
   for (let i = 0; i < argv.length; i++) {
@@ -27,14 +36,20 @@ function parseArgs(argv) {
         .split(',')
         .map((v) => Number.parseInt(v.trim(), 10))
         .filter((v) => !Number.isNaN(v) && v >= 0);
+    } else if (argv[i] === '--trials' && argv[i + 1]) {
+      const parsed = Number.parseInt(argv[++i], 10);
+      if (!Number.isNaN(parsed) && parsed >= 1) trialsOverride = parsed;
+    } else if (argv[i] === '--time-scale' && argv[i + 1]) {
+      const parsed = Number.parseFloat(argv[++i]);
+      if (!Number.isNaN(parsed) && parsed > 0) timeScale = parsed;
     } else if (argv[i] === '--required-only') {
       requiredOnly = true;
     }
   }
-  return { suitePath, cliPath, caseFilter, threadsOverride, requiredOnly };
+  return { suitePath, cliPath, caseFilter, threadsOverride, trialsOverride, timeScale, requiredOnly };
 }
 
-function runCliCase(cliPath, tc, threads) {
+function runCliCase(cliPath, tc, threads, timeLimitMs) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `efo-scale-${tc.name}-t${threads}-`));
   const inFile = path.join(tmpDir, 'input.json');
   const outFile = path.join(tmpDir, 'output.json');
@@ -69,7 +84,7 @@ function runCliCase(cliPath, tc, threads) {
     execFileSync(cliPath, cliArgs, {
       cwd: repoRoot,
       stdio: 'pipe',
-      timeout: tc.timeLimitMs + 10000,
+      timeout: timeLimitMs + 15000,
     });
     const elapsedMs = Math.round(performance.now() - startMs);
     const result = JSON.parse(fs.readFileSync(outFile, 'utf8'));
@@ -77,7 +92,7 @@ function runCliCase(cliPath, tc, threads) {
   } catch (err) {
     return {
       ok: false,
-      elapsedMs: tc.timeLimitMs,
+      elapsedMs: timeLimitMs,
       error: err instanceof Error ? err.message : String(err),
     };
   } finally {
@@ -86,7 +101,8 @@ function runCliCase(cliPath, tc, threads) {
 }
 
 function main() {
-  const { suitePath, cliPath, caseFilter, threadsOverride, requiredOnly } = parseArgs(process.argv.slice(2));
+  const { suitePath, cliPath, caseFilter, threadsOverride, trialsOverride, timeScale, requiredOnly } =
+    parseArgs(process.argv.slice(2));
   if (!fs.existsSync(cliPath)) {
     console.error(`Native CLI binary not found at: ${cliPath}`);
     console.error('Build it first with: npm run build:cli');
@@ -94,6 +110,7 @@ function main() {
   }
 
   const suite = JSON.parse(fs.readFileSync(suitePath, 'utf8'));
+  const catalog = loadGameCatalog(repoRoot);
   let selectedCases = caseFilter
     ? suite.cases.filter((c) => c.name === caseFilter)
     : suite.cases;
@@ -114,56 +131,148 @@ function main() {
   let hardFailures = 0;
 
   for (const tc of selectedCases) {
-    const threadModes = threadsOverride ?? tc.threadModes ?? [0, 4];
     const required = tc.required !== false;
+    const integrity = validateCaseRecipeIntegrity(tc, catalog);
+    if (!integrity.ok) {
+      if (required) hardFailures++;
+      console.log(
+        `  [${required ? 'FAIL' : 'DIAG'}] ${tc.name}: schema/recipe validation failed (${integrity.errors.join('; ')})`,
+      );
+      rows.push({
+        name: tc.name,
+        size: `${tc.layout.nodes.length}n/${tc.layout.nets.length}e`,
+        mode: 'ALL',
+        trials: '0/0',
+        elapsedMs: 'N/A',
+        valid: 'FAIL',
+        medBox: 'N/A',
+        medArea: 'N/A',
+        worstArea: `N/A <= ${tc.benchmark.maxArea}`,
+        status: `FAIL (schema): ${integrity.errors.slice(0, 2).join('; ')}`,
+      });
+      continue;
+    }
+
+    const threadModes = threadsOverride ?? tc.threadModes ?? [0, 4];
+    const trials = trialsOverride ?? tc.trials ?? 1;
 
     for (const threads of threadModes) {
       const modeLabel = threads > 0 ? `MT-${threads}` : 'ST';
-      const run = runCliCase(cliPath, tc, threads);
+      const rawThresholds = resolveModeThresholds(tc, modeLabel);
+      const thresholds = {
+        ...rawThresholds,
+        timeLimitMs: Math.round(rawThresholds.timeLimitMs * timeScale),
+      };
+      const trialRuns = [];
 
-      if (!run.ok) {
-        if (required) hardFailures++;
-        console.log(`  [${required ? 'FAIL' : 'DIAG'}] ${tc.name} (${modeLabel}): exec failed (${run.error})`);
-        rows.push({
-          name: tc.name,
-          size: `${tc.layout.nodes.length}n/${tc.layout.nets.length}e`,
-          mode: modeLabel,
-          elapsedMs: `ERR/${tc.timeLimitMs}ms`,
-          valid: 'FAIL',
-          box: 'N/A',
-          area: `N/A <= ${tc.benchmark.maxArea}`,
-          penalties: run.error,
-          status: required ? 'FAIL (exec)' : 'DIAG (exec)',
+      for (let t = 0; t < trials; t++) {
+        const run = runCliCase(cliPath, tc, threads, thresholds.timeLimitMs);
+        if (!run.ok) {
+          trialRuns.push({
+            ok: false,
+            elapsedMs: run.elapsedMs,
+            isValid: false,
+            gridW: 0,
+            gridH: 0,
+            area: Infinity,
+            areaOk: false,
+            boxOk: false,
+            timeOk: false,
+            reasons: [`exec(${run.error})`],
+            penalties: run.error,
+          });
+          continue;
+        }
+
+        const cur = run.result.optimizerState?.currentState ?? {};
+        const routes = run.result.optimizerState?.currentRouting ?? [];
+        const allRoutesOk = routes.length === tc.layout.nets.length && routes.every((r) => r.success);
+        const ioLongSideOk = checkValleyIOLongSide(run.result);
+        const pinCheck = checkPinnedPreserved(tc.layout.nodes, run.result.nodes);
+        const isValid = Boolean(cur.isValid) && allRoutesOk && ioLongSideOk && pinCheck.ok;
+
+        const gridW = cur.gridWidth ?? 0;
+        const gridH = cur.gridHeight ?? 0;
+        const area = gridW * gridH;
+        const areaOk = area > 0 && area <= thresholds.maxArea;
+        const widthOk = thresholds.maxWidth === undefined || gridW <= thresholds.maxWidth;
+        const heightOk = thresholds.maxHeight === undefined || gridH <= thresholds.maxHeight;
+        const boxOk = areaOk && widthOk && heightOk;
+        const timeOk = run.elapsedMs <= thresholds.timeLimitMs;
+
+        const reasons = [];
+        if (!isValid) {
+          if (!pinCheck.ok) {
+            reasons.push(pinCheck.detail);
+          } else if (!ioLongSideOk) {
+            reasons.push('valley-io-orientation');
+          } else {
+            reasons.push(
+              `invalid(ov=${cur.overlap ?? '?'},oob=${cur.outOfBounds ?? '?'},unr=${cur.unrouted ?? '?'},pwr=${cur.powerPenalty ?? '?'},io=${cur.ioLinePenalty ?? '?'})`,
+            );
+          }
+        }
+        if (!boxOk) {
+          reasons.push(
+            `box ${gridW}x${gridH}(${area}) > max ${thresholds.maxWidth ?? '*'}x${thresholds.maxHeight ?? '*'}(${thresholds.maxArea})`,
+          );
+        }
+        if (!timeOk) {
+          reasons.push(`time ${run.elapsedMs}ms > ${thresholds.timeLimitMs}ms`);
+        }
+
+        trialRuns.push({
+          ok: true,
+          elapsedMs: run.elapsedMs,
+          isValid,
+          gridW,
+          gridH,
+          area,
+          areaOk,
+          boxOk,
+          timeOk,
+          reasons,
+          penalties: `ov=${cur.overlap ?? 0} oob=${cur.outOfBounds ?? 0} unr=${cur.unrouted ?? 0} pwr=${cur.powerPenalty ?? 0} io=${cur.ioLinePenalty ?? 0}`,
         });
-        continue;
       }
 
-      const cur = run.result.optimizerState?.currentState ?? {};
-      const routes = run.result.optimizerState?.currentRouting ?? [];
-      const allRoutesOk = routes.length === tc.layout.nets.length && routes.every((r) => r.success);
-      const ioLongSideOk = checkValleyIOLongSide(run.result);
-      const isValid = Boolean(cur.isValid) && allRoutesOk && ioLongSideOk;
+      const validRuns = trialRuns.filter((r) => r.ok);
+      const validCount = trialRuns.filter((r) => r.isValid).length;
+      const allValid = validCount === trialRuns.length;
+      const allBoxesOk = trialRuns.every((r) => r.boxOk);
+      const allTimesOk = trialRuns.every((r) => r.timeOk);
 
-      const gridW = cur.gridWidth ?? 0;
-      const gridH = cur.gridHeight ?? 0;
-      const area = gridW * gridH;
-      const areaOk = area > 0 && area <= tc.benchmark.maxArea;
-      const timeOk = run.elapsedMs <= tc.timeLimitMs;
-      const passed = isValid && areaOk && timeOk;
+      const sortedByArea = [...validRuns].sort((a, b) => a.area - b.area);
+      const medianRun =
+        sortedByArea.length > 0 ? sortedByArea[Math.floor(sortedByArea.length / 2)] : null;
+      const medianArea =
+        validRuns.length > 0 ? computeMedian(validRuns.map((r) => r.area)) : Infinity;
+      const worstArea =
+        sortedByArea.length > 0 ? sortedByArea[sortedByArea.length - 1].area : Infinity;
+      const medianElapsedMs = computeMedian(trialRuns.map((r) => r.elapsedMs));
+      const maxElapsedMs = Math.max(...trialRuns.map((r) => r.elapsedMs));
+      const medianAreaOk =
+        thresholds.maxMedianArea === undefined || medianArea <= thresholds.maxMedianArea;
 
+      const passed = validRuns.length === trialRuns.length && allValid && allBoxesOk && allTimesOk && medianAreaOk;
       if (!passed && required) hardFailures++;
 
       const reasons = [];
-      if (!isValid) {
-        reasons.push(
-          `invalid(ov=${cur.overlap ?? '?'},oob=${cur.outOfBounds ?? '?'},unr=${cur.unrouted ?? '?'},pwr=${cur.powerPenalty ?? '?'},io=${cur.ioLinePenalty ?? '?'})`,
-        );
+      for (let i = 0; i < trialRuns.length; i++) {
+        if (trialRuns[i].reasons.length > 0) {
+          reasons.push(trials > 1 ? `t${i + 1}:${trialRuns[i].reasons.join(',')}` : trialRuns[i].reasons.join('; '));
+        }
       }
-      if (!areaOk) reasons.push(`area ${area} > ${tc.benchmark.maxArea}`);
-      if (!timeOk) reasons.push(`time ${run.elapsedMs}ms > ${tc.timeLimitMs}ms`);
+      if (!medianAreaOk && Number.isFinite(medianArea)) {
+        reasons.push(`medArea ${medianArea} > ${thresholds.maxMedianArea}`);
+      }
 
       if (!timingByCase.has(tc.name)) timingByCase.set(tc.name, {});
-      timingByCase.get(tc.name)[modeLabel] = { elapsedMs: run.elapsedMs, area, isValid };
+      timingByCase.get(tc.name)[modeLabel] = {
+        elapsedMs: medianElapsedMs,
+        area: medianArea,
+        isValid: allValid,
+      };
 
       const statusText = passed
         ? required
@@ -172,17 +281,33 @@ function main() {
         : required
           ? `FAIL: ${reasons.join('; ')}`
           : `DIAG: ${reasons.join('; ')}`;
-      console.log(`  [${statusText}] ${tc.name} (${modeLabel}): ${run.elapsedMs}ms, ${gridW}x${gridH} (area ${area})`);
+      const areaSummary =
+        trials > 1
+          ? `med ${medianArea}, worst ${worstArea} (areas [${validRuns.map((r) => r.area).join(',')}])`
+          : `${medianRun ? `${medianRun.gridW}x${medianRun.gridH}` : 'N/A'} (area ${medianArea})`;
+      console.log(
+        `  [${statusText}] ${tc.name} (${modeLabel}, ${trials}x): med ${medianElapsedMs}ms / max ${maxElapsedMs}ms, ${areaSummary}`,
+      );
+
+      const medAreaCol =
+        thresholds.maxMedianArea !== undefined
+          ? `${Number.isFinite(medianArea) ? medianArea : 'N/A'} <= ${thresholds.maxMedianArea}`
+          : `${Number.isFinite(medianArea) ? medianArea : 'N/A'}`;
+      const elapsedCol =
+        trials > 1
+          ? `${medianElapsedMs}m/${maxElapsedMs}x (${thresholds.timeLimitMs}ms)`
+          : `${maxElapsedMs}/${thresholds.timeLimitMs}ms`;
 
       rows.push({
         name: tc.name,
         size: `${tc.layout.nodes.length}n/${tc.layout.nets.length}e`,
         mode: modeLabel,
-        elapsedMs: `${run.elapsedMs}/${tc.timeLimitMs}ms`,
-        valid: isValid ? 'PASS' : 'FAIL',
-        box: `${gridW}x${gridH}`,
-        area: `${area} <= ${tc.benchmark.maxArea}`,
-        penalties: `ov=${cur.overlap ?? 0} oob=${cur.outOfBounds ?? 0} unr=${cur.unrouted ?? 0} pwr=${cur.powerPenalty ?? 0} io=${cur.ioLinePenalty ?? 0}`,
+        trials: `${validCount}/${trials}`,
+        elapsedMs: elapsedCol,
+        valid: allValid ? 'PASS' : 'FAIL',
+        medBox: medianRun ? `${medianRun.gridW}x${medianRun.gridH}` : 'N/A',
+        medArea: medAreaCol,
+        worstArea: `${Number.isFinite(worstArea) ? worstArea : 'N/A'} <= ${thresholds.maxArea}`,
         status: statusText,
       });
     }
@@ -195,17 +320,20 @@ function main() {
   for (const [name, modes] of timingByCase.entries()) {
     const st = modes.ST;
     for (const [label, mt] of Object.entries(modes)) {
-      if (label === 'ST' || !st || mt.elapsedMs <= 0) continue;
+      if (label === 'ST' || !st || !Number.isFinite(mt.elapsedMs) || mt.elapsedMs <= 0) continue;
       const speedup = (st.elapsedMs / mt.elapsedMs).toFixed(2);
-      const areaDeltaPct = st.area > 0 ? (((mt.area - st.area) / st.area) * 100).toFixed(1) : '0.0';
+      const areaDeltaPct =
+        Number.isFinite(st.area) && Number.isFinite(mt.area) && st.area > 0
+          ? (((mt.area - st.area) / st.area) * 100).toFixed(1)
+          : '0.0';
       const areaDeltaLabel = Number(areaDeltaPct) > 0 ? `+${areaDeltaPct}%` : `${areaDeltaPct}%`;
       summaryLines.push(
-        `  ${name}: ST=${st.elapsedMs}ms (area=${st.area}) vs ${label}=${mt.elapsedMs}ms (area=${mt.area}, ${areaDeltaLabel}) -> ${speedup}x wall-clock`,
+        `  ${name}: ST=${st.elapsedMs}ms (medArea=${st.area}) vs ${label}=${mt.elapsedMs}ms (medArea=${mt.area}, ${areaDeltaLabel}) -> ${speedup}x wall-clock`,
       );
     }
   }
   if (summaryLines.length > 0) {
-    console.log('\nST vs MT-SA comparison:');
+    console.log('\nST vs MT-SA comparison (median across trials):');
     for (const line of summaryLines) console.log(line);
   }
 
