@@ -42,6 +42,7 @@ struct Arguments {
     bool autoShrink = OptimizerHelpers::Defaults::AUTO_SHRINK;
     bool enableLP = OptimizerHelpers::Defaults::ENABLE_LP;
     bool enableDynamicPorts = OptimizerHelpers::Defaults::ENABLE_DYNAMIC_PORTS;
+    bool autoManagePylons = OptimizerHelpers::Defaults::AUTO_MANAGE_PYLONS;
     bool debugOutput = false;
     
     // MT-SA configuration

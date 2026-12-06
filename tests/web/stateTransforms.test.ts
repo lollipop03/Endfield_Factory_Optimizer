@@ -55,6 +55,7 @@ function makeSessionState(): SessionState {
       autoShrink: true,
       enableLP: true,
       enableDynamicPorts: true,
+      autoManagePylons: false,
       maxIterations: 0,
     },
     stats: makeStats(),

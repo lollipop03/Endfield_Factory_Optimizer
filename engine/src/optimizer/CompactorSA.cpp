@@ -17,6 +17,46 @@
 
 using CompactorSADetail::computeRouteMetrics;
 
+void CompactorSA::rebuildNetIndicesUnlocked() {
+    mappedNetIndices_.clear();
+    mappedNetTransports_.clear();
+    nodeIdxToNets_.assign(currentState.nodes.size(), {});
+    if (nets != nullptr) {
+        for (size_t netIdx = 0; netIdx < nets->size(); ++netIdx) {
+            const auto& net = (*nets)[netIdx];
+            int s = -1, d = -1;
+            for (size_t i = 0; i < currentState.nodes.size(); ++i) {
+                if (currentState.nodes[i].id == net.srcId) s = static_cast<int>(i);
+                if (currentState.nodes[i].id == net.dstId) d = static_cast<int>(i);
+            }
+            if (s != -1 && d != -1) {
+                mappedNetIndices_.push_back({s, d});
+                mappedNetTransports_.push_back(net.transport);
+                nodeIdxToNets_[s].push_back(static_cast<int>(netIdx));
+                if (d != s) {
+                    nodeIdxToNets_[d].push_back(static_cast<int>(netIdx));
+                }
+            }
+        }
+    }
+    portCache_.clear();
+    {
+        std::lock_guard<std::mutex> lock(routeCacheMutex_);
+        routeCache_.clear();
+    }
+    stWorkerSynced_ = false;
+}
+
+void CompactorSA::rebuildNetIndices() {
+    std::unique_lock<std::shared_mutex> lock(stateMutex_);
+    rebuildNetIndicesUnlocked();
+}
+
+void CompactorSA::setPendingSnapshot(const std::vector<FacilityNode>& snap) {
+    std::unique_lock<std::shared_mutex> lock(stateMutex_);
+    pendingSnapshot_ = snap;
+}
+
 void CompactorSA::init(const std::vector<FacilityNode>& nodes,
                        const std::vector<LogicNet>& nets,
                        FixedOutlineGrid& grid,
@@ -29,32 +69,10 @@ void CompactorSA::init(const std::vector<FacilityNode>& nodes,
     this->grid = &grid;
     ioLineConfig = ioCfg;
 
-    mappedNetIndices_.clear();
-    mappedNetTransports_.clear();
-    nodeIdxToNets_.assign(currentState.nodes.size(), {});
-    for (size_t netIdx = 0; netIdx < nets.size(); ++netIdx) {
-        const auto& net = nets[netIdx];
-        int s = -1, d = -1;
-        for (size_t i = 0; i < currentState.nodes.size(); i++) {
-            if (currentState.nodes[i].id == net.srcId) s = static_cast<int>(i);
-            if (currentState.nodes[i].id == net.dstId) d = static_cast<int>(i);
-        }
-        if (s != -1 && d != -1) {
-            mappedNetIndices_.push_back({s, d});
-            mappedNetTransports_.push_back(net.transport);
-            nodeIdxToNets_[s].push_back(static_cast<int>(netIdx));
-            if (d != s) {
-                nodeIdxToNets_[d].push_back(static_cast<int>(netIdx));
-            }
-        }
-    }
+    rebuildNetIndicesUnlocked();
 
     initialState_ = currentState.nodes;
-    portCache_.clear();
-    {
-        std::lock_guard<std::mutex> lock(routeCacheMutex_);
-        routeCache_.clear();
-    }
+    pendingSnapshot_.clear();
     refreshState();
 
     DEBUG_LOG("SA", "Initial state energy: " << currentState.energy);
@@ -112,7 +130,12 @@ void CompactorSA::prepareParallelRun() {
     lastLPAttemptIter_ = -1000000;
     lastLPAttemptSignature_ = 0;
     refreshStateUnlocked();
-    snapshotState = currentState.nodes;
+    if (!pendingSnapshot_.empty()) {
+        snapshotState = std::move(pendingSnapshot_);
+        pendingSnapshot_.clear();
+    } else {
+        snapshotState = currentState.nodes;
+    }
     updateBestStatesUnlocked(currentState);
 }
 
@@ -152,7 +175,12 @@ void CompactorSA::start() {
         DEBUG_LOG("SA", "Preserving existing best valid state (energy: " << bestValidState.energy << ")");
     }
 
-    snapshotState = currentState.nodes;
+    if (!pendingSnapshot_.empty()) {
+        snapshotState = std::move(pendingSnapshot_);
+        pendingSnapshot_.clear();
+    } else {
+        snapshotState = currentState.nodes;
+    }
 }
 
 void CompactorSA::stop() {
@@ -163,11 +191,13 @@ void CompactorSA::reset() {
     std::unique_lock<std::shared_mutex> lock(stateMutex_);
     isRunning = false;
     currentState.nodes = initialState_;
+    pendingSnapshot_.clear();
     temperature = config.initialTemp;
     iterationCount = 0;
     lastLPAttemptIter_ = -1000000;
     lastLPAttemptSignature_ = 0;
     
+    rebuildNetIndicesUnlocked();
     refreshStateUnlocked();
     bestState.clear();
     bestValidState.clear();
@@ -179,6 +209,7 @@ void CompactorSA::restoreSnapshot() {
     isRunning = false;
     if (!snapshotState.empty()) {
         currentState.nodes = snapshotState;
+        rebuildNetIndicesUnlocked();
         
         refreshStateUnlocked();
         iterationCount = 0;
@@ -192,8 +223,20 @@ bool CompactorSA::hasBestValidState() const {
 
 void CompactorSA::syncState(const std::vector<FacilityNode>& externalNodes, const std::vector<RoutedNet>& routedNets) {
     std::unique_lock<std::shared_mutex> lock(stateMutex_);
+    bool topologyChanged = (externalNodes.size() != currentState.nodes.size());
+    if (!topologyChanged) {
+        for (size_t i = 0; i < externalNodes.size(); ++i) {
+            if (externalNodes[i].id != currentState.nodes[i].id) {
+                topologyChanged = true;
+                break;
+            }
+        }
+    }
     currentState.nodes = externalNodes;
     currentState.routing = routedNets;
+    if (topologyChanged) {
+        rebuildNetIndicesUnlocked();
+    }
     
     // Basic stats from nodes - all return int now
     portCache_.clear();
@@ -483,6 +526,7 @@ void CompactorSA::stopAndRestoreBest() {
                   << " | Routing: " << bestValidState.routing.size()
                   << " | Grid: " << bestValidState.gridW << "x" << bestValidState.gridH);
         currentState = bestValidState;
+        rebuildNetIndicesUnlocked();
         if (grid && bestValidState.gridW > 0 && bestValidState.gridH > 0) {
             grid->width = bestValidState.gridW;
             grid->height = bestValidState.gridH;
@@ -490,6 +534,7 @@ void CompactorSA::stopAndRestoreBest() {
     } else if (!bestState.nodes.empty()) {
         DEBUG_LOG("SA", "No valid state found. Restoring BEST STATE | Energy: " << bestState.energy);
         currentState = bestState;
+        rebuildNetIndicesUnlocked();
         if (grid && bestState.gridW > 0 && bestState.gridH > 0) {
             grid->width = bestState.gridW;
             grid->height = bestState.gridH;

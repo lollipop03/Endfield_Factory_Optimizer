@@ -41,6 +41,7 @@ public:
     bool boundsChanged = false;
     bool autoShrink = OptimizerHelpers::Defaults::AUTO_SHRINK;
     bool enableLP = OptimizerHelpers::Defaults::ENABLE_LP;
+    bool autoManagePylons = OptimizerHelpers::Defaults::AUTO_MANAGE_PYLONS;
 
     char filename[128] = "layout.json";
 

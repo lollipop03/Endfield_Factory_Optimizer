@@ -5,6 +5,7 @@
 
 #include "optimizer/StateHelpers.h"
 #include "optimizer/CompactorLP.h"
+#include "optimizer/PylonManager.h"
 #include "optimizer/Router.h"
 #include "core/Debug.h"
 #include "core/GameData.h"
@@ -110,6 +111,7 @@ bool applyBestValidState(CompactorSA& sa,
     
     nodes = sa.bestValidState.nodes;
     sa.currentState = sa.bestValidState;
+    sa.rebuildNetIndices();
     
     if (sa.bestValidState.gridW > 0 && sa.bestValidState.gridH > 0) {
         grid.width = sa.bestValidState.gridW;
@@ -194,6 +196,7 @@ OptimizerSession::~OptimizerSession() {
 
 void OptimizerSession::initEmpty(int width, int height) {
     stopAndJoin();
+    runPylonsAdded_ = 0;
     nodes.clear();
     nets.clear();
     routedNets.clear();
@@ -212,6 +215,7 @@ void OptimizerSession::applyLoadedLayout(BlueprintParser::Layout&& layout,
                                          int regionOverride,
                                          const std::array<bool, 4>* waterSidesOverride) {
     stopAndJoin();
+    runPylonsAdded_ = 0;
 
     nodes = std::move(layout.nodes);
     nets = std::move(layout.nets);
@@ -332,10 +336,25 @@ bool OptimizerSession::saveLayoutToJson(std::string& outJson, int indent) {
     return BlueprintParser::serializeLayoutToString(buildExportLayout(), outJson, indent);
 }
 
+void OptimizerSession::preparePylonsBeforeStart() {
+    runPylonsAdded_ = 0;
+    if (!autoManagePylons) return;
+
+    const std::vector<FacilityNode> preOptNodes = nodes;
+    const int added = PylonManager::bootstrapForStarvation(nodes, grid, &ioLineConfig);
+    if (added > 0) {
+        runPylonsAdded_ = added;
+        sa.setPendingSnapshot(preOptNodes);
+        routingDirty = true;
+        updateRoutes(true);
+    }
+}
+
 void OptimizerSession::startSingleThread(const CompactorSA::SAConfig& cfg) {
     stopAndJoin();
     sa.config = cfg;
     sa.temperature = cfg.initialTemp;
+    preparePylonsBeforeStart();
     sa.start();
     wasRunning_ = true;
 }
@@ -353,6 +372,7 @@ void OptimizerSession::startParallel(const CompactorSA::SAConfig& cfg, int threa
     sa.temperature = cfg.initialTemp;
     threadCount = std::max(1, threads);
     maxIterations = maxIter;
+    preparePylonsBeforeStart();
 
     const int effectiveSteps = (maxIter > 0) ? maxIter : Defaults::DEFAULT_MT_MAX_ITERATIONS;
     mtLaunched_.store(true, std::memory_order_release);
@@ -501,72 +521,144 @@ void OptimizerSession::applyLPAndFinalize(FinishSummary& summary) {
         }
     }
 
-    const bool hadValidBeforeLP = sa.currentState.isValid();
-    std::vector<FacilityNode> preLPNodes;
-    std::vector<LogicNet> preLPNets;
-    const int preLPGridW = grid.width;
-    const int preLPGridH = grid.height;
+    summary.pylonsAdded = runPylonsAdded_;
+    runPylonsAdded_ = 0;
+    bool pylonsAdjusted = (summary.pylonsAdded > 0);
 
-    if (enableLP) {
-        const int overlap = sa.calcOverlapArea();
-        const int oob = grid.calcOutOfBoundsPenalty(nodes, &ioLineConfig);
-        if (overlap == 0 && oob == 0) {
-            preLPNodes = nodes;
-            preLPNets = nets;
+    auto makeRouteOpts = [&]() {
+        RouterOptions routeOpts;
+        routeOpts.bendWeight = static_cast<float>(sa.config.zeta);
+        routeOpts.enableDynamicPorts = sa.config.enableDynamicPorts;
+        routeOpts.netOrderingMode = NetOrderingMode::AdaptiveFailFirst;
+        routeOpts.maxFailFirstRetries = 2;
+        return routeOpts;
+    };
 
-            CompactorLP::Options lpOpts;
-            lpOpts.initialRoutes = hadValidBeforeLP ? &routedNets : nullptr;
-            lpOpts.ioLineConfig = &ioLineConfig;
-            lpOpts.gridW = grid.width;
-            lpOpts.gridH = grid.height;
-            lpOpts.minGridSize = Defaults::AUTO_SHRINK_MIN_GRID_SIZE;
-            lpOpts.allowShrinkGrid = autoShrink;
-            lpOpts.bendWeight = static_cast<float>(sa.config.zeta);
-            lpOpts.enableDynamicPorts = sa.config.enableDynamicPorts;
-            lpOpts.alpha = sa.config.alpha;
-            lpOpts.zeta = sa.config.zeta;
-            lpOpts.mode = CompactorLP::Mode::FullFinal;
-
-            const auto lpRes = CompactorLP::compact(nodes, nets, lpOpts);
-            if (lpRes.improved && lpRes.valid) {
-                summary.lpApplied = true;
-                summary.lpLinesFolded = lpRes.linesFolded;
-
-                if (autoShrink) {
-                    const int preArea = preLPGridW * preLPGridH;
-                    grid.width = std::clamp(lpRes.gridW, FixedOutlineGrid::MIN_DIMENSION, FixedOutlineGrid::MAX_DIMENSION);
-                    grid.height = std::clamp(lpRes.gridH, FixedOutlineGrid::MIN_DIMENSION, FixedOutlineGrid::MAX_DIMENSION);
-                    summary.lpAreaSaved = std::max(0, preArea - (grid.width * grid.height));
-                }
-
-                // Re-verify exact uncached routing and write back dynamic ports.
+    auto syncAfterPylonChange = [&]() {
+        routingDirty = true;
+        updateRoutes(true);
+        commitRoutedPorts();
+        if (autoShrink && sa.currentState.isValid()) {
+            bool shrunkAny = false;
+            while (tryAutoShrinkStep(sa, grid)) {
+                shrunkAny = true;
+            }
+            if (shrunkAny) {
+                nodes = sa.currentState.nodes;
                 routingDirty = true;
                 updateRoutes(true);
                 commitRoutedPorts();
             }
-        } else {
-            summary.lpSkippedInvalid = true;
+        }
+    };
+
+    if (autoManagePylons) {
+        if (sa.currentState.curPowerPenalty > 0) {
+            const int added = PylonManager::repairStarvation(
+                nodes, nets, grid, &ioLineConfig, makeRouteOpts(), &routedNets);
+            if (added > 0) {
+                summary.pylonsAdded += added;
+                pylonsAdjusted = true;
+                syncAfterPylonChange();
+            }
+        }
+
+        if (sa.currentState.curPowerPenalty == 0 &&
+            sa.currentState.curOverlap == 0 &&
+            sa.currentState.curOOB == 0) {
+            const int removed = PylonManager::pruneExcessPylons(
+                nodes, nets, grid, &ioLineConfig, makeRouteOpts(), &routedNets);
+            if (removed > 0) {
+                summary.pylonsRemoved += removed;
+                pylonsAdjusted = true;
+                syncAfterPylonChange();
+            }
         }
     }
 
-    // Prevent LP compaction + port commit from ever invalidating an already valid layout.
-    if (summary.lpApplied && hadValidBeforeLP && !sa.currentState.isValid()) {
-        DEBUG_LOG("SESSION", "LP compaction invalidated layout; restoring pre-LP valid state");
-        nodes = std::move(preLPNodes);
-        nets = std::move(preLPNets);
-        grid.width = preLPGridW;
-        grid.height = preLPGridH;
-        summary.lpApplied = false;
-        summary.lpReverted = true;
-        summary.lpAreaSaved = 0;
-        summary.lpLinesFolded = 0;
+    auto runLPPass = [&](bool allowMarkSkipped) -> bool {
+        if (!enableLP) return false;
+        const bool hadValidBeforeLP = sa.currentState.isValid();
+        const int overlap = sa.calcOverlapArea();
+        const int oob = grid.calcOutOfBoundsPenalty(nodes, &ioLineConfig);
+        if (overlap != 0 || oob != 0) {
+            if (allowMarkSkipped) summary.lpSkippedInvalid = true;
+            return false;
+        }
 
+        std::vector<FacilityNode> preLPNodes = nodes;
+        std::vector<LogicNet> preLPNets = nets;
+        const int preLPGridW = grid.width;
+        const int preLPGridH = grid.height;
+
+        CompactorLP::Options lpOpts;
+        lpOpts.initialRoutes = hadValidBeforeLP ? &routedNets : nullptr;
+        lpOpts.ioLineConfig = &ioLineConfig;
+        lpOpts.gridW = grid.width;
+        lpOpts.gridH = grid.height;
+        lpOpts.minGridSize = Defaults::AUTO_SHRINK_MIN_GRID_SIZE;
+        lpOpts.allowShrinkGrid = autoShrink;
+        lpOpts.bendWeight = static_cast<float>(sa.config.zeta);
+        lpOpts.enableDynamicPorts = sa.config.enableDynamicPorts;
+        lpOpts.alpha = sa.config.alpha;
+        lpOpts.zeta = sa.config.zeta;
+        lpOpts.mode = CompactorLP::Mode::FullFinal;
+
+        const auto lpRes = CompactorLP::compact(nodes, nets, lpOpts);
+        if (!lpRes.improved || !lpRes.valid) {
+            return false;
+        }
+
+        int passAreaSaved = 0;
+        if (autoShrink) {
+            const int preArea = preLPGridW * preLPGridH;
+            grid.width = std::clamp(lpRes.gridW, FixedOutlineGrid::MIN_DIMENSION, FixedOutlineGrid::MAX_DIMENSION);
+            grid.height = std::clamp(lpRes.gridH, FixedOutlineGrid::MIN_DIMENSION, FixedOutlineGrid::MAX_DIMENSION);
+            passAreaSaved = std::max(0, preArea - (grid.width * grid.height));
+        }
+
+        // Re-verify exact uncached routing and write back dynamic ports.
         routingDirty = true;
         updateRoutes(true);
         commitRoutedPorts();
+
+        // Prevent LP compaction + port commit from ever invalidating an already valid layout.
+        if (hadValidBeforeLP && !sa.currentState.isValid()) {
+            DEBUG_LOG("SESSION", "LP compaction invalidated layout; restoring pre-LP valid state");
+            nodes = std::move(preLPNodes);
+            nets = std::move(preLPNets);
+            grid.width = preLPGridW;
+            grid.height = preLPGridH;
+            if (!summary.lpApplied) {
+                summary.lpReverted = true;
+            }
+            routingDirty = true;
+            updateRoutes(true);
+            commitRoutedPorts();
+            return false;
+        }
+
+        summary.lpApplied = true;
+        summary.lpLinesFolded += lpRes.linesFolded;
+        summary.lpAreaSaved += passAreaSaved;
+        return true;
+    };
+
+    const bool lpImprovedFirst = runLPPass(/*allowMarkSkipped=*/true);
+
+    // Follow-up prune + LP pass when compaction pulled facilities close enough to drop another pylon.
+    if (autoManagePylons && lpImprovedFirst && sa.currentState.isValid()) {
+        const int postLPRemoved = PylonManager::pruneExcessPylons(
+            nodes, nets, grid, &ioLineConfig, makeRouteOpts(), &routedNets);
+        if (postLPRemoved > 0) {
+            summary.pylonsRemoved += postLPRemoved;
+            pylonsAdjusted = true;
+            syncAfterPylonChange();
+            (void)runLPPass(/*allowMarkSkipped=*/false);
+        }
     }
 
-    if (summary.lpApplied && sa.currentState.isValid()) {
+    if ((summary.lpApplied || pylonsAdjusted) && sa.currentState.isValid()) {
         sa.bestValidState = sa.currentState;
         if (sa.bestState.nodes.empty() || sa.currentState.energy < sa.bestState.energy) {
             sa.bestState = sa.currentState;
@@ -600,6 +692,7 @@ void OptimizerSession::updateBestStatesFromCurrent(bool syncSamePlacement) {
 
 void OptimizerSession::stopOptimization() {
     wasRunning_ = false;
+    runPylonsAdded_ = 0;
     stopAndJoin();
 
     if (sa.hasBestValidState()) {

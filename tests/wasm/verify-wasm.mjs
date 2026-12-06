@@ -338,6 +338,75 @@ async function main() {
     const afterUnlink = JSON.parse(opt.getStateJson(false));
     assert.equal(afterUnlink.nets.filter((n) => n.transport === 'conduit').length, 0);
 
+    // 5. Auto-manage pylons (default false, starvation bootstrap + undo, and excess pruning)
+    assert.equal(catalog.defaults.autoManagePylons, false, 'autoManagePylons must default to false');
+    opt.initEmpty(18, 18);
+    const defaultOptsState = JSON.parse(opt.getStateJson(false));
+    assert.equal(defaultOptsState.options.autoManagePylons, false);
+    const apA = opt.addFacility('ITEM_PORT_FURNANCE_1', 2, 2);
+    const apB = opt.addFacility('ITEM_PORT_GRINDER_1', 9, 2);
+    assert.equal(opt.addConnection(apA, 0, apB, 0), true);
+    assert.equal(
+      opt.setOptionsJson(
+        JSON.stringify({
+          maxIterations: 1200,
+          autoShrink: true,
+          enableLP: true,
+          enableDynamicPorts: true,
+          autoManagePylons: true,
+        }),
+      ),
+      true,
+    );
+    opt.startSingleThread();
+    let apSummary = null;
+    let apFinished = false;
+    while (!apFinished) {
+      const step = JSON.parse(opt.stepOptimization(200, false));
+      if (step.finished) apSummary = step.summary;
+      apFinished = step.finished || !step.isOptimizing;
+    }
+    const apStarveState = JSON.parse(opt.getStateJson(true));
+    assert.equal(apStarveState.stats.isValid, true, 'Auto-pylon starvation run must finish valid');
+    assert.equal(apStarveState.stats.powerPenalty, 0);
+    assert.ok((apSummary?.pylonsAdded ?? 0) >= 1, 'Expected at least 1 auto-added pylon');
+    assert.equal(
+      apStarveState.nodes.filter((n) => n.typeId === catalog.constants.pylonId).length,
+      1,
+      'Valley IV starvation run should settle on 1 Electric Pylon',
+    );
+    assertRoutedPathsPhysicallyValid(apStarveState);
+
+    // Undo restores original 0-pylon layout
+    opt.undo();
+    const afterUndoState = JSON.parse(opt.getStateJson(false));
+    assert.equal(afterUndoState.nodes.length, 2, 'Undo must restore pre-optimization 0-pylon nodes');
+
+    // Excess pruning: 2 unpinned pylons around 2 nearby facilities -> pruned to 1
+    opt.initEmpty(18, 14);
+    const epA = opt.addFacility('ITEM_PORT_FURNANCE_1', 2, 4);
+    const epB = opt.addFacility('ITEM_PORT_GRINDER_1', 8, 4);
+    opt.addFacility('ITEM_PORT_POWER_DIFFUSER_1', 2, 1);
+    opt.addFacility('ITEM_PORT_POWER_DIFFUSER_1', 12, 1);
+    assert.equal(opt.addConnection(epA, 0, epB, 0), true);
+    opt.startSingleThread();
+    let epSummary = null;
+    let epFinished = false;
+    while (!epFinished) {
+      const step = JSON.parse(opt.stepOptimization(200, false));
+      if (step.finished) epSummary = step.summary;
+      epFinished = step.finished || !step.isOptimizing;
+    }
+    const epFinalState = JSON.parse(opt.getStateJson(true));
+    assert.equal(epFinalState.stats.isValid, true, 'Auto-pylon excess prune run must finish valid');
+    assert.ok((epSummary?.pylonsRemoved ?? 0) >= 1, 'Expected at least 1 excess pylon removed');
+    assert.equal(
+      epFinalState.nodes.filter((n) => n.typeId === catalog.constants.pylonId).length,
+      1,
+      'Excess pylons should be pruned down to 1',
+    );
+    assertRoutedPathsPhysicallyValid(epFinalState);
+
     console.log(
       `WASM smoke test PASSED: valid=${finalState.stats.isValid}, grid=${finalState.grid.width}x${finalState.grid.height}, energy=${finalState.stats.energy}, wolongGrid=${multiState.grid.width}x${multiState.grid.height}`,
     );

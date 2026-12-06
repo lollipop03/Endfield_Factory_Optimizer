@@ -159,6 +159,7 @@ void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const Fixe
     ImGui::Checkbox("Auto-Shrink Box", &autoShrink);
     ImGui::Checkbox("Enable LP Compaction", &enableLP);
     ImGui::Checkbox("Dynamic Port Routing", &saConfig.enableDynamicPorts);
+    ImGui::Checkbox("Auto-Manage Pylons", &autoManagePylons);
 
     if (!sa.isRunning && !mtActive) {
         if (ImGui::Button("Start ST-SA", ImVec2(120, 0))) {
