@@ -18,6 +18,7 @@ int run(const CLI::Arguments& args) {
     OptimizerHelpers::OptimizerSession session;
     session.autoShrink = args.autoShrink;
     session.enableLP = args.enableLP;
+    session.autoManagePylons = args.autoManagePylons;
     session.maxIterations = args.iterations;
 
     CompactorSA::SAConfig config;
@@ -45,6 +46,7 @@ int run(const CLI::Arguments& args) {
     std::cout << "Auto-shrink: " << (session.autoShrink ? "enabled" : "disabled") << "\n";
     std::cout << "LP compaction: " << (session.enableLP ? "enabled" : "disabled") << "\n";
     std::cout << "Dynamic ports: " << (config.enableDynamicPorts ? "enabled" : "disabled") << "\n";
+    std::cout << "Auto-manage pylons: " << (session.autoManagePylons ? "enabled" : "disabled") << "\n";
     std::cout << "\nLoading layout...\n";
 
     // Set default grid before loading (saved layout grid takes precedence unless overridden)
@@ -140,6 +142,10 @@ int run(const CLI::Arguments& args) {
         std::cout << "LP compaction reverted (invalidated layout).\n";
     } else if (summary.lpSkippedInvalid) {
         std::cout << "Skipping LP compaction (layout not valid)\n";
+    }
+    if (summary.pylonsAdded > 0 || summary.pylonsRemoved > 0) {
+        std::cout << "Auto-pylon adjustment: +" << summary.pylonsAdded
+                  << " added, -" << summary.pylonsRemoved << " removed\n";
     }
 
     // Save result (also guarantees exact uncached route/port/metadata sync, matching GUI)
