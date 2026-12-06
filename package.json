@@ -1,5 +1,6 @@
 {
   "name": "endfield-factory-optimizer",
+  "version": "1.5.0",
   "private": true,
   "scripts": {
     "build:cli": "cmake --preset headless && cmake --build --preset headless -j",
