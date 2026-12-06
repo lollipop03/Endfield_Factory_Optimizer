@@ -1,235 +1,250 @@
 {
-  "description": "Timed WASM + CLI optimization benchmark cases. Each case checks (1) layout validity and (2) final bounding box <= benchmark within timeLimitMs.",
+  "description": "Timed WASM + CLI optimization benchmark cases with tightened baselines calibrated from 30 PR CI runs. Each case checks recipe/pin integrity, layout validity across trials, median/worst bounding box <= baseline, and completion within timeLimitMs.",
   "cases": [
     {
       "name": "chain_3_facilities",
       "description": "Linear 3-facility chain (Refining -> Shredding -> Moduling) powered by an Electric Pylon",
-      "initialGrid": { "width": 24, "height": 24 },
-      "timeLimitMs": 12000,
+      "trials": 3,
+      "initialGrid": {"width": 24, "height": 24},
+      "timeLimitMs": 2500,
       "options": {
         "initialTemp": 50.0,
-        "coolingRate": 0.9990,
+        "coolingRate": 0.999,
         "autoShrink": true,
         "enableLP": true,
         "enableDynamicPorts": true,
         "maxIterations": 12000
       },
       "benchmark": {
-        "maxArea": 80
+        "maxMedianArea": 54,
+        "maxArea": 64
       },
       "layout": {
         "nodes": [
-          { "id": 0, "typeId": "ITEM_PORT_FURNANCE_1", "baseW": 3, "baseH": 3, "x": 1, "y": 1, "rotation": 0, "recipeId": "", "connectedNodeIds": [1] },
-          { "id": 1, "typeId": "ITEM_PORT_GRINDER_1", "baseW": 3, "baseH": 3, "x": 10, "y": 1, "rotation": 0, "recipeId": "", "connectedNodeIds": [0, 2] },
-          { "id": 2, "typeId": "ITEM_PORT_SHAPER_1", "baseW": 3, "baseH": 3, "x": 18, "y": 1, "rotation": 0, "recipeId": "", "connectedNodeIds": [1] },
-          { "id": 3, "typeId": "ITEM_PORT_POWER_DIFFUSER_1", "baseW": 2, "baseH": 2, "x": 10, "y": 10, "rotation": 0, "recipeId": "", "connectedNodeIds": [] }
+          {"id": 0, "typeId": "ITEM_PORT_FURNANCE_1", "baseW": 3, "baseH": 3, "x": 1, "y": 1, "rotation": 0, "recipeId": "", "connectedNodeIds": [1]},
+          {"id": 1, "typeId": "ITEM_PORT_GRINDER_1", "baseW": 3, "baseH": 3, "x": 10, "y": 1, "rotation": 0, "recipeId": "", "connectedNodeIds": [0, 2]},
+          {"id": 2, "typeId": "ITEM_PORT_SHAPER_1", "baseW": 3, "baseH": 3, "x": 18, "y": 1, "rotation": 0, "recipeId": "", "connectedNodeIds": [1]},
+          {"id": 3, "typeId": "ITEM_PORT_POWER_DIFFUSER_1", "baseW": 2, "baseH": 2, "x": 10, "y": 10, "rotation": 0, "recipeId": "", "connectedNodeIds": []}
         ],
         "nets": [
-          { "srcId": 0, "dstId": 1, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 },
-          { "srcId": 1, "dstId": 2, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 }
+          {"srcId": 0, "dstId": 1, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 1, "dstId": 2, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0}
         ],
-        "ioLines": { "enabled": true, "lengths": [0, 0, 0, 0, 0, 0, 0, 0, 0] }
+        "ioLines": {"enabled": true, "lengths": [0, 0, 0, 0, 0, 0, 0, 0, 0]}
       }
     },
     {
       "name": "splitter_branch",
       "description": "Refining Unit feeding a 1x1 Splitter into two Shredding Units with Electric Pylon coverage",
-      "initialGrid": { "width": 24, "height": 24 },
-      "timeLimitMs": 12000,
+      "trials": 3,
+      "initialGrid": {"width": 24, "height": 24},
+      "timeLimitMs": 2500,
       "options": {
         "initialTemp": 50.0,
-        "coolingRate": 0.9990,
+        "coolingRate": 0.999,
         "autoShrink": true,
         "enableLP": true,
         "enableDynamicPorts": true,
         "maxIterations": 12000
       },
       "benchmark": {
+        "maxMedianArea": 60,
         "maxArea": 72
       },
       "layout": {
         "nodes": [
-          { "id": 0, "typeId": "ITEM_PORT_FURNANCE_1", "baseW": 3, "baseH": 3, "x": 2, "y": 1, "rotation": 0, "recipeId": "", "connectedNodeIds": [1] },
-          { "id": 1, "typeId": "ITEM_LOG_SPLITTER", "baseW": 1, "baseH": 1, "x": 8, "y": 5, "rotation": 0, "recipeId": "", "connectedNodeIds": [0, 2, 3] },
-          { "id": 2, "typeId": "ITEM_PORT_GRINDER_1", "baseW": 3, "baseH": 3, "x": 3, "y": 10, "rotation": 0, "recipeId": "", "connectedNodeIds": [1] },
-          { "id": 3, "typeId": "ITEM_PORT_GRINDER_1", "baseW": 3, "baseH": 3, "x": 13, "y": 10, "rotation": 0, "recipeId": "", "connectedNodeIds": [1] },
-          { "id": 4, "typeId": "ITEM_PORT_POWER_DIFFUSER_1", "baseW": 2, "baseH": 2, "x": 12, "y": 2, "rotation": 0, "recipeId": "", "connectedNodeIds": [] }
+          {"id": 0, "typeId": "ITEM_PORT_FURNANCE_1", "baseW": 3, "baseH": 3, "x": 2, "y": 1, "rotation": 0, "recipeId": "", "connectedNodeIds": [1]},
+          {"id": 1, "typeId": "ITEM_LOG_SPLITTER", "baseW": 1, "baseH": 1, "x": 8, "y": 5, "rotation": 0, "recipeId": "", "connectedNodeIds": [0, 2, 3]},
+          {"id": 2, "typeId": "ITEM_PORT_GRINDER_1", "baseW": 3, "baseH": 3, "x": 3, "y": 10, "rotation": 0, "recipeId": "", "connectedNodeIds": [1]},
+          {"id": 3, "typeId": "ITEM_PORT_GRINDER_1", "baseW": 3, "baseH": 3, "x": 13, "y": 10, "rotation": 0, "recipeId": "", "connectedNodeIds": [1]},
+          {"id": 4, "typeId": "ITEM_PORT_POWER_DIFFUSER_1", "baseW": 2, "baseH": 2, "x": 12, "y": 2, "rotation": 0, "recipeId": "", "connectedNodeIds": []}
         ],
         "nets": [
-          { "srcId": 0, "dstId": 1, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 },
-          { "srcId": 1, "dstId": 2, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 },
-          { "srcId": 1, "dstId": 3, "itemId": "manual_link", "srcPortIdx": 1, "dstPortIdx": 0 }
+          {"srcId": 0, "dstId": 1, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 1, "dstId": 2, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 1, "dstId": 3, "itemId": "manual_link", "srcPortIdx": 1, "dstPortIdx": 0}
         ],
-        "ioLines": { "enabled": true, "lengths": [0, 0, 0, 0, 0, 0, 0, 0, 0] }
+        "ioLines": {"enabled": true, "lengths": [0, 0, 0, 0, 0, 0, 0, 0, 0]}
       }
     },
     {
       "name": "valley_io_loaders",
       "description": "Depot Unloader -> Refining Unit -> Depot Loader constrained to Valley IV North/West IO lines",
-      "initialGrid": { "width": 24, "height": 24 },
-      "timeLimitMs": 12000,
+      "trials": 3,
+      "initialGrid": {"width": 24, "height": 24},
+      "timeLimitMs": 2500,
       "options": {
         "initialTemp": 50.0,
-        "coolingRate": 0.9990,
+        "coolingRate": 0.999,
         "autoShrink": true,
         "enableLP": true,
         "enableDynamicPorts": true,
         "maxIterations": 12000
       },
       "benchmark": {
-        "maxArea": 60
+        "maxMedianArea": 38,
+        "maxArea": 48
       },
       "layout": {
         "nodes": [
-          { "id": 0, "typeId": "ITEM_PORT_UNLOADER_1", "baseW": 3, "baseH": 1, "x": 0, "y": 0, "rotation": 0, "recipeId": "", "connectedNodeIds": [1] },
-          { "id": 1, "typeId": "ITEM_PORT_FURNANCE_1", "baseW": 3, "baseH": 3, "x": 4, "y": 4, "rotation": 0, "recipeId": "", "connectedNodeIds": [0, 2] },
-          { "id": 2, "typeId": "ITEM_PORT_LOADER_1", "baseW": 3, "baseH": 1, "x": 9, "y": 0, "rotation": 180, "recipeId": "", "connectedNodeIds": [1] },
-          { "id": 3, "typeId": "ITEM_PORT_POWER_DIFFUSER_1", "baseW": 2, "baseH": 2, "x": 8, "y": 8, "rotation": 0, "recipeId": "", "connectedNodeIds": [] }
+          {"id": 0, "typeId": "ITEM_PORT_UNLOADER_1", "baseW": 3, "baseH": 1, "x": 0, "y": 0, "rotation": 0, "recipeId": "", "connectedNodeIds": [1]},
+          {"id": 1, "typeId": "ITEM_PORT_FURNANCE_1", "baseW": 3, "baseH": 3, "x": 4, "y": 4, "rotation": 0, "recipeId": "", "connectedNodeIds": [0, 2]},
+          {"id": 2, "typeId": "ITEM_PORT_LOADER_1", "baseW": 3, "baseH": 1, "x": 9, "y": 0, "rotation": 180, "recipeId": "", "connectedNodeIds": [1]},
+          {"id": 3, "typeId": "ITEM_PORT_POWER_DIFFUSER_1", "baseW": 2, "baseH": 2, "x": 8, "y": 8, "rotation": 0, "recipeId": "", "connectedNodeIds": []}
         ],
         "nets": [
-          { "srcId": 0, "dstId": 1, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 },
-          { "srcId": 1, "dstId": 2, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 }
+          {"srcId": 0, "dstId": 1, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 1, "dstId": 2, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0}
         ],
-        "ioLines": { "enabled": true, "lengths": [0, 20, 0, 20, 0, 0, 0, 0, 0] }
+        "ioLines": {"enabled": true, "lengths": [0, 20, 0, 20, 0, 0, 0, 0, 0]}
       }
     },
     {
       "name": "mixed_sizes_cluster",
       "description": "Gearing Unit (6x4) -> Fitting Unit (3x3) -> Shredding Unit (3x3) with Electric Pylon",
-      "initialGrid": { "width": 28, "height": 28 },
-      "timeLimitMs": 15000,
+      "trials": 3,
+      "initialGrid": {"width": 28, "height": 28},
+      "timeLimitMs": 2500,
       "options": {
         "initialTemp": 50.0,
-        "coolingRate": 0.9990,
+        "coolingRate": 0.999,
         "autoShrink": true,
         "enableLP": true,
         "enableDynamicPorts": true,
         "maxIterations": 12000
       },
       "benchmark": {
-        "maxArea": 96
+        "maxMedianArea": 72,
+        "maxArea": 88
       },
       "layout": {
         "nodes": [
-          { "id": 0, "typeId": "ITEM_PORT_WINDER_1", "baseW": 6, "baseH": 4, "x": 1, "y": 1, "rotation": 0, "recipeId": "", "connectedNodeIds": [1] },
-          { "id": 1, "typeId": "ITEM_PORT_CMPT_MC_1", "baseW": 3, "baseH": 3, "x": 10, "y": 2, "rotation": 0, "recipeId": "", "connectedNodeIds": [0, 2] },
-          { "id": 2, "typeId": "ITEM_PORT_GRINDER_1", "baseW": 3, "baseH": 3, "x": 16, "y": 2, "rotation": 0, "recipeId": "", "connectedNodeIds": [1] },
-          { "id": 3, "typeId": "ITEM_PORT_POWER_DIFFUSER_1", "baseW": 2, "baseH": 2, "x": 8, "y": 10, "rotation": 0, "recipeId": "", "connectedNodeIds": [] }
+          {"id": 0, "typeId": "ITEM_PORT_WINDER_1", "baseW": 6, "baseH": 4, "x": 1, "y": 1, "rotation": 0, "recipeId": "", "connectedNodeIds": [1]},
+          {"id": 1, "typeId": "ITEM_PORT_CMPT_MC_1", "baseW": 3, "baseH": 3, "x": 10, "y": 2, "rotation": 0, "recipeId": "", "connectedNodeIds": [0, 2]},
+          {"id": 2, "typeId": "ITEM_PORT_GRINDER_1", "baseW": 3, "baseH": 3, "x": 16, "y": 2, "rotation": 0, "recipeId": "", "connectedNodeIds": [1]},
+          {"id": 3, "typeId": "ITEM_PORT_POWER_DIFFUSER_1", "baseW": 2, "baseH": 2, "x": 8, "y": 10, "rotation": 0, "recipeId": "", "connectedNodeIds": []}
         ],
         "nets": [
-          { "srcId": 0, "dstId": 1, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 },
-          { "srcId": 1, "dstId": 2, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 }
+          {"srcId": 0, "dstId": 1, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 1, "dstId": 2, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0}
         ],
-        "ioLines": { "enabled": true, "lengths": [0, 0, 0, 0, 0, 0, 0, 0, 0] }
+        "ioLines": {"enabled": true, "lengths": [0, 0, 0, 0, 0, 0, 0, 0, 0]}
       }
     },
     {
       "name": "wolong_bus_module",
       "description": "Wolong Depot Bus Port (4x4) + Bus Section (4x8) with Unloader/Loader, two processing units, and Electric Pylon",
-      "initialGrid": { "width": 28, "height": 28 },
-      "timeLimitMs": 15000,
+      "trials": 3,
+      "initialGrid": {"width": 28, "height": 28},
+      "timeLimitMs": 3000,
       "options": {
         "initialTemp": 50.0,
-        "coolingRate": 0.9990,
+        "coolingRate": 0.999,
         "autoShrink": true,
         "enableLP": true,
         "enableDynamicPorts": true,
         "maxIterations": 12000
       },
       "benchmark": {
-        "maxArea": 195
+        "maxMedianArea": 138,
+        "maxArea": 165
       },
       "layout": {
         "nodes": [
-          { "id": 0, "typeId": "ITEM_PORT_LOG_HONGS_BUS_SOURCE", "baseW": 4, "baseH": 4, "x": 2, "y": 2, "rotation": 0, "recipeId": "", "connectedNodeIds": [] },
-          { "id": 1, "typeId": "ITEM_PORT_LOG_HONGS_BUS", "baseW": 4, "baseH": 8, "x": 2, "y": 6, "rotation": 0, "recipeId": "", "connectedNodeIds": [] },
-          { "id": 2, "typeId": "ITEM_PORT_UNLOADER_1", "baseW": 3, "baseH": 1, "x": 6, "y": 7, "rotation": 270, "recipeId": "", "connectedNodeIds": [4] },
-          { "id": 3, "typeId": "ITEM_PORT_LOADER_1", "baseW": 3, "baseH": 1, "x": 6, "y": 11, "rotation": 90, "recipeId": "", "connectedNodeIds": [5] },
-          { "id": 4, "typeId": "ITEM_PORT_FURNANCE_1", "baseW": 3, "baseH": 3, "x": 12, "y": 6, "rotation": 0, "recipeId": "", "connectedNodeIds": [2, 5] },
-          { "id": 5, "typeId": "ITEM_PORT_GRINDER_1", "baseW": 3, "baseH": 3, "x": 12, "y": 12, "rotation": 0, "recipeId": "", "connectedNodeIds": [4, 3] },
-          { "id": 6, "typeId": "ITEM_PORT_POWER_DIFFUSER_1", "baseW": 2, "baseH": 2, "x": 16, "y": 9, "rotation": 0, "recipeId": "", "connectedNodeIds": [] }
+          {"id": 0, "typeId": "ITEM_PORT_LOG_HONGS_BUS_SOURCE", "baseW": 4, "baseH": 4, "x": 2, "y": 2, "rotation": 0, "recipeId": "", "connectedNodeIds": []},
+          {"id": 1, "typeId": "ITEM_PORT_LOG_HONGS_BUS", "baseW": 4, "baseH": 8, "x": 2, "y": 6, "rotation": 0, "recipeId": "", "connectedNodeIds": []},
+          {"id": 2, "typeId": "ITEM_PORT_UNLOADER_1", "baseW": 3, "baseH": 1, "x": 6, "y": 7, "rotation": 270, "recipeId": "", "connectedNodeIds": [4]},
+          {"id": 3, "typeId": "ITEM_PORT_LOADER_1", "baseW": 3, "baseH": 1, "x": 6, "y": 11, "rotation": 90, "recipeId": "", "connectedNodeIds": [5]},
+          {"id": 4, "typeId": "ITEM_PORT_FURNANCE_1", "baseW": 3, "baseH": 3, "x": 12, "y": 6, "rotation": 0, "recipeId": "", "connectedNodeIds": [2, 5]},
+          {"id": 5, "typeId": "ITEM_PORT_GRINDER_1", "baseW": 3, "baseH": 3, "x": 12, "y": 12, "rotation": 0, "recipeId": "", "connectedNodeIds": [4, 3]},
+          {"id": 6, "typeId": "ITEM_PORT_POWER_DIFFUSER_1", "baseW": 2, "baseH": 2, "x": 16, "y": 9, "rotation": 0, "recipeId": "", "connectedNodeIds": []}
         ],
         "nets": [
-          { "srcId": 2, "dstId": 4, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 },
-          { "srcId": 4, "dstId": 5, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 },
-          { "srcId": 5, "dstId": 3, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 }
+          {"srcId": 2, "dstId": 4, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 4, "dstId": 5, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 5, "dstId": 3, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0}
         ],
-        "ioLines": { "enabled": true, "region": "wolong", "lengths": [0, 0, 0, 0, 0, 0, 0, 0, 0] }
+        "ioLines": {"enabled": true, "region": "wolong", "lengths": [0, 0, 0, 0, 0, 0, 0, 0, 0]}
       }
     },
     {
       "name": "wuling_fluid_crucible",
       "description": "Mixed belt + water-pipe Wuling module: exterior Fluid Pump -> Reactor Crucible -> Waste Treatment Unit with Refining Unit belt input and Xiranite Pylon",
-      "initialGrid": { "width": 26, "height": 22 },
-      "timeLimitMs": 15000,
+      "trials": 3,
+      "initialGrid": {"width": 26, "height": 22},
+      "timeLimitMs": 2500,
       "options": {
         "initialTemp": 50.0,
-        "coolingRate": 0.9990,
+        "coolingRate": 0.999,
         "autoShrink": true,
         "enableLP": true,
         "enableDynamicPorts": true,
         "maxIterations": 12000
       },
       "benchmark": {
-        "maxArea": 110
+        "maxMedianArea": 90,
+        "maxArea": 104
       },
       "layout": {
         "nodes": [
-          { "id": 0, "typeId": "ITEM_PORT_PUMP_1", "baseW": 3, "baseH": 3, "x": -3, "y": 8, "rotation": 0, "recipeId": "", "connectedNodeIds": [2] },
-          { "id": 1, "typeId": "ITEM_PORT_FURNANCE_1", "baseW": 3, "baseH": 3, "x": 9, "y": 1, "rotation": 0, "recipeId": "", "connectedNodeIds": [2] },
-          { "id": 2, "typeId": "ITEM_PORT_MIX_POOL_1", "baseW": 5, "baseH": 5, "x": 8, "y": 7, "rotation": 0, "recipeId": "", "connectedNodeIds": [0, 1, 3] },
-          { "id": 3, "typeId": "ITEM_PORT_LIQUID_CLEANER_1", "baseW": 3, "baseH": 3, "x": 17, "y": 8, "rotation": 0, "recipeId": "", "connectedNodeIds": [2] },
-          { "id": 4, "typeId": "ITEM_PORT_POWER_DIFFUSER_2", "baseW": 2, "baseH": 2, "x": 12, "y": 4, "rotation": 0, "recipeId": "", "connectedNodeIds": [] },
-          { "id": 5, "typeId": "ITEM_PORT_POWER_DIFFUSER_2", "baseW": 2, "baseH": 2, "x": 4, "y": 4, "rotation": 0, "recipeId": "", "connectedNodeIds": [] }
+          {"id": 0, "typeId": "ITEM_PORT_PUMP_1", "baseW": 3, "baseH": 3, "x": -3, "y": 8, "rotation": 0, "recipeId": "", "connectedNodeIds": [2]},
+          {"id": 1, "typeId": "ITEM_PORT_FURNANCE_1", "baseW": 3, "baseH": 3, "x": 9, "y": 1, "rotation": 0, "recipeId": "", "connectedNodeIds": [2]},
+          {"id": 2, "typeId": "ITEM_PORT_MIX_POOL_1", "baseW": 5, "baseH": 5, "x": 8, "y": 7, "rotation": 0, "recipeId": "", "connectedNodeIds": [0, 1, 3]},
+          {"id": 3, "typeId": "ITEM_PORT_LIQUID_CLEANER_1", "baseW": 3, "baseH": 3, "x": 17, "y": 8, "rotation": 0, "recipeId": "", "connectedNodeIds": [2]},
+          {"id": 4, "typeId": "ITEM_PORT_POWER_DIFFUSER_2", "baseW": 2, "baseH": 2, "x": 12, "y": 4, "rotation": 0, "recipeId": "", "connectedNodeIds": []},
+          {"id": 5, "typeId": "ITEM_PORT_POWER_DIFFUSER_2", "baseW": 2, "baseH": 2, "x": 4, "y": 4, "rotation": 0, "recipeId": "", "connectedNodeIds": []}
         ],
         "nets": [
-          { "srcId": 0, "dstId": 2, "itemId": "ITEM_LIQUID_WATER", "srcPortIdx": 0, "dstPortIdx": 2, "transport": "pipe" },
-          { "srcId": 2, "dstId": 3, "itemId": "ITEM_LIQUID_SEWAGE", "srcPortIdx": 2, "dstPortIdx": 0, "transport": "pipe" },
-          { "srcId": 1, "dstId": 2, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0, "transport": "conveyor" }
+          {"srcId": 0, "dstId": 2, "itemId": "ITEM_LIQUID_WATER", "srcPortIdx": 0, "dstPortIdx": 2, "transport": "pipe"},
+          {"srcId": 2, "dstId": 3, "itemId": "ITEM_LIQUID_SEWAGE", "srcPortIdx": 2, "dstPortIdx": 0, "transport": "pipe"},
+          {"srcId": 1, "dstId": 2, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0, "transport": "conveyor"}
         ],
-        "ioLines": { "enabled": true, "region": "wolong", "waterSides": [false, false, false, true], "lengths": [0, 0, 0, 0, 0, 0, 0, 0, 0] }
+        "ioLines": {"enabled": true, "region": "wolong", "waterSides": [false, false, false, true], "lengths": [0, 0, 0, 0, 0, 0, 0, 0, 0]}
       }
     },
     {
       "name": "wolong_conduit_chain",
       "description": "Full Wolong stack: Exterior West Fluid Pump -> Underground Conduit (Inlet -> Outlet Manifold) -> Reactor Crucible fed by Depot Bus Port + Unloader",
-      "initialGrid": { "width": 26, "height": 22 },
-      "timeLimitMs": 15000,
+      "trials": 3,
+      "initialGrid": {"width": 26, "height": 22},
+      "timeLimitMs": 2500,
       "options": {
         "initialTemp": 50.0,
-        "coolingRate": 0.9990,
+        "coolingRate": 0.999,
         "autoShrink": true,
         "enableLP": true,
         "enableDynamicPorts": true,
         "maxIterations": 12000
       },
       "benchmark": {
-        "maxArea": 145
+        "maxMedianArea": 130,
+        "maxArea": 168
       },
       "layout": {
         "nodes": [
-          { "id": 0, "typeId": "ITEM_PORT_PUMP_1", "baseW": 3, "baseH": 3, "x": -3, "y": 8, "rotation": 0, "recipeId": "", "connectedNodeIds": [1] },
-          { "id": 1, "typeId": "ITEM_PORT_UDPIPE_LOADER_1", "baseW": 3, "baseH": 3, "x": 1, "y": 8, "rotation": 0, "recipeId": "", "connectedNodeIds": [0, 2] },
-          { "id": 2, "typeId": "ITEM_PORT_UDPIPE_UNLOADER_2", "baseW": 3, "baseH": 5, "x": 7, "y": 7, "rotation": 0, "recipeId": "", "connectedNodeIds": [1, 3] },
-          { "id": 3, "typeId": "ITEM_PORT_MIX_POOL_1", "baseW": 5, "baseH": 5, "x": 13, "y": 7, "rotation": 0, "recipeId": "", "connectedNodeIds": [2, 5] },
-          { "id": 4, "typeId": "ITEM_PORT_LOG_HONGS_BUS_SOURCE", "baseW": 4, "baseH": 4, "x": 13, "y": 1, "rotation": 0, "recipeId": "", "connectedNodeIds": [] },
-          { "id": 5, "typeId": "ITEM_PORT_UNLOADER_1", "baseW": 3, "baseH": 1, "x": 14, "y": 5, "rotation": 0, "recipeId": "", "connectedNodeIds": [3] },
-          { "id": 6, "typeId": "ITEM_PORT_POWER_DIFFUSER_2", "baseW": 2, "baseH": 2, "x": 19, "y": 8, "rotation": 0, "recipeId": "", "connectedNodeIds": [] }
+          {"id": 0, "typeId": "ITEM_PORT_PUMP_1", "baseW": 3, "baseH": 3, "x": -3, "y": 8, "rotation": 0, "recipeId": "", "connectedNodeIds": [1]},
+          {"id": 1, "typeId": "ITEM_PORT_UDPIPE_LOADER_1", "baseW": 3, "baseH": 3, "x": 1, "y": 8, "rotation": 0, "recipeId": "", "connectedNodeIds": [0, 2]},
+          {"id": 2, "typeId": "ITEM_PORT_UDPIPE_UNLOADER_2", "baseW": 3, "baseH": 5, "x": 7, "y": 7, "rotation": 0, "recipeId": "", "connectedNodeIds": [1, 3]},
+          {"id": 3, "typeId": "ITEM_PORT_MIX_POOL_1", "baseW": 5, "baseH": 5, "x": 13, "y": 7, "rotation": 0, "recipeId": "", "connectedNodeIds": [2, 5]},
+          {"id": 4, "typeId": "ITEM_PORT_LOG_HONGS_BUS_SOURCE", "baseW": 4, "baseH": 4, "x": 13, "y": 1, "rotation": 0, "recipeId": "", "connectedNodeIds": []},
+          {"id": 5, "typeId": "ITEM_PORT_UNLOADER_1", "baseW": 3, "baseH": 1, "x": 14, "y": 5, "rotation": 0, "recipeId": "", "connectedNodeIds": [3]},
+          {"id": 6, "typeId": "ITEM_PORT_POWER_DIFFUSER_2", "baseW": 2, "baseH": 2, "x": 19, "y": 8, "rotation": 0, "recipeId": "", "connectedNodeIds": []}
         ],
         "nets": [
-          { "srcId": 0, "dstId": 1, "itemId": "ITEM_LIQUID_WATER", "srcPortIdx": 0, "dstPortIdx": 0, "transport": "pipe" },
-          { "srcId": 1, "dstId": 2, "itemId": "underground_conduit", "srcPortIdx": -1, "dstPortIdx": -1, "transport": "conduit" },
-          { "srcId": 2, "dstId": 3, "itemId": "ITEM_LIQUID_WATER", "srcPortIdx": 0, "dstPortIdx": 2, "transport": "pipe" },
-          { "srcId": 5, "dstId": 3, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0, "transport": "conveyor" }
+          {"srcId": 0, "dstId": 1, "itemId": "ITEM_LIQUID_WATER", "srcPortIdx": 0, "dstPortIdx": 0, "transport": "pipe"},
+          {"srcId": 1, "dstId": 2, "itemId": "underground_conduit", "srcPortIdx": -1, "dstPortIdx": -1, "transport": "conduit"},
+          {"srcId": 2, "dstId": 3, "itemId": "ITEM_LIQUID_WATER", "srcPortIdx": 0, "dstPortIdx": 2, "transport": "pipe"},
+          {"srcId": 5, "dstId": 3, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0, "transport": "conveyor"}
         ],
-        "ioLines": { "enabled": true, "region": "wolong", "waterSides": [false, false, false, true], "lengths": [0, 0, 0, 0, 0, 0, 0, 0, 0] }
+        "ioLines": {"enabled": true, "region": "wolong", "waterSides": [false, false, false, true], "lengths": [0, 0, 0, 0, 0, 0, 0, 0, 0]}
       }
     },
     {
       "name": "valley_dual_line_19",
       "description": "19-facility Valley IV dual production cluster with North/West IO lines, Splitter/Converger branching, mixed 6x4/3x3 facilities, and 3 Electric Pylons",
-      "initialGrid": { "width": 32, "height": 32 },
-      "timeLimitMs": 30000,
+      "trials": 3,
+      "initialGrid": {"width": 32, "height": 32},
+      "timeLimitMs": 8000,
       "options": {
         "initialTemp": 60.0,
         "coolingRate": 0.9993,
@@ -239,55 +254,57 @@
         "maxIterations": 18000
       },
       "benchmark": {
-        "maxArea": 740
+        "maxMedianArea": 610,
+        "maxArea": 720
       },
       "layout": {
         "nodes": [
-          { "id": 0, "typeId": "ITEM_PORT_UNLOADER_1", "baseW": 3, "baseH": 1, "x": 1, "y": 0, "rotation": 0, "recipeId": "", "connectedNodeIds": [4] },
-          { "id": 1, "typeId": "ITEM_PORT_LOADER_1", "baseW": 3, "baseH": 1, "x": 12, "y": 0, "rotation": 180, "recipeId": "", "connectedNodeIds": [10] },
-          { "id": 2, "typeId": "ITEM_PORT_UNLOADER_1", "baseW": 3, "baseH": 1, "x": 18, "y": 0, "rotation": 0, "recipeId": "", "connectedNodeIds": [11] },
-          { "id": 3, "typeId": "ITEM_PORT_LOADER_1", "baseW": 3, "baseH": 1, "x": 25, "y": 0, "rotation": 180, "recipeId": "", "connectedNodeIds": [15] },
-          { "id": 4, "typeId": "ITEM_PORT_FURNANCE_1", "baseW": 3, "baseH": 3, "x": 1, "y": 3, "rotation": 0, "recipeId": "", "connectedNodeIds": [0, 5] },
-          { "id": 5, "typeId": "ITEM_PORT_GRINDER_1", "baseW": 3, "baseH": 3, "x": 1, "y": 8, "rotation": 0, "recipeId": "", "connectedNodeIds": [4, 6] },
-          { "id": 6, "typeId": "ITEM_LOG_SPLITTER", "baseW": 1, "baseH": 1, "x": 5, "y": 12, "rotation": 0, "recipeId": "", "connectedNodeIds": [5, 7, 8] },
-          { "id": 7, "typeId": "ITEM_PORT_SHAPER_1", "baseW": 3, "baseH": 3, "x": 1, "y": 15, "rotation": 0, "recipeId": "", "connectedNodeIds": [6, 9] },
-          { "id": 8, "typeId": "ITEM_PORT_CMPT_MC_1", "baseW": 3, "baseH": 3, "x": 7, "y": 15, "rotation": 0, "recipeId": "", "connectedNodeIds": [6, 9] },
-          { "id": 9, "typeId": "ITEM_LOG_CONVERGER", "baseW": 1, "baseH": 1, "x": 11, "y": 12, "rotation": 0, "recipeId": "", "connectedNodeIds": [7, 8, 10] },
-          { "id": 10, "typeId": "ITEM_PORT_FILLING_PD_MC_1", "baseW": 6, "baseH": 4, "x": 9, "y": 4, "rotation": 0, "recipeId": "", "connectedNodeIds": [9, 1] },
-          { "id": 11, "typeId": "ITEM_PORT_FURNANCE_1", "baseW": 3, "baseH": 3, "x": 18, "y": 3, "rotation": 0, "recipeId": "", "connectedNodeIds": [2, 12] },
-          { "id": 12, "typeId": "ITEM_PORT_WINDER_1", "baseW": 6, "baseH": 4, "x": 17, "y": 8, "rotation": 0, "recipeId": "", "connectedNodeIds": [11, 13] },
-          { "id": 13, "typeId": "ITEM_PORT_GRINDER_1", "baseW": 3, "baseH": 3, "x": 18, "y": 14, "rotation": 0, "recipeId": "", "connectedNodeIds": [12, 14] },
-          { "id": 14, "typeId": "ITEM_PORT_SHAPER_1", "baseW": 3, "baseH": 3, "x": 24, "y": 14, "rotation": 0, "recipeId": "", "connectedNodeIds": [13, 15] },
-          { "id": 15, "typeId": "ITEM_PORT_CMPT_MC_1", "baseW": 3, "baseH": 3, "x": 25, "y": 5, "rotation": 0, "recipeId": "", "connectedNodeIds": [14, 3] },
-          { "id": 16, "typeId": "ITEM_PORT_POWER_DIFFUSER_1", "baseW": 2, "baseH": 2, "x": 5, "y": 6, "rotation": 0, "recipeId": "", "connectedNodeIds": [] },
-          { "id": 17, "typeId": "ITEM_PORT_POWER_DIFFUSER_1", "baseW": 2, "baseH": 2, "x": 14, "y": 11, "rotation": 0, "recipeId": "", "connectedNodeIds": [] },
-          { "id": 18, "typeId": "ITEM_PORT_POWER_DIFFUSER_1", "baseW": 2, "baseH": 2, "x": 23, "y": 9, "rotation": 0, "recipeId": "", "connectedNodeIds": [] }
+          {"id": 0, "typeId": "ITEM_PORT_UNLOADER_1", "baseW": 3, "baseH": 1, "x": 1, "y": 0, "rotation": 0, "recipeId": "", "connectedNodeIds": [4]},
+          {"id": 1, "typeId": "ITEM_PORT_LOADER_1", "baseW": 3, "baseH": 1, "x": 12, "y": 0, "rotation": 180, "recipeId": "", "connectedNodeIds": [10]},
+          {"id": 2, "typeId": "ITEM_PORT_UNLOADER_1", "baseW": 3, "baseH": 1, "x": 18, "y": 0, "rotation": 0, "recipeId": "", "connectedNodeIds": [11]},
+          {"id": 3, "typeId": "ITEM_PORT_LOADER_1", "baseW": 3, "baseH": 1, "x": 25, "y": 0, "rotation": 180, "recipeId": "", "connectedNodeIds": [15]},
+          {"id": 4, "typeId": "ITEM_PORT_FURNANCE_1", "baseW": 3, "baseH": 3, "x": 1, "y": 3, "rotation": 0, "recipeId": "", "connectedNodeIds": [0, 5]},
+          {"id": 5, "typeId": "ITEM_PORT_GRINDER_1", "baseW": 3, "baseH": 3, "x": 1, "y": 8, "rotation": 0, "recipeId": "", "connectedNodeIds": [4, 6]},
+          {"id": 6, "typeId": "ITEM_LOG_SPLITTER", "baseW": 1, "baseH": 1, "x": 5, "y": 12, "rotation": 0, "recipeId": "", "connectedNodeIds": [5, 7, 8]},
+          {"id": 7, "typeId": "ITEM_PORT_SHAPER_1", "baseW": 3, "baseH": 3, "x": 1, "y": 15, "rotation": 0, "recipeId": "", "connectedNodeIds": [6, 9]},
+          {"id": 8, "typeId": "ITEM_PORT_CMPT_MC_1", "baseW": 3, "baseH": 3, "x": 7, "y": 15, "rotation": 0, "recipeId": "", "connectedNodeIds": [6, 9]},
+          {"id": 9, "typeId": "ITEM_LOG_CONVERGER", "baseW": 1, "baseH": 1, "x": 11, "y": 12, "rotation": 0, "recipeId": "", "connectedNodeIds": [7, 8, 10]},
+          {"id": 10, "typeId": "ITEM_PORT_FILLING_PD_MC_1", "baseW": 6, "baseH": 4, "x": 9, "y": 4, "rotation": 0, "recipeId": "", "connectedNodeIds": [9, 1]},
+          {"id": 11, "typeId": "ITEM_PORT_FURNANCE_1", "baseW": 3, "baseH": 3, "x": 18, "y": 3, "rotation": 0, "recipeId": "", "connectedNodeIds": [2, 12]},
+          {"id": 12, "typeId": "ITEM_PORT_WINDER_1", "baseW": 6, "baseH": 4, "x": 17, "y": 8, "rotation": 0, "recipeId": "", "connectedNodeIds": [11, 13]},
+          {"id": 13, "typeId": "ITEM_PORT_GRINDER_1", "baseW": 3, "baseH": 3, "x": 18, "y": 14, "rotation": 0, "recipeId": "", "connectedNodeIds": [12, 14]},
+          {"id": 14, "typeId": "ITEM_PORT_SHAPER_1", "baseW": 3, "baseH": 3, "x": 24, "y": 14, "rotation": 0, "recipeId": "", "connectedNodeIds": [13, 15]},
+          {"id": 15, "typeId": "ITEM_PORT_CMPT_MC_1", "baseW": 3, "baseH": 3, "x": 25, "y": 5, "rotation": 0, "recipeId": "", "connectedNodeIds": [14, 3]},
+          {"id": 16, "typeId": "ITEM_PORT_POWER_DIFFUSER_1", "baseW": 2, "baseH": 2, "x": 5, "y": 6, "rotation": 0, "recipeId": "", "connectedNodeIds": []},
+          {"id": 17, "typeId": "ITEM_PORT_POWER_DIFFUSER_1", "baseW": 2, "baseH": 2, "x": 14, "y": 11, "rotation": 0, "recipeId": "", "connectedNodeIds": []},
+          {"id": 18, "typeId": "ITEM_PORT_POWER_DIFFUSER_1", "baseW": 2, "baseH": 2, "x": 23, "y": 9, "rotation": 0, "recipeId": "", "connectedNodeIds": []}
         ],
         "nets": [
-          { "srcId": 0, "dstId": 4, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 },
-          { "srcId": 4, "dstId": 5, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 },
-          { "srcId": 5, "dstId": 6, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 },
-          { "srcId": 6, "dstId": 7, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 },
-          { "srcId": 6, "dstId": 8, "itemId": "manual_link", "srcPortIdx": 1, "dstPortIdx": 0 },
-          { "srcId": 7, "dstId": 9, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 },
-          { "srcId": 8, "dstId": 9, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 1 },
-          { "srcId": 9, "dstId": 10, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 },
-          { "srcId": 10, "dstId": 1, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 },
-          { "srcId": 2, "dstId": 11, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 },
-          { "srcId": 11, "dstId": 12, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 },
-          { "srcId": 12, "dstId": 13, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 },
-          { "srcId": 13, "dstId": 14, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 },
-          { "srcId": 14, "dstId": 15, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 },
-          { "srcId": 15, "dstId": 3, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0 }
+          {"srcId": 0, "dstId": 4, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 4, "dstId": 5, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 5, "dstId": 6, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 6, "dstId": 7, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 6, "dstId": 8, "itemId": "manual_link", "srcPortIdx": 1, "dstPortIdx": 0},
+          {"srcId": 7, "dstId": 9, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 8, "dstId": 9, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 1},
+          {"srcId": 9, "dstId": 10, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 10, "dstId": 1, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 2, "dstId": 11, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 11, "dstId": 12, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 12, "dstId": 13, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 13, "dstId": 14, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 14, "dstId": 15, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 15, "dstId": 3, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0}
         ],
-        "ioLines": { "enabled": true, "lengths": [0, 30, 0, 30, 0, 0, 0, 0, 0] }
+        "ioLines": {"enabled": true, "lengths": [0, 30, 0, 30, 0, 0, 0, 0, 0]}
       }
     },
     {
       "name": "wolong_fluid_block_19",
       "description": "19-facility Wolong dual-layer fluid + conveyor block: Depot Bus + Unloaders/Loaders, exterior Fluid Pump, Underground Conduit manifold feeding 2 Reactor Crucibles, Waste Treatment, secondary processing, and 3 Xiranite Pylons",
-      "initialGrid": { "width": 32, "height": 28 },
-      "timeLimitMs": 30000,
+      "trials": 3,
+      "initialGrid": {"width": 32, "height": 28},
+      "timeLimitMs": 8000,
       "options": {
         "initialTemp": 60.0,
         "coolingRate": 0.9993,
@@ -297,46 +314,115 @@
         "maxIterations": 18000
       },
       "benchmark": {
-        "maxArea": 760
+        "maxMedianArea": 580,
+        "maxArea": 720
       },
       "layout": {
         "nodes": [
-          { "id": 0, "typeId": "ITEM_PORT_LOG_HONGS_BUS_SOURCE", "baseW": 4, "baseH": 4, "x": 22, "y": 2, "rotation": 0, "recipeId": "", "connectedNodeIds": [] },
-          { "id": 1, "typeId": "ITEM_PORT_LOG_HONGS_BUS", "baseW": 4, "baseH": 8, "x": 22, "y": 6, "rotation": 0, "recipeId": "", "connectedNodeIds": [] },
-          { "id": 2, "typeId": "ITEM_PORT_UNLOADER_1", "baseW": 3, "baseH": 1, "x": 21, "y": 6, "rotation": 90, "recipeId": "", "connectedNodeIds": [9] },
-          { "id": 3, "typeId": "ITEM_PORT_UNLOADER_1", "baseW": 3, "baseH": 1, "x": 21, "y": 10, "rotation": 90, "recipeId": "", "connectedNodeIds": [10] },
-          { "id": 4, "typeId": "ITEM_PORT_LOADER_1", "baseW": 3, "baseH": 1, "x": 26, "y": 6, "rotation": 90, "recipeId": "", "connectedNodeIds": [15] },
-          { "id": 5, "typeId": "ITEM_PORT_LOADER_1", "baseW": 3, "baseH": 1, "x": 26, "y": 10, "rotation": 90, "recipeId": "", "connectedNodeIds": [12] },
-          { "id": 6, "typeId": "ITEM_PORT_PUMP_1", "baseW": 3, "baseH": 3, "x": -3, "y": 10, "rotation": 0, "recipeId": "", "connectedNodeIds": [7] },
-          { "id": 7, "typeId": "ITEM_PORT_UDPIPE_LOADER_1", "baseW": 3, "baseH": 3, "x": 1, "y": 10, "rotation": 0, "recipeId": "", "connectedNodeIds": [6, 8] },
-          { "id": 8, "typeId": "ITEM_PORT_UDPIPE_UNLOADER_2", "baseW": 3, "baseH": 5, "x": 6, "y": 9, "rotation": 0, "recipeId": "", "connectedNodeIds": [7, 11, 12] },
-          { "id": 9, "typeId": "ITEM_PORT_FURNANCE_1", "baseW": 3, "baseH": 3, "x": 16, "y": 4, "rotation": 0, "recipeId": "", "connectedNodeIds": [2, 11] },
-          { "id": 10, "typeId": "ITEM_PORT_FURNANCE_1", "baseW": 3, "baseH": 3, "x": 16, "y": 14, "rotation": 0, "recipeId": "", "connectedNodeIds": [3, 12] },
-          { "id": 11, "typeId": "ITEM_PORT_MIX_POOL_1", "baseW": 5, "baseH": 5, "x": 10, "y": 3, "rotation": 0, "recipeId": "", "connectedNodeIds": [8, 9, 13, 15] },
-          { "id": 12, "typeId": "ITEM_PORT_MIX_POOL_1", "baseW": 5, "baseH": 5, "x": 10, "y": 14, "rotation": 0, "recipeId": "", "connectedNodeIds": [8, 10, 14, 5] },
-          { "id": 13, "typeId": "ITEM_PORT_LIQUID_CLEANER_1", "baseW": 3, "baseH": 3, "x": 3, "y": 3, "rotation": 0, "recipeId": "", "connectedNodeIds": [11] },
-          { "id": 14, "typeId": "ITEM_PORT_LIQUID_CLEANER_1", "baseW": 3, "baseH": 3, "x": 3, "y": 16, "rotation": 0, "recipeId": "", "connectedNodeIds": [12] },
-          { "id": 15, "typeId": "ITEM_PORT_GRINDER_1", "baseW": 3, "baseH": 3, "x": 18, "y": 19, "rotation": 0, "recipeId": "", "connectedNodeIds": [11, 4] },
-          { "id": 16, "typeId": "ITEM_PORT_POWER_DIFFUSER_2", "baseW": 2, "baseH": 2, "x": 5, "y": 6, "rotation": 0, "recipeId": "", "connectedNodeIds": [] },
-          { "id": 17, "typeId": "ITEM_PORT_POWER_DIFFUSER_2", "baseW": 2, "baseH": 2, "x": 15, "y": 10, "rotation": 0, "recipeId": "", "connectedNodeIds": [] },
-          { "id": 18, "typeId": "ITEM_PORT_POWER_DIFFUSER_2", "baseW": 2, "baseH": 2, "x": 13, "y": 20, "rotation": 0, "recipeId": "", "connectedNodeIds": [] }
+          {"id": 0, "typeId": "ITEM_PORT_LOG_HONGS_BUS_SOURCE", "baseW": 4, "baseH": 4, "x": 22, "y": 2, "rotation": 0, "recipeId": "", "connectedNodeIds": []},
+          {"id": 1, "typeId": "ITEM_PORT_LOG_HONGS_BUS", "baseW": 4, "baseH": 8, "x": 22, "y": 6, "rotation": 0, "recipeId": "", "connectedNodeIds": []},
+          {"id": 2, "typeId": "ITEM_PORT_UNLOADER_1", "baseW": 3, "baseH": 1, "x": 21, "y": 6, "rotation": 90, "recipeId": "", "connectedNodeIds": [9]},
+          {"id": 3, "typeId": "ITEM_PORT_UNLOADER_1", "baseW": 3, "baseH": 1, "x": 21, "y": 10, "rotation": 90, "recipeId": "", "connectedNodeIds": [10]},
+          {"id": 4, "typeId": "ITEM_PORT_LOADER_1", "baseW": 3, "baseH": 1, "x": 26, "y": 6, "rotation": 90, "recipeId": "", "connectedNodeIds": [15]},
+          {"id": 5, "typeId": "ITEM_PORT_LOADER_1", "baseW": 3, "baseH": 1, "x": 26, "y": 10, "rotation": 90, "recipeId": "", "connectedNodeIds": [12]},
+          {"id": 6, "typeId": "ITEM_PORT_PUMP_1", "baseW": 3, "baseH": 3, "x": -3, "y": 10, "rotation": 0, "recipeId": "", "connectedNodeIds": [7]},
+          {"id": 7, "typeId": "ITEM_PORT_UDPIPE_LOADER_1", "baseW": 3, "baseH": 3, "x": 1, "y": 10, "rotation": 0, "recipeId": "", "connectedNodeIds": [6, 8]},
+          {"id": 8, "typeId": "ITEM_PORT_UDPIPE_UNLOADER_2", "baseW": 3, "baseH": 5, "x": 6, "y": 9, "rotation": 0, "recipeId": "", "connectedNodeIds": [7, 11, 12]},
+          {"id": 9, "typeId": "ITEM_PORT_FURNANCE_1", "baseW": 3, "baseH": 3, "x": 16, "y": 4, "rotation": 0, "recipeId": "", "connectedNodeIds": [2, 11]},
+          {"id": 10, "typeId": "ITEM_PORT_FURNANCE_1", "baseW": 3, "baseH": 3, "x": 16, "y": 14, "rotation": 0, "recipeId": "", "connectedNodeIds": [3, 12]},
+          {"id": 11, "typeId": "ITEM_PORT_MIX_POOL_1", "baseW": 5, "baseH": 5, "x": 10, "y": 3, "rotation": 0, "recipeId": "", "connectedNodeIds": [8, 9, 13, 15]},
+          {"id": 12, "typeId": "ITEM_PORT_MIX_POOL_1", "baseW": 5, "baseH": 5, "x": 10, "y": 14, "rotation": 0, "recipeId": "", "connectedNodeIds": [8, 10, 14, 5]},
+          {"id": 13, "typeId": "ITEM_PORT_LIQUID_CLEANER_1", "baseW": 3, "baseH": 3, "x": 3, "y": 3, "rotation": 0, "recipeId": "", "connectedNodeIds": [11]},
+          {"id": 14, "typeId": "ITEM_PORT_LIQUID_CLEANER_1", "baseW": 3, "baseH": 3, "x": 3, "y": 16, "rotation": 0, "recipeId": "", "connectedNodeIds": [12]},
+          {"id": 15, "typeId": "ITEM_PORT_GRINDER_1", "baseW": 3, "baseH": 3, "x": 18, "y": 19, "rotation": 0, "recipeId": "", "connectedNodeIds": [11, 4]},
+          {"id": 16, "typeId": "ITEM_PORT_POWER_DIFFUSER_2", "baseW": 2, "baseH": 2, "x": 5, "y": 6, "rotation": 0, "recipeId": "", "connectedNodeIds": []},
+          {"id": 17, "typeId": "ITEM_PORT_POWER_DIFFUSER_2", "baseW": 2, "baseH": 2, "x": 15, "y": 10, "rotation": 0, "recipeId": "", "connectedNodeIds": []},
+          {"id": 18, "typeId": "ITEM_PORT_POWER_DIFFUSER_2", "baseW": 2, "baseH": 2, "x": 13, "y": 20, "rotation": 0, "recipeId": "", "connectedNodeIds": []}
         ],
         "nets": [
-          { "srcId": 6, "dstId": 7, "itemId": "ITEM_LIQUID_WATER", "srcPortIdx": 0, "dstPortIdx": 0, "transport": "pipe" },
-          { "srcId": 7, "dstId": 8, "itemId": "underground_conduit", "srcPortIdx": -1, "dstPortIdx": -1, "transport": "conduit" },
-          { "srcId": 8, "dstId": 11, "itemId": "ITEM_LIQUID_WATER", "srcPortIdx": 0, "dstPortIdx": 2, "transport": "pipe" },
-          { "srcId": 8, "dstId": 12, "itemId": "ITEM_LIQUID_WATER", "srcPortIdx": 1, "dstPortIdx": 2, "transport": "pipe" },
-          { "srcId": 2, "dstId": 9, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0, "transport": "conveyor" },
-          { "srcId": 9, "dstId": 11, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0, "transport": "conveyor" },
-          { "srcId": 3, "dstId": 10, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0, "transport": "conveyor" },
-          { "srcId": 10, "dstId": 12, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0, "transport": "conveyor" },
-          { "srcId": 11, "dstId": 13, "itemId": "ITEM_LIQUID_SEWAGE", "srcPortIdx": 2, "dstPortIdx": 0, "transport": "pipe" },
-          { "srcId": 12, "dstId": 14, "itemId": "ITEM_LIQUID_SEWAGE", "srcPortIdx": 2, "dstPortIdx": 0, "transport": "pipe" },
-          { "srcId": 11, "dstId": 15, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0, "transport": "conveyor" },
-          { "srcId": 15, "dstId": 4, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0, "transport": "conveyor" },
-          { "srcId": 12, "dstId": 5, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0, "transport": "conveyor" }
+          {"srcId": 6, "dstId": 7, "itemId": "ITEM_LIQUID_WATER", "srcPortIdx": 0, "dstPortIdx": 0, "transport": "pipe"},
+          {"srcId": 7, "dstId": 8, "itemId": "underground_conduit", "srcPortIdx": -1, "dstPortIdx": -1, "transport": "conduit"},
+          {"srcId": 8, "dstId": 11, "itemId": "ITEM_LIQUID_WATER", "srcPortIdx": 0, "dstPortIdx": 2, "transport": "pipe"},
+          {"srcId": 8, "dstId": 12, "itemId": "ITEM_LIQUID_WATER", "srcPortIdx": 1, "dstPortIdx": 2, "transport": "pipe"},
+          {"srcId": 2, "dstId": 9, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0, "transport": "conveyor"},
+          {"srcId": 9, "dstId": 11, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0, "transport": "conveyor"},
+          {"srcId": 3, "dstId": 10, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0, "transport": "conveyor"},
+          {"srcId": 10, "dstId": 12, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0, "transport": "conveyor"},
+          {"srcId": 11, "dstId": 13, "itemId": "ITEM_LIQUID_SEWAGE", "srcPortIdx": 2, "dstPortIdx": 0, "transport": "pipe"},
+          {"srcId": 12, "dstId": 14, "itemId": "ITEM_LIQUID_SEWAGE", "srcPortIdx": 2, "dstPortIdx": 0, "transport": "pipe"},
+          {"srcId": 11, "dstId": 15, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0, "transport": "conveyor"},
+          {"srcId": 15, "dstId": 4, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0, "transport": "conveyor"},
+          {"srcId": 12, "dstId": 5, "itemId": "manual_link", "srcPortIdx": 0, "dstPortIdx": 0, "transport": "conveyor"}
         ],
-        "ioLines": { "enabled": true, "region": "wolong", "waterSides": [false, false, false, true], "lengths": [0, 0, 0, 0, 0, 0, 0, 0, 0] }
+        "ioLines": {"enabled": true, "region": "wolong", "waterSides": [false, false, false, true], "lengths": [0, 0, 0, 0, 0, 0, 0, 0, 0]}
+      }
+    },
+    {
+      "name": "valley_aic_core_recipe_22",
+      "description": "22-facility recipe-verified Valley IV Core AIC HC Valley Battery module with pinned 9x9 PAC, self-sustaining Sandleaf seed cycle, 3 Item Control Ports, Thermal Bank power loop, and N/W IO lines",
+      "trials": 3,
+      "initialGrid": {"width": 32, "height": 28},
+      "timeLimitMs": 10000,
+      "options": {
+        "initialTemp": 60.0,
+        "coolingRate": 0.9993,
+        "autoShrink": true,
+        "enableLP": true,
+        "enableDynamicPorts": true,
+        "maxIterations": 18000
+      },
+      "benchmark": {
+        "maxMedianArea": 840,
+        "maxArea": 896
+      },
+      "layout": {
+        "nodes": [
+          {"id": 0, "typeId": "ITEM_PORT_SP_HUB_1", "baseW": 9, "baseH": 9, "x": 9, "y": 8, "rotation": 0, "recipeId": "", "connectedNodeIds": [4, 11, 17], "pinned": true},
+          {"id": 1, "typeId": "ITEM_PORT_UNLOADER_1", "baseW": 3, "baseH": 1, "x": 2, "y": 0, "rotation": 0, "recipeId": "", "connectedNodeIds": [3]},
+          {"id": 2, "typeId": "ITEM_PORT_LOADER_1", "baseW": 3, "baseH": 1, "x": 23, "y": 0, "rotation": 180, "recipeId": "", "connectedNodeIds": [14]},
+          {"id": 3, "typeId": "ITEM_PORT_GRINDER_1", "baseW": 3, "baseH": 3, "x": 2, "y": 3, "rotation": 0, "recipeId": "GRINDER_ORIGINIUM_POWDER_1", "connectedNodeIds": [1, 5]},
+          {"id": 4, "typeId": "ITEM_PORT_GRINDER_1", "baseW": 3, "baseH": 3, "x": 2, "y": 9, "rotation": 0, "recipeId": "GRINDER_ORIGINIUM_POWDER_1", "connectedNodeIds": [0, 5]},
+          {"id": 5, "typeId": "ITEM_PORT_THICKENER_1", "baseW": 6, "baseH": 4, "x": 1, "y": 14, "rotation": 0, "recipeId": "THICKENER_ORIGINIUM_ENR_POWDER_1", "connectedNodeIds": [3, 4, 10, 13]},
+          {"id": 6, "typeId": "ITEM_PORT_PLANTER_1", "baseW": 5, "baseH": 5, "x": 1, "y": 20, "rotation": 0, "recipeId": "PLANTER_PLANT_MOSS_3_1", "connectedNodeIds": [7, 9]},
+          {"id": 7, "typeId": "ITEM_LOG_SPLITTER", "baseW": 1, "baseH": 1, "x": 7, "y": 24, "rotation": 0, "recipeId": "", "connectedNodeIds": [6, 8, 10]},
+          {"id": 8, "typeId": "ITEM_LOG_CONDITIONER", "baseW": 1, "baseH": 1, "x": 9, "y": 25, "rotation": 0, "recipeId": "", "connectedNodeIds": [7, 9]},
+          {"id": 9, "typeId": "ITEM_PORT_SEEDCOL_1", "baseW": 5, "baseH": 5, "x": 12, "y": 20, "rotation": 0, "recipeId": "SEEDCOLLECTOR_PLANT_MOSS_3_1", "connectedNodeIds": [8, 6]},
+          {"id": 10, "typeId": "ITEM_PORT_GRINDER_1", "baseW": 3, "baseH": 3, "x": 19, "y": 21, "rotation": 0, "recipeId": "GRINDER_PLANT_MOSS_POWDER_3_1", "connectedNodeIds": [7, 5]},
+          {"id": 11, "typeId": "ITEM_PORT_FURNANCE_1", "baseW": 3, "baseH": 3, "x": 21, "y": 10, "rotation": 0, "recipeId": "FURNANCE_IRON_ENR_1", "connectedNodeIds": [0, 12]},
+          {"id": 12, "typeId": "ITEM_PORT_CMPT_MC_1", "baseW": 3, "baseH": 3, "x": 26, "y": 10, "rotation": 0, "recipeId": "COMPONENT_IRON_ENR_CMPT_1", "connectedNodeIds": [11, 13]},
+          {"id": 13, "typeId": "ITEM_PORT_TOOLS_ASM_MC_1", "baseW": 6, "baseH": 4, "x": 21, "y": 3, "rotation": 0, "recipeId": "TOOLS_PROC_BATTERY_3_1", "connectedNodeIds": [5, 12, 14]},
+          {"id": 14, "typeId": "ITEM_LOG_SPLITTER", "baseW": 1, "baseH": 1, "x": 18, "y": 4, "rotation": 0, "recipeId": "", "connectedNodeIds": [13, 15, 17, 2]},
+          {"id": 15, "typeId": "ITEM_LOG_CONDITIONER", "baseW": 1, "baseH": 1, "x": 15, "y": 3, "rotation": 0, "recipeId": "", "connectedNodeIds": [14, 16]},
+          {"id": 16, "typeId": "ITEM_PORT_POWER_STA_1", "baseW": 2, "baseH": 2, "x": 10, "y": 2, "rotation": 0, "recipeId": "", "connectedNodeIds": [15]},
+          {"id": 17, "typeId": "ITEM_LOG_CONDITIONER", "baseW": 1, "baseH": 1, "x": 16, "y": 6, "rotation": 0, "recipeId": "", "connectedNodeIds": [14, 0]},
+          {"id": 18, "typeId": "ITEM_PORT_POWER_DIFFUSER_1", "baseW": 2, "baseH": 2, "x": 6, "y": 7, "rotation": 0, "recipeId": "", "connectedNodeIds": []},
+          {"id": 19, "typeId": "ITEM_PORT_POWER_DIFFUSER_1", "baseW": 2, "baseH": 2, "x": 7, "y": 19, "rotation": 0, "recipeId": "", "connectedNodeIds": []},
+          {"id": 20, "typeId": "ITEM_PORT_POWER_DIFFUSER_1", "baseW": 2, "baseH": 2, "x": 24, "y": 15, "rotation": 0, "recipeId": "", "connectedNodeIds": []},
+          {"id": 21, "typeId": "ITEM_PORT_POWER_DIFFUSER_1", "baseW": 2, "baseH": 2, "x": 28, "y": 6, "rotation": 0, "recipeId": "", "connectedNodeIds": []}
+        ],
+        "nets": [
+          {"srcId": 1, "dstId": 3, "itemId": "ITEM_ORIGINIUM_ORE", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 0, "dstId": 4, "itemId": "ITEM_ORIGINIUM_ORE", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 0, "dstId": 11, "itemId": "ITEM_IRON_ENR_POWDER", "srcPortIdx": 1, "dstPortIdx": 0},
+          {"srcId": 3, "dstId": 5, "itemId": "ITEM_ORIGINIUM_POWDER", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 4, "dstId": 5, "itemId": "ITEM_ORIGINIUM_POWDER", "srcPortIdx": 0, "dstPortIdx": 1},
+          {"srcId": 6, "dstId": 7, "itemId": "ITEM_PLANT_MOSS_3", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 7, "dstId": 8, "itemId": "ITEM_PLANT_MOSS_3", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 8, "dstId": 9, "itemId": "ITEM_PLANT_MOSS_3", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 9, "dstId": 6, "itemId": "ITEM_PLANT_MOSS_SEED_3", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 7, "dstId": 10, "itemId": "ITEM_PLANT_MOSS_3", "srcPortIdx": 1, "dstPortIdx": 0},
+          {"srcId": 10, "dstId": 5, "itemId": "ITEM_PLANT_MOSS_POWDER_3", "srcPortIdx": 0, "dstPortIdx": 2},
+          {"srcId": 11, "dstId": 12, "itemId": "ITEM_IRON_ENR", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 5, "dstId": 13, "itemId": "ITEM_ORIGINIUM_ENR_POWDER", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 12, "dstId": 13, "itemId": "ITEM_IRON_ENR_CMPT", "srcPortIdx": 0, "dstPortIdx": 1},
+          {"srcId": 13, "dstId": 14, "itemId": "ITEM_PROC_BATTERY_3", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 14, "dstId": 15, "itemId": "ITEM_PROC_BATTERY_3", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 15, "dstId": 16, "itemId": "ITEM_PROC_BATTERY_3", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 14, "dstId": 17, "itemId": "ITEM_PROC_BATTERY_3", "srcPortIdx": 1, "dstPortIdx": 0},
+          {"srcId": 17, "dstId": 0, "itemId": "ITEM_PROC_BATTERY_3", "srcPortIdx": 0, "dstPortIdx": 0},
+          {"srcId": 14, "dstId": 2, "itemId": "ITEM_PROC_BATTERY_3", "srcPortIdx": 2, "dstPortIdx": 0}
+        ],
+        "ioLines": {"enabled": true, "lengths": [0, 30, 0, 26, 0, 0, 0, 0, 0]}
       }
     }
   ]

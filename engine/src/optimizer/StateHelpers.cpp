@@ -37,6 +37,62 @@ bool samePlacementAndGrid(const CompactorSA::LayoutState& a, const CompactorSA::
     return true;
 }
 
+void refreshRoutesPreservingValid(OptimizerHelpers::OptimizerSession& session,
+                                  std::vector<RoutedNet> fallbackRoutes = {}) {
+    const auto savedNets = session.nets;
+    if (fallbackRoutes.empty() &&
+        session.sa.currentState.isValid() &&
+        session.sa.currentState.routing.size() == session.nets.size()) {
+        fallbackRoutes = session.sa.currentState.routing;
+    }
+
+    auto restoreVerifiedFallback = [&](std::vector<RoutedNet>& candidateRoutes) -> bool {
+        if (candidateRoutes.size() != savedNets.size()) {
+            return false;
+        }
+        session.nets = savedNets;
+        const auto check = Router::verifyRouting(session.nodes,
+                                                 session.nets,
+                                                 candidateRoutes,
+                                                 session.grid.width,
+                                                 session.grid.height,
+                                                 session.sa.config.enableDynamicPorts);
+        if (!check.valid || check.verifiedSuccessCount != static_cast<int>(session.nets.size())) {
+            return false;
+        }
+        session.routedNets = std::move(candidateRoutes);
+        for (const auto& rNet : session.routedNets) {
+            if (rNet.success &&
+                rNet.netIdx >= 0 && rNet.netIdx < static_cast<int>(session.nets.size()) &&
+                rNet.srcPortIdx >= 0 && rNet.dstPortIdx >= 0) {
+                session.nets[rNet.netIdx].srcPortIdx = rNet.srcPortIdx;
+                session.nets[rNet.netIdx].dstPortIdx = rNet.dstPortIdx;
+            }
+        }
+        session.sa.syncState(session.nodes, session.routedNets);
+        session.routingDirty = false;
+        return true;
+    };
+
+    session.routingDirty = true;
+    session.updateRoutes(true);
+    if (session.sa.currentState.isValid()) {
+        std::vector<RoutedNet> preCommitRoutes = session.routedNets;
+        session.commitRoutedPorts();
+        if (!session.sa.currentState.isValid()) {
+            if (restoreVerifiedFallback(preCommitRoutes)) {
+                return;
+            }
+        } else {
+            return;
+        }
+    }
+
+    if (!fallbackRoutes.empty()) {
+        restoreVerifiedFallback(fallbackRoutes);
+    }
+}
+
 } // namespace
 
 namespace OptimizerHelpers {
@@ -315,9 +371,7 @@ bool OptimizerSession::loadLayoutFromJson(const std::string& jsonText,
 }
 
 BlueprintParser::Layout OptimizerSession::buildExportLayout() {
-    routingDirty = true;
-    updateRoutes(true);
-    commitRoutedPorts();
+    refreshRoutesPreservingValid(*this);
     updateBestStatesFromCurrent(/*syncSamePlacement=*/true);
 
     BlueprintParser::Layout outLayout;
@@ -495,31 +549,9 @@ FinishSummary OptimizerSession::finishOptimization() {
 }
 
 void OptimizerSession::applyLPAndFinalize(FinishSummary& summary) {
-    // Always establish exact uncached routing and committed ports before LP compaction,
+    // Always establish exact uncached routing and committed ports before pylon/LP passes,
     // without regressing an already-verified valid SA routing if net-ordering differs.
-    std::vector<RoutedNet> preservedValidRoutes;
-    if (sa.currentState.isValid() && sa.currentState.routing.size() == nets.size()) {
-        preservedValidRoutes = sa.currentState.routing;
-    }
-    routingDirty = true;
-    updateRoutes(true);
-    commitRoutedPorts();
-    if (!sa.currentState.isValid() && !preservedValidRoutes.empty()) {
-        const auto check = Router::verifyRouting(nodes, nets, preservedValidRoutes,
-                                                 grid.width, grid.height, sa.config.enableDynamicPorts);
-        if (check.valid && check.verifiedSuccessCount == static_cast<int>(nets.size())) {
-            routedNets = std::move(preservedValidRoutes);
-            for (const auto& rNet : routedNets) {
-                if (rNet.success &&
-                    rNet.netIdx >= 0 && rNet.netIdx < static_cast<int>(nets.size()) &&
-                    rNet.srcPortIdx >= 0 && rNet.dstPortIdx >= 0) {
-                    nets[rNet.netIdx].srcPortIdx = rNet.srcPortIdx;
-                    nets[rNet.netIdx].dstPortIdx = rNet.dstPortIdx;
-                }
-            }
-            sa.syncState(nodes, routedNets);
-        }
-    }
+    refreshRoutesPreservingValid(*this);
 
     summary.pylonsAdded = runPylonsAdded_;
     runPylonsAdded_ = 0;
@@ -535,9 +567,7 @@ void OptimizerSession::applyLPAndFinalize(FinishSummary& summary) {
     };
 
     auto syncAfterPylonChange = [&]() {
-        routingDirty = true;
-        updateRoutes(true);
-        commitRoutedPorts();
+        refreshRoutesPreservingValid(*this, routedNets);
         if (autoShrink && sa.currentState.isValid()) {
             bool shrunkAny = false;
             while (tryAutoShrinkStep(sa, grid)) {
@@ -545,9 +575,7 @@ void OptimizerSession::applyLPAndFinalize(FinishSummary& summary) {
             }
             if (shrunkAny) {
                 nodes = sa.currentState.nodes;
-                routingDirty = true;
-                updateRoutes(true);
-                commitRoutedPorts();
+                refreshRoutesPreservingValid(*this);
             }
         }
     };
@@ -588,6 +616,10 @@ void OptimizerSession::applyLPAndFinalize(FinishSummary& summary) {
 
         std::vector<FacilityNode> preLPNodes = nodes;
         std::vector<LogicNet> preLPNets = nets;
+        std::vector<RoutedNet> preLPRoutes;
+        if (hadValidBeforeLP) {
+            preLPRoutes = routedNets;
+        }
         const int preLPGridW = grid.width;
         const int preLPGridH = grid.height;
 
@@ -617,10 +649,9 @@ void OptimizerSession::applyLPAndFinalize(FinishSummary& summary) {
             passAreaSaved = std::max(0, preArea - (grid.width * grid.height));
         }
 
-        // Re-verify exact uncached routing and write back dynamic ports.
-        routingDirty = true;
-        updateRoutes(true);
-        commitRoutedPorts();
+        // Re-verify exact uncached routing and write back dynamic ports,
+        // preserving LP's verified routing if net-ordering differs.
+        refreshRoutesPreservingValid(*this, lpRes.routes);
 
         // Prevent LP compaction + port commit from ever invalidating an already valid layout.
         if (hadValidBeforeLP && !sa.currentState.isValid()) {
@@ -632,9 +663,7 @@ void OptimizerSession::applyLPAndFinalize(FinishSummary& summary) {
             if (!summary.lpApplied) {
                 summary.lpReverted = true;
             }
-            routingDirty = true;
-            updateRoutes(true);
-            commitRoutedPorts();
+            refreshRoutesPreservingValid(*this, std::move(preLPRoutes));
             return false;
         }
 
@@ -721,9 +750,7 @@ bool OptimizerSession::applyBestValid() {
         return false;
     }
 
-    routingDirty = true;
-    updateRoutes(true);
-    commitRoutedPorts();
+    refreshRoutesPreservingValid(*this);
     updateBestStatesFromCurrent(/*syncSamePlacement=*/true);
     return true;
 }
