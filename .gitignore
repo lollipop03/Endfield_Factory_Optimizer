@@ -13,6 +13,8 @@ _deps/
 *.debug
 
 # --- Web / WASM ---
+/node_modules/
+/package-lock.json
 web/node_modules/
 web/dist/
 web/generated/

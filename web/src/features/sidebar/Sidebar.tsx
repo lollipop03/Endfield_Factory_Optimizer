@@ -15,6 +15,7 @@ import {
 import { FacilitiesTab } from './FacilitiesTab';
 import { IOLinesTab } from './IOLinesTab';
 import { ControlsTab } from './ControlsTab';
+import { AboutModal } from './AboutModal';
 
 type TabId = 'facilities' | 'io' | 'controls';
 
@@ -55,6 +56,7 @@ export interface SidebarProps {
 
 export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar(props, ref) {
   const [activeTab, setActiveTab] = useState<TabId>('controls');
+  const [aboutOpen, setAboutOpen] = useState(false);
   const optimizing = props.liveStats.isOptimizing;
   const isWolong = props.session.ioLines.region === 'wolong';
   const t = UI_MESSAGES[props.lang];
@@ -171,6 +173,19 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar(pr
           />
         )}
       </div>
+
+      <footer className="sidebar-footer">
+        <span className="sidebar-footer-tag">{t.footerUnofficialTag}</span>
+        <button
+          type="button"
+          className="footer-link-btn"
+          onClick={() => setAboutOpen(true)}
+        >
+          {t.footerAboutButton}
+        </button>
+      </footer>
+
+      {aboutOpen && <AboutModal lang={props.lang} onClose={() => setAboutOpen(false)} />}
     </aside>
   );
 });

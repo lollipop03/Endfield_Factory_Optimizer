@@ -166,6 +166,12 @@ describe('domain/i18n', () => {
       for (const hint of Object.values(dict.diagnosticHints)) {
         expect(hint.trim().length).toBeGreaterThan(0);
       }
+      expect(dict.footerUnofficialTag.trim().length).toBeGreaterThan(0);
+      expect(dict.footerAboutButton.trim().length).toBeGreaterThan(0);
+      expect(dict.aboutDisclaimerBody).toContain('Hypergryph');
+      expect(dict.aboutDisclaimerBody).toContain('Gryphline');
+      expect(dict.aboutWarningBody.trim().length).toBeGreaterThan(0);
+      expect(dict.aboutCreditStackNote).toContain('Vales-Alonso et al. (2003)');
     }
   });
 });

@@ -275,6 +275,9 @@ export function FactoryCanvas({
   // Keyboard shortcuts (Space to fit view, R to rotate selected, P to pin/unpin selected, Delete/Backspace to remove selected)
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (document.querySelector('[role="dialog"]')) {
+        return;
+      }
       const target = event.target as HTMLElement | null;
       if (
         target &&

@@ -15,7 +15,7 @@ engine/
     ├── wasm/                # Emscripten embind bridge (WasmBindings.cpp)
     └── native-gui/          # Optional legacy Raylib + Dear ImGui UI
 web/                         # React + TypeScript + HTML5 Canvas Web GUI (Vite + Web Worker)
-├── public/images/facilities/# 50 official facility PNG icons keyed by uppercase ID
+├── public/images/facilities/# 50 in-game facility PNG icons keyed by uppercase ID
 ├── generated/wasm/          # (gitignored) Compiled Emscripten JS/WASM outputs
 └── src/                     # app/, domain/ (types, diagnostics, geometry, stateTransforms, i18n, layoutShare, starterPresets), engine/, features/{canvas,sidebar}/, styles/
 data/                        # Immutable game tables (facilities, items, recipes JSON) + lang/*.json (en, ko, ja, zh-Hans, zh-Hant)

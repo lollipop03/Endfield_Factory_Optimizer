@@ -247,6 +247,12 @@ void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const Fixe
         ImGui::EndTabBar();
     }
 
+    ImGui::Separator();
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("Unofficial fan-made project");
+    ImGui::TextWrapped("Arknights: Endfield (c) Hypergryph / Gryphline");
+    ImGui::PopStyleColor();
+
     // Handle drag and drop on Raylib canvas
     if (const ImGuiPayload* payload = ImGui::GetDragDropPayload()) {
         if (payload->IsDataType("FACILITY_DRAG")) {
