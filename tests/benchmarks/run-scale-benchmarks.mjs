@@ -8,6 +8,7 @@ import {
   checkValleyIOLongSide,
   computeMedian,
   loadGameCatalog,
+  resolveMinValidTrials,
   resolveModeThresholds,
   validateCaseRecipeIntegrity,
 } from './benchmark-utils.mjs';
@@ -225,6 +226,7 @@ function main() {
           ok: true,
           elapsedMs: run.elapsedMs,
           isValid,
+          pinOk: pinCheck.ok,
           gridW,
           gridH,
           area,
@@ -237,24 +239,42 @@ function main() {
       }
 
       const validRuns = trialRuns.filter((r) => r.ok);
-      const validCount = trialRuns.filter((r) => r.isValid).length;
-      const allValid = validCount === trialRuns.length;
-      const allBoxesOk = trialRuns.every((r) => r.boxOk);
+      const validTrials = validRuns.filter((r) => r.isValid);
+      const validCount = validTrials.length;
+      const requiredValid = resolveMinValidTrials(thresholds.minValidTrials, trialRuns.length);
+      const validOk = validCount >= requiredValid;
+      const allPinsOk = validRuns.every((r) => r.pinOk);
+      const checkedBoxRuns =
+        requiredValid === trialRuns.length
+          ? trialRuns
+          : validTrials.length > 0
+            ? validTrials
+            : validRuns;
+      const allBoxesOk = checkedBoxRuns.every((r) => r.boxOk);
       const allTimesOk = trialRuns.every((r) => r.timeOk);
 
       const sortedByArea = [...validRuns].sort((a, b) => a.area - b.area);
+      const sortedCheckedByArea = [...checkedBoxRuns].sort((a, b) => a.area - b.area);
       const medianRun =
         sortedByArea.length > 0 ? sortedByArea[Math.floor(sortedByArea.length / 2)] : null;
       const medianArea =
         validRuns.length > 0 ? computeMedian(validRuns.map((r) => r.area)) : Infinity;
       const worstArea =
-        sortedByArea.length > 0 ? sortedByArea[sortedByArea.length - 1].area : Infinity;
+        sortedCheckedByArea.length > 0
+          ? sortedCheckedByArea[sortedCheckedByArea.length - 1].area
+          : Infinity;
       const medianElapsedMs = computeMedian(trialRuns.map((r) => r.elapsedMs));
       const maxElapsedMs = Math.max(...trialRuns.map((r) => r.elapsedMs));
       const medianAreaOk =
         thresholds.maxMedianArea === undefined || medianArea <= thresholds.maxMedianArea;
 
-      const passed = validRuns.length === trialRuns.length && allValid && allBoxesOk && allTimesOk && medianAreaOk;
+      const passed =
+        validRuns.length === trialRuns.length &&
+        validOk &&
+        allPinsOk &&
+        allBoxesOk &&
+        allTimesOk &&
+        medianAreaOk;
       if (!passed && required) hardFailures++;
 
       const reasons = [];
@@ -271,7 +291,7 @@ function main() {
       timingByCase.get(tc.name)[modeLabel] = {
         elapsedMs: medianElapsedMs,
         area: medianArea,
-        isValid: allValid,
+        isValid: validOk,
       };
 
       const statusText = passed
@@ -304,7 +324,7 @@ function main() {
         mode: modeLabel,
         trials: `${validCount}/${trials}`,
         elapsedMs: elapsedCol,
-        valid: allValid ? 'PASS' : 'FAIL',
+        valid: validOk ? 'PASS' : 'FAIL',
         medBox: medianRun ? `${medianRun.gridW}x${medianRun.gridH}` : 'N/A',
         medArea: medAreaCol,
         worstArea: `${Number.isFinite(worstArea) ? worstArea : 'N/A'} <= ${thresholds.maxArea}`,
