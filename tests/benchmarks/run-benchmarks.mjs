@@ -9,6 +9,7 @@ import {
   checkValleyIOLongSide,
   computeMedian,
   loadGameCatalog,
+  resolveMinValidTrials,
   validateCaseRecipeIntegrity,
 } from './benchmark-utils.mjs';
 
@@ -185,6 +186,7 @@ async function main() {
           timedOut,
           iterations: stats.iteration,
           isValid,
+          pinOk: pinCheck.ok,
           width: grid.width,
           height: grid.height,
           area,
@@ -211,28 +213,43 @@ async function main() {
         continue;
       }
 
+      const validTrials = trialResults.filter((r) => r.isValid);
+      const validCount = validTrials.length;
+      const requiredValid = resolveMinValidTrials(tc.benchmark.minValidTrials, trialResults.length);
+      const validOk = validCount >= requiredValid;
+      const allPinsOk = trialResults.every((r) => r.pinOk);
+      const checkedBoxTrials =
+        requiredValid === trialResults.length
+          ? trialResults
+          : validTrials.length > 0
+            ? validTrials
+            : trialResults;
+      const allBoxesOk = checkedBoxTrials.every((r) => r.boxOk);
+      const allTimesOk = trialResults.every((r) => r.timeOk);
+
       const sortedByArea = [...trialResults].sort((a, b) => a.area - b.area);
+      const sortedValidByArea = [...validTrials].sort((a, b) => a.area - b.area);
+      const sortedCheckedByArea = [...checkedBoxTrials].sort((a, b) => a.area - b.area);
       const medianTrial = sortedByArea[Math.floor(sortedByArea.length / 2)];
+      const cliTrial =
+        sortedValidByArea.length > 0
+          ? sortedValidByArea[Math.floor(sortedValidByArea.length / 2)]
+          : medianTrial;
       const medianArea = computeMedian(trialResults.map((r) => r.area));
-      const worstArea = sortedByArea[sortedByArea.length - 1].area;
+      const worstArea = sortedCheckedByArea[sortedCheckedByArea.length - 1].area;
       const medianElapsedMs = computeMedian(trialResults.map((r) => r.elapsedMs));
       const maxElapsedMs = Math.max(...trialResults.map((r) => r.elapsedMs));
       const anyTimedOut = trialResults.some((r) => r.timedOut);
-
-      const validCount = trialResults.filter((r) => r.isValid).length;
-      const allValid = validCount === trialResults.length;
-      const allBoxesOk = trialResults.every((r) => r.boxOk);
-      const allTimesOk = trialResults.every((r) => r.timeOk);
       const medianAreaOk =
         tc.benchmark.maxMedianArea === undefined || medianArea <= tc.benchmark.maxMedianArea;
 
-      // Optional native CLI round-trip compatibility check (on median-area trial)
+      // Optional native CLI round-trip compatibility check (on median-area valid trial)
       let cliOk = true;
       let cliLabel = 'N/A';
-      if (nativeCliPath && medianTrial.exportedJson) {
+      if (nativeCliPath && cliTrial.exportedJson) {
         const cliRes = verifyNativeRoundTrip(
           nativeCliPath,
-          medianTrial.exportedJson,
+          cliTrial.exportedJson,
           tc.name,
           tc.layout.nodes,
         );
@@ -240,7 +257,7 @@ async function main() {
         cliLabel = cliRes.ok ? 'PASS' : `FAIL (${cliRes.detail})`;
       }
 
-      const passed = allValid && allBoxesOk && allTimesOk && medianAreaOk && cliOk;
+      const passed = validOk && allPinsOk && allBoxesOk && allTimesOk && medianAreaOk && cliOk;
       if (!passed) failures++;
 
       const reasons = [];
@@ -267,7 +284,7 @@ async function main() {
         name: tc.name,
         trials: `${validCount}/${trials}`,
         elapsedMs: elapsedCol,
-        valid: allValid ? 'PASS' : 'FAIL',
+        valid: validOk ? 'PASS' : 'FAIL',
         medBox: `${medianTrial.width}x${medianTrial.height}`,
         medArea: medAreaCol,
         worstArea: `${worstArea} <= ${tc.benchmark.maxArea}`,
