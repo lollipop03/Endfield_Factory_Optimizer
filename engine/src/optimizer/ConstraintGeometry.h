@@ -138,6 +138,19 @@ struct WolongAttachmentAnalysis {
                                             const FacilityNode& target,
                                             AttachmentSide* outSide = nullptr);
 
+/**
+ * @brief Checks if a Depot Loader/Unloader is validly attached across one or more
+ *        active Depot Bus nodes: every cell along its full long edge touches at least
+ *        one non-overlapping target AND its belt port faces outward away from the bus.
+ * @param outSide Side of `loader` where the bus sits (Top/Bottom/Left/Right).
+ * @param outCoveringTargets Optional deduplicated list of covering bus node pointers.
+ */
+[[nodiscard]] bool isLoaderAttachedToBus(
+    const FacilityNode& loader,
+    const std::vector<const FacilityNode*>& validTargets,
+    AttachmentSide* outSide = nullptr,
+    std::vector<const FacilityNode*>* outCoveringTargets = nullptr);
+
 /** @brief Collects outward-facing (x, y, rotation) candidates attaching a Loader/Unloader to any Depot Bus entity. */
 [[nodiscard]] std::vector<PoseCandidate> collectWolongLoaderMoveCandidates(
     const FacilityNode& loader,

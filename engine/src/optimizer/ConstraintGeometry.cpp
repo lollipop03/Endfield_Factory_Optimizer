@@ -397,14 +397,9 @@ LayoutDiagnostics analyzeLayoutDiagnostics(const std::vector<FacilityNode>& node
                         diag.invalidBusNodeIds.push_back(n.id);
                     }
                 } else if (isLoaderOrUnloaderType(n.typeId)) {
-                    bool attached = false;
-                    for (const auto* target : validBusTargets) {
-                        if (isLoaderAttachedToTarget(n, *target)) {
-                            attached = true;
-                            break;
-                        }
+                    if (!isLoaderAttachedToBus(n, validBusTargets)) {
+                        diag.invalidBusNodeIds.push_back(n.id);
                     }
-                    if (!attached) diag.invalidBusNodeIds.push_back(n.id);
                 }
 
                 if (gridW > 0 && gridH > 0 && isExternalFluidExtractorType(n.typeId)) {
