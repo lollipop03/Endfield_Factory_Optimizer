@@ -149,6 +149,22 @@ export interface UiMessages {
   diagnosticsSummary: (count: number) => string;
   diagnosticLabels: Record<LayoutIssueKind, string>;
   diagnosticHints: Record<NodeIssueKind, string>;
+  // Port legend & hover tooltip
+  portLegendTitle: string;
+  portLegendToggleTooltip: string;
+  portLegendBeltOut: string;
+  portLegendBeltOutDesc: string;
+  portLegendBeltIn: string;
+  portLegendBeltInDesc: string;
+  portLegendPipeOut: string;
+  portLegendPipeOutDesc: string;
+  portLegendPipeIn: string;
+  portLegendPipeInDesc: string;
+  portLegendConduitIn: string;
+  portLegendConduitInDesc: string;
+  portLegendConduitOut: string;
+  portLegendConduitOutDesc: string;
+  portLegendConnectHint: string;
   // Footer & About/Credits Modal
   footerUnofficialTag: string;
   footerAboutButton: string;
@@ -336,6 +352,21 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
       bus: 'Disconnected from Depot Bus Port, over bus cap, or unattached loader',
       water: 'Must dock outside an enabled Wolong water edge facing inward',
     },
+    portLegendTitle: 'Port Legend',
+    portLegendToggleTooltip: 'Show or hide port color legend',
+    portLegendBeltOut: 'Belt Output (OUT)',
+    portLegendBeltOutDesc: 'Items exit facility',
+    portLegendBeltIn: 'Belt Input (IN)',
+    portLegendBeltInDesc: 'Items enter facility',
+    portLegendPipeOut: 'Pipe Output (OUT)',
+    portLegendPipeOutDesc: 'Fluid exits facility',
+    portLegendPipeIn: 'Pipe Input (IN)',
+    portLegendPipeInDesc: 'Fluid enters facility',
+    portLegendConduitIn: 'UG Inlet (UG)',
+    portLegendConduitInDesc: 'Sends underground',
+    portLegendConduitOut: 'UG Outlet (UG)',
+    portLegendConduitOutDesc: 'Receives from underground',
+    portLegendConnectHint: 'Drag Output → Input (matching type)',
     footerUnofficialTag: 'Unofficial fan tool',
     footerAboutButton: 'About & Credits',
     aboutModalTitle: 'About & Credits',
@@ -524,6 +555,21 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
       bus: '창고 입출력 라인 원점과 분리되었거나 한도 초과/미부착 상태입니다',
       water: '활성화된 무릉 수자원 외곽 경계에 안쪽 방향으로 도킹해야 합니다',
     },
+    portLegendTitle: '포트 범례',
+    portLegendToggleTooltip: '포트 색상 범례 펼치기/접기',
+    portLegendBeltOut: '벨트 출력 (OUT)',
+    portLegendBeltOutDesc: '시설에서 아이템이 나감',
+    portLegendBeltIn: '벨트 입력 (IN)',
+    portLegendBeltInDesc: '시설로 아이템이 들어옴',
+    portLegendPipeOut: '파이프 출력 (OUT)',
+    portLegendPipeOutDesc: '시설에서 유체가 나감',
+    portLegendPipeIn: '파이프 입력 (IN)',
+    portLegendPipeInDesc: '시설로 유체가 들어옴',
+    portLegendConduitIn: '매립 입구 (UG)',
+    portLegendConduitInDesc: '지하로 보내기',
+    portLegendConduitOut: '매립 출구 (UG)',
+    portLegendConduitOutDesc: '지하에서 받기',
+    portLegendConnectHint: '연결: 출력 → 입력으로 드래그 (같은 종류끼리)',
     footerUnofficialTag: '비공식 팬 도구',
     footerAboutButton: '정보 · 출처',
     aboutModalTitle: '정보 및 출처',
@@ -712,6 +758,21 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
       bus: '倉庫連結ハブと未接続、上限超過、またはローダー未接続です',
       water: '有効な武陵の水源外周に内側向きでドッキングしてください',
     },
+    portLegendTitle: 'ポート凡例',
+    portLegendToggleTooltip: 'ポート色の凡例を表示/非表示',
+    portLegendBeltOut: 'ベルト出力 (OUT)',
+    portLegendBeltOutDesc: '施設から搬出',
+    portLegendBeltIn: 'ベルト入力 (IN)',
+    portLegendBeltInDesc: '施設へ搬入',
+    portLegendPipeOut: 'パイプ出力 (OUT)',
+    portLegendPipeOutDesc: '施設から液体を搬出',
+    portLegendPipeIn: 'パイプ入力 (IN)',
+    portLegendPipeInDesc: '施設へ液体を搬入',
+    portLegendConduitIn: '暗管入口 (UG)',
+    portLegendConduitInDesc: '地下へ送る',
+    portLegendConduitOut: '暗管出口 (UG)',
+    portLegendConduitOutDesc: '地下から受け取る',
+    portLegendConnectHint: '接続: 出力 → 入力へドラッグ (同種のみ)',
     footerUnofficialTag: '非公式ファンツール',
     footerAboutButton: '情報・クレジット',
     aboutModalTitle: '情報・クレジット',
@@ -900,6 +961,21 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
       bus: '未连接至仓库存取线源桩、超过数量上限或存取机未贴合',
       water: '需停靠在已启用的武陵外部水源边界外侧且管道朝向场内',
     },
+    portLegendTitle: '端口图例',
+    portLegendToggleTooltip: '展开或收起端口颜色图例',
+    portLegendBeltOut: '传送带输出 (OUT)',
+    portLegendBeltOutDesc: '物品从设施输出',
+    portLegendBeltIn: '传送带输入 (IN)',
+    portLegendBeltInDesc: '物品进入设施',
+    portLegendPipeOut: '管道输出 (OUT)',
+    portLegendPipeOutDesc: '流体从设施输出',
+    portLegendPipeIn: '管道输入 (IN)',
+    portLegendPipeInDesc: '流体进入设施',
+    portLegendConduitIn: '暗管入口 (UG)',
+    portLegendConduitInDesc: '送入地下',
+    portLegendConduitOut: '暗管出口 (UG)',
+    portLegendConduitOutDesc: '从地下接收',
+    portLegendConnectHint: '连接：从输出拖向同类输入',
     footerUnofficialTag: '非官方同人工具',
     footerAboutButton: '关于与致谢',
     aboutModalTitle: '关于与致谢',
@@ -1088,6 +1164,21 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
       bus: '未連接至倉庫存取線源樁、超過數量上限或存取機未貼合',
       water: '需停靠在已啟用的武陵外部水源邊界外側且管道朝向場內',
     },
+    portLegendTitle: '連接埠圖例',
+    portLegendToggleTooltip: '展開或收起連接埠顏色圖例',
+    portLegendBeltOut: '輸送帶輸出 (OUT)',
+    portLegendBeltOutDesc: '物品從設施輸出',
+    portLegendBeltIn: '輸送帶輸入 (IN)',
+    portLegendBeltInDesc: '物品進入設施',
+    portLegendPipeOut: '管道輸出 (OUT)',
+    portLegendPipeOutDesc: '流體從設施輸出',
+    portLegendPipeIn: '管道輸入 (IN)',
+    portLegendPipeInDesc: '流體進入設施',
+    portLegendConduitIn: '暗管入口 (UG)',
+    portLegendConduitInDesc: '送入地下',
+    portLegendConduitOut: '暗管出口 (UG)',
+    portLegendConduitOutDesc: '從地下接收',
+    portLegendConnectHint: '連接：從輸出拖向同類輸入',
     footerUnofficialTag: '非官方同人工具',
     footerAboutButton: '關於與致謝',
     aboutModalTitle: '關於與致謝',

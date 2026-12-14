@@ -168,6 +168,21 @@ describe('domain/i18n', () => {
       for (const hint of Object.values(dict.diagnosticHints)) {
         expect(hint.trim().length).toBeGreaterThan(0);
       }
+      expect(dict.portLegendTitle.trim().length).toBeGreaterThan(0);
+      expect(dict.portLegendToggleTooltip.trim().length).toBeGreaterThan(0);
+      expect(dict.portLegendBeltOut.trim().length).toBeGreaterThan(0);
+      expect(dict.portLegendBeltOutDesc.trim().length).toBeGreaterThan(0);
+      expect(dict.portLegendBeltIn.trim().length).toBeGreaterThan(0);
+      expect(dict.portLegendBeltInDesc.trim().length).toBeGreaterThan(0);
+      expect(dict.portLegendPipeOut.trim().length).toBeGreaterThan(0);
+      expect(dict.portLegendPipeOutDesc.trim().length).toBeGreaterThan(0);
+      expect(dict.portLegendPipeIn.trim().length).toBeGreaterThan(0);
+      expect(dict.portLegendPipeInDesc.trim().length).toBeGreaterThan(0);
+      expect(dict.portLegendConduitIn.trim().length).toBeGreaterThan(0);
+      expect(dict.portLegendConduitInDesc.trim().length).toBeGreaterThan(0);
+      expect(dict.portLegendConduitOut.trim().length).toBeGreaterThan(0);
+      expect(dict.portLegendConduitOutDesc.trim().length).toBeGreaterThan(0);
+      expect(dict.portLegendConnectHint.trim().length).toBeGreaterThan(0);
       expect(dict.footerUnofficialTag.trim().length).toBeGreaterThan(0);
       expect(dict.footerAboutButton.trim().length).toBeGreaterThan(0);
       expect(dict.aboutDisclaimerBody).toContain('Hypergryph');

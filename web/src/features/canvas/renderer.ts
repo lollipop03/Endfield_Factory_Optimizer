@@ -112,6 +112,20 @@ export function renderFactoryCanvas(
   }
 
   ctx.restore();
+
+  if (overlay.hoveredPort) {
+    drawHoveredPortTooltip(
+      ctx,
+      width,
+      height,
+      camera,
+      nodeById,
+      catalog,
+      facilityMap,
+      overlay.hoveredPort,
+      lang,
+    );
+  }
 }
 
 function drawGrid(ctx: CanvasRenderingContext2D, gridW: number, gridH: number): void {
@@ -815,4 +829,156 @@ function drawDragPreview(
   ctx.strokeStyle = rgba(rgb, 0.95);
   ctx.lineWidth = 2.2;
   ctx.strokeRect(px, py, w, h);
+}
+
+function drawHoveredPortTooltip(
+  ctx: CanvasRenderingContext2D,
+  canvasWidth: number,
+  canvasHeight: number,
+  camera: Camera2D,
+  nodeById: Map<number, FacilityNode>,
+  catalog: Catalog,
+  facilityMap: Map<string, FacilityType>,
+  hoveredPort: PortHit,
+  lang: Language,
+): void {
+  const node = nodeById.get(hoveredPort.nodeId);
+  if (!node) return;
+
+  let center: { cx: number; cy: number } | null = null;
+  if (hoveredPort.kind === 'conduit') {
+    center = getConduitSocketCenter(node);
+  } else {
+    const ports = hoveredPort.isOutput
+      ? getWorldOutputsForNode(node, facilityMap)
+      : getWorldInputsForNode(node, facilityMap);
+    const port = ports[hoveredPort.portIdx];
+    if (port) {
+      center = getPortCenter(node, port, catalog.constants);
+    }
+  }
+  if (!center) return;
+
+  const t = UI_MESSAGES[lang];
+  const { title, desc, fillStyle, strokeStyle, shape } = (() => {
+    if (hoveredPort.kind === 'conduit') {
+      return hoveredPort.isOutput
+        ? {
+            shape: 'diamond' as const,
+            title: t.portLegendConduitIn,
+            desc: t.portLegendConduitInDesc,
+            fillStyle: 'rgba(167, 139, 250, 0.9)',
+            strokeStyle: 'rgba(196, 181, 253, 1)',
+          }
+        : {
+            shape: 'diamond' as const,
+            title: t.portLegendConduitOut,
+            desc: t.portLegendConduitOutDesc,
+            fillStyle: 'rgba(56, 189, 248, 0.9)',
+            strokeStyle: 'rgba(125, 211, 252, 1)',
+          };
+    }
+    if (hoveredPort.kind === 'pipe') {
+      return hoveredPort.isOutput
+        ? {
+            shape: 'circle' as const,
+            title: t.portLegendPipeOut,
+            desc: t.portLegendPipeOutDesc,
+            fillStyle: 'rgba(59, 130, 246, 0.9)',
+            strokeStyle: 'rgba(96, 165, 250, 1)',
+          }
+        : {
+            shape: 'circle' as const,
+            title: t.portLegendPipeIn,
+            desc: t.portLegendPipeInDesc,
+            fillStyle: 'rgba(34, 211, 238, 0.9)',
+            strokeStyle: 'rgba(103, 232, 249, 1)',
+          };
+    }
+    return hoveredPort.isOutput
+      ? {
+          shape: 'square' as const,
+          title: t.portLegendBeltOut,
+          desc: t.portLegendBeltOutDesc,
+          fillStyle: 'rgba(220, 80, 80, 0.9)',
+          strokeStyle: 'rgba(255, 70, 70, 1)',
+        }
+      : {
+          shape: 'square' as const,
+          title: t.portLegendBeltIn,
+          desc: t.portLegendBeltInDesc,
+          fillStyle: 'rgba(80, 220, 80, 0.9)',
+          strokeStyle: 'rgba(60, 255, 60, 1)',
+        };
+  })();
+
+  const sx = (center.cx * CELL_SIZE - camera.targetX) * camera.zoom + canvasWidth / 2;
+  const sy = (center.cy * CELL_SIZE - camera.targetY) * camera.zoom + canvasHeight / 2;
+  const facName = getFacilityNameById(node.typeId, lang, facilityMap, catalog.locales);
+  const labelText = `${title} · ${desc}`;
+  const subText = facName;
+
+  ctx.save();
+  ctx.font = '600 11px system-ui, -apple-system, sans-serif';
+  const mainW = ctx.measureText(labelText).width;
+  ctx.font = '500 10px system-ui, -apple-system, sans-serif';
+  const subW = ctx.measureText(subText).width;
+
+  const padX = 9;
+  const swatchW = 10;
+  const gap = 7;
+  const pillW = Math.ceil(padX * 2 + swatchW + gap + Math.max(mainW, subW));
+  const pillH = 36;
+  const margin = 8;
+
+  let pillX = Math.round(sx - pillW / 2);
+  pillX = Math.max(margin, Math.min(canvasWidth - pillW - margin, pillX));
+  let pillY = Math.round(sy - pillH - 14);
+  if (pillY < margin) {
+    pillY = Math.min(canvasHeight - pillH - margin, Math.round(sy + 14));
+  }
+
+  ctx.fillStyle = 'rgba(20, 23, 30, 0.94)';
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(pillX, pillY, pillW, pillH, 6);
+  ctx.fill();
+  ctx.stroke();
+
+  const iconCx = pillX + padX + swatchW / 2;
+  const iconCy = pillY + pillH / 2;
+  ctx.fillStyle = fillStyle;
+  ctx.strokeStyle = strokeStyle;
+  ctx.lineWidth = 1.25;
+  if (shape === 'circle') {
+    ctx.beginPath();
+    ctx.arc(iconCx, iconCy, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (shape === 'diamond') {
+    const r = 5;
+    ctx.beginPath();
+    ctx.moveTo(iconCx, iconCy - r);
+    ctx.lineTo(iconCx + r, iconCy);
+    ctx.lineTo(iconCx, iconCy + r);
+    ctx.lineTo(iconCx - r, iconCy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else {
+    ctx.fillRect(iconCx - 4.5, iconCy - 4.5, 9, 9);
+    ctx.strokeRect(iconCx - 4.5, iconCy - 4.5, 9, 9);
+  }
+
+  const textX = pillX + padX + swatchW + gap;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#f1f5f9';
+  ctx.font = '600 11px system-ui, -apple-system, sans-serif';
+  ctx.fillText(labelText, textX, pillY + 12);
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '500 10px system-ui, -apple-system, sans-serif';
+  ctx.fillText(subText, textX, pillY + 25);
+  ctx.restore();
 }
