@@ -1216,6 +1216,114 @@ void testAutoPylonManagement() {
     std::cout << "[PASS] testAutoPylonManagement\n";
 }
 
+void testWolongLoaderSpanningMultipleBusNodes() {
+    IOLineConfig io;
+    io.enabled = true;
+    io.region = RegionMode::Wolong;
+    io.maxBusPorts = 1;
+    io.maxBusSections = 12;
+
+    // Case A: Horizontal Unloader (3x1, rot=0 -> dy=+1) at (4,6) and Loader (3x1, rot=0 -> dy=-1) at (5,1)
+    // each spanning across Bus Port (4x4 at 2,2) and Bus Section (8x4 rot=90 at 6,2).
+    std::vector<FacilityNode> horizSpan = {
+        makeFacilityNode(0, DEPOT_BUS_PORT_ID, 2, 2, 0),
+        makeFacilityNode(1, DEPOT_BUS_SECTION_ID, 6, 2, 90),
+        makeFacilityNode(2, UNLOADER_ID, 4, 6, 0),
+        makeFacilityNode(3, LOADER_ID, 5, 1, 0),
+    };
+    CHECK_EQ(calcIOLinePenalty(horizSpan, &io, nullptr, 20, 12), 0);
+    {
+        const auto diag = OptimizerGeometry::analyzeLayoutDiagnostics(horizSpan, 20, 12, &io);
+        CHECK(diag.invalidBusNodeIds.empty());
+        CHECK_EQ(diag.activeBusNodeIds.size(), 2u);
+    }
+
+    // Case B: Vertical Unloader (1x3, rot=270 -> dx=+1) at (6,12) spanning two vertical Bus Sections.
+    std::vector<FacilityNode> vertSpan = {
+        makeFacilityNode(0, DEPOT_BUS_PORT_ID, 2, 2, 0),
+        makeFacilityNode(1, DEPOT_BUS_SECTION_ID, 2, 6, 0),
+        makeFacilityNode(2, DEPOT_BUS_SECTION_ID, 2, 14, 0),
+        makeFacilityNode(3, UNLOADER_ID, 6, 12, 270),
+    };
+    CHECK_EQ(calcIOLinePenalty(vertSpan, &io, nullptr, 16, 24), 0);
+    {
+        const auto diag = OptimizerGeometry::analyzeLayoutDiagnostics(vertSpan, 16, 24, &io);
+        CHECK(diag.invalidBusNodeIds.empty());
+        CHECK_EQ(diag.activeBusNodeIds.size(), 3u);
+    }
+
+    // Case C: Negative checks
+    // 1) Hanging 1 cell off into empty space must fail.
+    {
+        auto hanging = horizSpan;
+        hanging[2].x = 12; // occupies [12,15) while section ends at 14 -> (14,5) uncovered
+        CHECK(calcIOLinePenalty(hanging, &io, nullptr, 20, 12) > 0);
+        const auto diag = OptimizerGeometry::analyzeLayoutDiagnostics(hanging, 20, 12, &io);
+        CHECK_EQ(diag.invalidBusNodeIds.size(), 1u);
+        CHECK_EQ(diag.invalidBusNodeIds[0], 2);
+    }
+    // 2) Spanning onto an inactive/disconnected Bus Section (1-cell gap) must fail.
+    {
+        auto disconnected = horizSpan;
+        disconnected[1].x = 7; // gap at x=6 between Port [2,6) and Section [7,15)
+        disconnected[2].x = 5; // touches Port at x=5 and disconnected Section at x=7, gap at x=6
+        CHECK(calcIOLinePenalty(disconnected, &io, nullptr, 20, 12) > 0);
+        const auto diag = OptimizerGeometry::analyzeLayoutDiagnostics(disconnected, 20, 12, &io);
+        CHECK(diag.invalidBusNodeIds.size() >= 2u);
+    }
+    // 3) Inward-facing port orientation while spanning must fail.
+    {
+        auto wrongDir = horizSpan;
+        wrongDir[2].rotation = 180; // faces North into the bus instead of South
+        wrongDir[2].invalidatePortCache();
+        CHECK(calcIOLinePenalty(wrongDir, &io, nullptr, 20, 12) > 0);
+        const auto diag = OptimizerGeometry::analyzeLayoutDiagnostics(wrongDir, 20, 12, &io);
+        CHECK_EQ(diag.invalidBusNodeIds.size(), 1u);
+        CHECK_EQ(diag.invalidBusNodeIds[0], 2);
+    }
+
+    // Case D: collectWolongLoaderMoveCandidates includes spanning pose (4, 6, rot=0)
+    {
+        const auto candidates = OptimizerGeometry::collectWolongLoaderMoveCandidates(horizSpan[2], horizSpan);
+        bool foundSpan = false;
+        for (const auto& cand : candidates) {
+            if (cand.x == 4 && cand.y == 6 && cand.rotation == 0) {
+                foundSpan = true;
+                break;
+            }
+        }
+        CHECK(foundSpan);
+    }
+
+    // Case E: LP compaction preserves spanning attachment across Bus Port + Bus Section and shrinks grid cleanly.
+    std::vector<FacilityNode> compactNodes = {
+        makeFacilityNode(0, DEPOT_BUS_PORT_ID, 2, 2, 0),
+        makeFacilityNode(1, DEPOT_BUS_SECTION_ID, 6, 2, 90),
+        makeFacilityNode(2, UNLOADER_ID, 4, 6, 0),
+        makeFacilityNode(3, "ITEM_PORT_FURNANCE_1", 4, 12, 0),
+        makeFacilityNode(4, XIRANITE_PYLON_ID, 8, 12, 0),
+    };
+    std::vector<LogicNet> compactNets = {
+        {2, 3, "manual_link", 0, 0, TransportKind::Conveyor},
+    };
+    auto initRoutes = Router::routeAll(compactNodes, compactNets, 24, 20, 10.0f, true, nullptr);
+    CHECK(areAllRoutesValid(initRoutes, compactNets.size()));
+
+    CompactorLP::Options opts;
+    opts.initialRoutes = &initRoutes;
+    opts.ioLineConfig = &io;
+    opts.gridW = 24;
+    opts.gridH = 20;
+    opts.minGridSize = 5;
+    opts.allowShrinkGrid = true;
+    opts.mode = CompactorLP::Mode::FullFinal;
+    const auto res = CompactorLP::compact(compactNodes, compactNets, opts);
+    CHECK(res.valid);
+    CHECK_EQ(calcIOLinePenalty(compactNodes, &io, &compactNets, res.gridW, res.gridH), 0);
+    verifyLayoutValid(compactNodes, compactNets, res.gridW, res.gridH, &io);
+    std::cout << "[PASS] testWolongLoaderSpanningMultipleBusNodes (" << res.gridW << "x" << res.gridH << ")\n";
+}
+
 } // namespace
 
 int main() {
@@ -1241,6 +1349,7 @@ int main() {
     testPipeOverBeltDualLayerRouting();
     testMixedBeltAndPipeLPCompaction();
     testWolongMultiHopBusChainAndOrientation();
+    testWolongLoaderSpanningMultipleBusNodes();
     testWolongExteriorWaterDockingAndLP();
     testWolongUndergroundConduitFreeWithConstraints();
     testValleyIVBlocksWolongAndFluidFacilities();

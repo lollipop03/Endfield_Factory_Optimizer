@@ -296,6 +296,16 @@ async function main() {
     assert.equal(opt.addConnection(fCruc, 2, fClean, 0), true);
     assert.equal(opt.addConnection(fUnloader, 0, fCruc, 0), true);
 
+    // Verify Depot Loader/Unloader spanning across both Bus Port (1,1 4x4) and Bus Section (5,1 8x4)
+    const fSpanLoader = opt.addFacility('ITEM_PORT_LOADER_1', 3, 0); // top edge spanning Port (3,1),(4,1) + Section (5,1)
+    const spanState = JSON.parse(opt.getStateJson(false));
+    assert.equal(spanState.stats.busPenalty, 0, 'Spanning Depot Loader across Port + Section must have 0 busPenalty');
+    assert.ok(
+      !spanState.diagnostics.invalidBusNodeIds.includes(fSpanLoader),
+      'Spanning Depot Loader must not appear in invalidBusNodeIds',
+    );
+    opt.removeFacility(fSpanLoader);
+
     assert.equal(
       opt.setOptionsJson(JSON.stringify({ maxIterations: 3000, autoShrink: true, enableLP: true, enableDynamicPorts: true })),
       true,
