@@ -119,7 +119,7 @@ using OptimizerGeometry::AttachmentSide;
 using OptimizerGeometry::analyzeWolongAttachments;
 using OptimizerGeometry::getNodePowerSupplyReach;
 using OptimizerGeometry::isExteriorWaterExtractor;
-using OptimizerGeometry::isLoaderAttachedToTarget;
+using OptimizerGeometry::isLoaderAttachedToBus;
 using OptimizerGeometry::isNodePoweredByPylon;
 using OptimizerGeometry::isValidExteriorWaterDock;
 using OptimizerGeometry::isValidNorthValleyAttachment;
@@ -217,50 +217,101 @@ std::vector<ActivePortExit> extractActivePortExits(const std::vector<FacilityNod
     return exits;
 }
 
-void addWolongCoupling(DifferenceConstraintLP& lp,
-                       const std::vector<FacilityNode>& nodes,
-                       int anchorIdx,
-                       int neighborIdx,
-                       AttachmentSide side,
-                       bool isXAxis) {
+void addWolongSpanCoupling(DifferenceConstraintLP& lp,
+                            const std::vector<FacilityNode>& nodes,
+                            int anchorIdx,
+                            const std::vector<int>& targetIndices,
+                            AttachmentSide side,
+                            bool isXAxis) {
+    if (targetIndices.empty()) return;
+
     const auto& anchor = nodes[anchorIdx];
-    const auto& neighbor = nodes[neighborIdx];
     const int aw = anchor.getW();
     const int ah = anchor.getH();
-    const int nw = neighbor.getW();
-    const int nh = neighbor.getH();
+
+    auto coupleHorizontalEdge = [&]() {
+        lp.addMinDiff(targetIndices.front(), anchorIdx, 0);
+        int rightmostIdx = targetIndices.front();
+        int maxRight = nodes[rightmostIdx].x + nodes[rightmostIdx].getW();
+        for (int tIdx : targetIndices) {
+            const int r = nodes[tIdx].x + nodes[tIdx].getW();
+            if (r > maxRight) {
+                maxRight = r;
+                rightmostIdx = tIdx;
+            }
+        }
+        lp.addMaxDiff(rightmostIdx, anchorIdx, nodes[rightmostIdx].getW() - aw);
+        for (size_t m = 0; m + 1 < targetIndices.size(); ++m) {
+            const int u = targetIndices[m];
+            const int v = targetIndices[m + 1];
+            const int uw = nodes[u].getW();
+            if (nodes[u].x + uw == nodes[v].x) {
+                lp.addEquality(u, v, uw);
+            } else {
+                lp.addMaxDiff(u, v, uw);
+            }
+        }
+    };
+
+    auto coupleVerticalEdge = [&]() {
+        lp.addMinDiff(targetIndices.front(), anchorIdx, 0);
+        int bottommostIdx = targetIndices.front();
+        int maxBottom = nodes[bottommostIdx].y + nodes[bottommostIdx].getH();
+        for (int tIdx : targetIndices) {
+            const int b = nodes[tIdx].y + nodes[tIdx].getH();
+            if (b > maxBottom) {
+                maxBottom = b;
+                bottommostIdx = tIdx;
+            }
+        }
+        lp.addMaxDiff(bottommostIdx, anchorIdx, nodes[bottommostIdx].getH() - ah);
+        for (size_t m = 0; m + 1 < targetIndices.size(); ++m) {
+            const int u = targetIndices[m];
+            const int v = targetIndices[m + 1];
+            const int uh = nodes[u].getH();
+            if (nodes[u].y + uh == nodes[v].y) {
+                lp.addEquality(u, v, uh);
+            } else {
+                lp.addMaxDiff(u, v, uh);
+            }
+        }
+    };
 
     switch (side) {
         case AttachmentSide::Top:
             if (isXAxis) {
-                lp.addMinDiff(neighborIdx, anchorIdx, 0);
-                lp.addMaxDiff(neighborIdx, anchorIdx, nw - aw);
+                coupleHorizontalEdge();
             } else {
-                lp.addEquality(neighborIdx, anchorIdx, nh);
+                for (int tIdx : targetIndices) {
+                    lp.addEquality(tIdx, anchorIdx, nodes[tIdx].getH());
+                }
             }
             break;
         case AttachmentSide::Bottom:
             if (isXAxis) {
-                lp.addMinDiff(neighborIdx, anchorIdx, 0);
-                lp.addMaxDiff(neighborIdx, anchorIdx, nw - aw);
+                coupleHorizontalEdge();
             } else {
-                lp.addEquality(anchorIdx, neighborIdx, ah);
+                for (int tIdx : targetIndices) {
+                    lp.addEquality(anchorIdx, tIdx, ah);
+                }
             }
             break;
         case AttachmentSide::Left:
             if (isXAxis) {
-                lp.addEquality(neighborIdx, anchorIdx, nw);
+                for (int tIdx : targetIndices) {
+                    lp.addEquality(tIdx, anchorIdx, nodes[tIdx].getW());
+                }
             } else {
-                lp.addMinDiff(neighborIdx, anchorIdx, 0);
-                lp.addMaxDiff(neighborIdx, anchorIdx, nh - ah);
+                coupleVerticalEdge();
             }
             break;
         case AttachmentSide::Right:
             if (isXAxis) {
-                lp.addEquality(anchorIdx, neighborIdx, aw);
+                for (int tIdx : targetIndices) {
+                    lp.addEquality(anchorIdx, tIdx, aw);
+                }
             } else {
-                lp.addMinDiff(neighborIdx, anchorIdx, 0);
-                lp.addMaxDiff(neighborIdx, anchorIdx, nh - ah);
+                coupleVerticalEdge();
             }
             break;
     }
@@ -641,23 +692,35 @@ bool compact1D(std::vector<FacilityNode>& nodes,
                     addBusTreeCoupling(lp, nodes, link.parentIdx, link.childIdx, link.side, isXAxis);
                 }
 
-                // Preserve Wolong Loader/Unloader attachment to its valid Bus Port or Bus Section.
-                std::vector<int> validTargets;
+                // Preserve Wolong Loader/Unloader attachment across one or more valid Bus nodes.
+                std::vector<const FacilityNode*> validTargetPtrs;
                 for (int t = 0; t < n; ++t) {
                     if (!isDepotBusType(nodes[t].typeId)) continue;
                     if (isDepotBusPortType(nodes[t].typeId) && !wolong.validPortNodeIds.count(nodes[t].id)) continue;
                     if (isDepotBusSectionType(nodes[t].typeId) && !wolong.validSectionNodeIds.count(nodes[t].id)) continue;
-                    validTargets.push_back(t);
+                    validTargetPtrs.push_back(&nodes[t]);
                 }
 
+                std::vector<const FacilityNode*> coveringPtrs;
+                std::vector<int> coveringIndices;
                 for (int i = 0; i < n; ++i) {
                     if (!isLoaderOrUnloaderType(nodes[i].typeId)) continue;
-                    for (int targetIdx : validTargets) {
-                        AttachmentSide side = AttachmentSide::Top;
-                        if (isLoaderAttachedToTarget(nodes[i], nodes[targetIdx], &side)) {
-                            addWolongCoupling(lp, nodes, i, targetIdx, side, isXAxis);
-                            break;
+                    AttachmentSide side = AttachmentSide::Top;
+                    coveringPtrs.clear();
+                    if (isLoaderAttachedToBus(nodes[i], validTargetPtrs, &side, &coveringPtrs)) {
+                        coveringIndices.clear();
+                        coveringIndices.reserve(coveringPtrs.size());
+                        for (const auto* ptr : coveringPtrs) {
+                            coveringIndices.push_back(static_cast<int>(ptr - nodes.data()));
                         }
+                        const bool horizontalEdge =
+                            (side == AttachmentSide::Top || side == AttachmentSide::Bottom);
+                        std::sort(coveringIndices.begin(), coveringIndices.end(),
+                                  [&](int a, int b) {
+                                      return horizontalEdge ? (nodes[a].x < nodes[b].x)
+                                                            : (nodes[a].y < nodes[b].y);
+                                  });
+                        addWolongSpanCoupling(lp, nodes, i, coveringIndices, side, isXAxis);
                     }
                 }
             }

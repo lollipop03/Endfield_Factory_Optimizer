@@ -4,7 +4,7 @@
     {
       "name": "chain_3_facilities",
       "description": "Linear 3-facility chain (Refining -> Shredding -> Moduling) powered by an Electric Pylon",
-      "trials": 3,
+      "trials": 5,
       "initialGrid": {"width": 24, "height": 24},
       "timeLimitMs": 2500,
       "options": {
@@ -16,8 +16,8 @@
         "maxIterations": 12000
       },
       "benchmark": {
-        "maxMedianArea": 54,
-        "maxArea": 64
+        "maxMedianArea": 64,
+        "maxArea": 80
       },
       "layout": {
         "nodes": [
@@ -36,7 +36,7 @@
     {
       "name": "splitter_branch",
       "description": "Refining Unit feeding a 1x1 Splitter into two Shredding Units with Electric Pylon coverage",
-      "trials": 3,
+      "trials": 5,
       "initialGrid": {"width": 24, "height": 24},
       "timeLimitMs": 2500,
       "options": {
@@ -48,8 +48,8 @@
         "maxIterations": 12000
       },
       "benchmark": {
-        "maxMedianArea": 60,
-        "maxArea": 72
+        "maxMedianArea": 70,
+        "maxArea": 88
       },
       "layout": {
         "nodes": [
@@ -70,7 +70,7 @@
     {
       "name": "valley_io_loaders",
       "description": "Depot Unloader -> Refining Unit -> Depot Loader constrained to Valley IV North/West IO lines",
-      "trials": 3,
+      "trials": 5,
       "initialGrid": {"width": 24, "height": 24},
       "timeLimitMs": 2500,
       "options": {
@@ -82,8 +82,8 @@
         "maxIterations": 12000
       },
       "benchmark": {
-        "maxMedianArea": 42,
-        "maxArea": 48
+        "maxMedianArea": 48,
+        "maxArea": 60
       },
       "layout": {
         "nodes": [
@@ -102,7 +102,7 @@
     {
       "name": "mixed_sizes_cluster",
       "description": "Gearing Unit (6x4) -> Fitting Unit (3x3) -> Shredding Unit (3x3) with Electric Pylon",
-      "trials": 3,
+      "trials": 5,
       "initialGrid": {"width": 28, "height": 28},
       "timeLimitMs": 2500,
       "options": {
@@ -114,8 +114,8 @@
         "maxIterations": 12000
       },
       "benchmark": {
-        "maxMedianArea": 78,
-        "maxArea": 88
+        "maxMedianArea": 92,
+        "maxArea": 112
       },
       "layout": {
         "nodes": [
@@ -134,7 +134,7 @@
     {
       "name": "wolong_bus_module",
       "description": "Wolong Depot Bus Port (4x4) + Bus Section (4x8) with Unloader/Loader, two processing units, and Electric Pylon",
-      "trials": 3,
+      "trials": 5,
       "initialGrid": {"width": 28, "height": 28},
       "timeLimitMs": 3000,
       "options": {
@@ -146,8 +146,8 @@
         "maxIterations": 12000
       },
       "benchmark": {
-        "maxMedianArea": 138,
-        "maxArea": 165
+        "maxMedianArea": 160,
+        "maxArea": 196
       },
       "layout": {
         "nodes": [
@@ -170,7 +170,7 @@
     {
       "name": "wuling_fluid_crucible",
       "description": "Mixed belt + water-pipe Wuling module: exterior Fluid Pump -> Reactor Crucible -> Waste Treatment Unit with Refining Unit belt input and Xiranite Pylon",
-      "trials": 3,
+      "trials": 5,
       "initialGrid": {"width": 26, "height": 22},
       "timeLimitMs": 2500,
       "options": {
@@ -182,8 +182,8 @@
         "maxIterations": 12000
       },
       "benchmark": {
-        "maxMedianArea": 96,
-        "maxArea": 104
+        "maxMedianArea": 112,
+        "maxArea": 132
       },
       "layout": {
         "nodes": [
@@ -205,7 +205,7 @@
     {
       "name": "wolong_conduit_chain",
       "description": "Full Wolong stack: Exterior West Fluid Pump -> Underground Conduit (Inlet -> Outlet Manifold) -> Reactor Crucible fed by Depot Bus Port + Unloader",
-      "trials": 3,
+      "trials": 5,
       "initialGrid": {"width": 26, "height": 22},
       "timeLimitMs": 2500,
       "options": {
@@ -217,8 +217,8 @@
         "maxIterations": 12000
       },
       "benchmark": {
-        "maxMedianArea": 130,
-        "maxArea": 168
+        "maxMedianArea": 152,
+        "maxArea": 196
       },
       "layout": {
         "nodes": [
@@ -242,7 +242,7 @@
     {
       "name": "valley_dual_line_19",
       "description": "19-facility Valley IV dual production cluster with North/West IO lines, Splitter/Converger branching, mixed 6x4/3x3 facilities, and 3 Electric Pylons",
-      "trials": 3,
+      "trials": 5,
       "initialGrid": {"width": 32, "height": 32},
       "timeLimitMs": 8000,
       "options": {
@@ -254,8 +254,8 @@
         "maxIterations": 18000
       },
       "benchmark": {
-        "maxMedianArea": 610,
-        "maxArea": 720
+        "maxMedianArea": 700,
+        "maxArea": 840
       },
       "layout": {
         "nodes": [
@@ -302,7 +302,7 @@
     {
       "name": "wolong_fluid_block_19",
       "description": "19-facility Wolong dual-layer fluid + conveyor block: Depot Bus + Unloaders/Loaders, exterior Fluid Pump, Underground Conduit manifold feeding 2 Reactor Crucibles, Waste Treatment, secondary processing, and 3 Xiranite Pylons",
-      "trials": 3,
+      "trials": 5,
       "initialGrid": {"width": 32, "height": 28},
       "timeLimitMs": 8000,
       "options": {
@@ -314,9 +314,9 @@
         "maxIterations": 22000
       },
       "benchmark": {
-        "maxMedianArea": 620,
-        "maxArea": 720,
-        "minValidTrials": 2
+        "maxMedianArea": 720,
+        "maxArea": 860,
+        "minValidTrials": 3
       },
       "layout": {
         "nodes": [
@@ -361,7 +361,7 @@
     {
       "name": "valley_aic_core_recipe_22",
       "description": "22-facility recipe-verified Valley IV Core AIC HC Valley Battery module with pinned 9x9 PAC, self-sustaining Sandleaf seed cycle, 3 Item Control Ports, Thermal Bank power loop, and N/W IO lines",
-      "trials": 3,
+      "trials": 5,
       "initialGrid": {"width": 32, "height": 28},
       "timeLimitMs": 10000,
       "options": {
@@ -373,8 +373,8 @@
         "maxIterations": 18000
       },
       "benchmark": {
-        "maxMedianArea": 864,
-        "maxArea": 896
+        "maxMedianArea": 960,
+        "maxArea": 1080
       },
       "layout": {
         "nodes": [

@@ -88,7 +88,6 @@ export function renderFactoryCanvas(
     state,
     catalog,
     facilityMap,
-    overlay,
     showRoutes,
     activeDiagnostics,
   );
@@ -106,12 +105,27 @@ export function renderFactoryCanvas(
     imageCache,
     activeDiagnostics,
   );
+  drawConnectingPreview(ctx, nodeById, catalog, facilityMap, overlay);
 
   if (overlay.dragPreview) {
     drawDragPreview(ctx, overlay.dragPreview, facilityMap, imageCache);
   }
 
   ctx.restore();
+
+  if (overlay.hoveredPort) {
+    drawHoveredPortTooltip(
+      ctx,
+      width,
+      height,
+      camera,
+      nodeById,
+      catalog,
+      facilityMap,
+      overlay.hoveredPort,
+      lang,
+    );
+  }
 }
 
 function drawGrid(ctx: CanvasRenderingContext2D, gridW: number, gridH: number): void {
@@ -579,6 +593,28 @@ function drawFacilities(
   }
 }
 
+function drawArrowHead(
+  ctx: CanvasRenderingContext2D,
+  tipX: number,
+  tipY: number,
+  angle: number,
+  size: number,
+  fillStyle: string,
+): void {
+  ctx.save();
+  ctx.translate(tipX, tipY);
+  ctx.rotate(angle);
+  ctx.fillStyle = fillStyle;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(-size, -size * 0.58);
+  ctx.lineTo(-size * 0.72, 0);
+  ctx.lineTo(-size, size * 0.58);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
 function drawConnections(
   ctx: CanvasRenderingContext2D,
   _nodes: FacilityNode[],
@@ -586,7 +622,6 @@ function drawConnections(
   state: SessionState,
   catalog: Catalog,
   facilityMap: Map<string, FacilityType>,
-  overlay: RenderOverlayState,
   showRouteStatus: boolean,
   diagnostics?: LayoutDiagnostics,
 ): void {
@@ -649,6 +684,17 @@ function drawConnections(
       ctx.stroke();
       ctx.restore();
 
+      const dx = ex - sx;
+      const dy = ey - sy;
+      const len = Math.hypot(dx, dy);
+      const arrowColor = validLink ? 'rgba(196, 181, 253, 0.95)' : 'rgba(255, 100, 100, 0.95)';
+      if (len >= 48) {
+        drawArrowHead(ctx, sx + dx * 0.72, sy + dy * 0.72, Math.atan2(dy, dx), 8.5, arrowColor);
+      } else if (len >= 20) {
+        const t = (len - 10) / len;
+        drawArrowHead(ctx, sx + dx * t, sy + dy * t, Math.atan2(dy, dx), 7, arrowColor);
+      }
+
       const mx = (sx + ex) / 2;
       const my = (sy + ey) / 2;
       const badgeText = `UG ${Math.round(dist)}m`;
@@ -669,13 +715,40 @@ function drawConnections(
     }
 
     if (success) {
+      const hasRoutedPath = Boolean(showRouteStatus && routed?.success && routed.path.length >= 2);
       ctx.strokeStyle =
-        net.transport === 'pipe' ? 'rgba(56, 200, 255, 0.34)' : 'rgba(255, 255, 110, 0.28)';
+        net.transport === 'pipe'
+          ? hasRoutedPath
+            ? 'rgba(56, 200, 255, 0.34)'
+            : 'rgba(56, 200, 255, 0.52)'
+          : hasRoutedPath
+            ? 'rgba(255, 255, 110, 0.28)'
+            : 'rgba(255, 255, 110, 0.44)';
       ctx.lineWidth = 1.25;
       ctx.beginPath();
       ctx.moveTo(sx, sy);
       ctx.lineTo(ex, ey);
       ctx.stroke();
+
+      if (!hasRoutedPath) {
+        const dx = ex - sx;
+        const dy = ey - sy;
+        const len = Math.hypot(dx, dy);
+        if (len >= 12) {
+          const arrowSize = 7.5;
+          const tipOffset = arrowSize * 0.35;
+          const ux = dx / len;
+          const uy = dy / len;
+          drawArrowHead(
+            ctx,
+            sx + dx * 0.5 + ux * tipOffset,
+            sy + dy * 0.5 + uy * tipOffset,
+            Math.atan2(dy, dx),
+            arrowSize,
+            net.transport === 'pipe' ? 'rgba(80, 215, 255, 0.92)' : 'rgba(255, 245, 130, 0.88)',
+          );
+        }
+      }
     } else {
       ctx.save();
       ctx.setLineDash([6, 4]);
@@ -687,6 +760,30 @@ function drawConnections(
       ctx.lineTo(ex, ey);
       ctx.stroke();
       ctx.setLineDash([]);
+
+      const vertLen = Math.abs(ey - sy);
+      const horizLen = Math.abs(ex - sx);
+      if (vertLen >= horizLen && vertLen >= 14) {
+        const dirY = ey >= sy ? 1 : -1;
+        drawArrowHead(
+          ctx,
+          sx,
+          (sy + ey) / 2 + dirY * 2.8,
+          Math.atan2(dirY, 0),
+          8,
+          'rgba(248, 113, 113, 0.95)',
+        );
+      } else if (horizLen >= 14) {
+        const dirX = ex >= sx ? 1 : -1;
+        drawArrowHead(
+          ctx,
+          (sx + ex) / 2 + dirX * 2.8,
+          ey,
+          Math.atan2(0, dirX),
+          8,
+          'rgba(248, 113, 113, 0.95)',
+        );
+      }
 
       ctx.fillStyle = '#ef4444';
       ctx.beginPath();
@@ -712,39 +809,78 @@ function drawConnections(
       ctx.restore();
     }
   }
+}
 
+function drawConnectingPreview(
+  ctx: CanvasRenderingContext2D,
+  nodeById: Map<number, FacilityNode>,
+  catalog: Catalog,
+  facilityMap: Map<string, FacilityType>,
+  overlay: RenderOverlayState,
+): void {
   // Live wire preview while dragging from a port or underground conduit socket
-  if (overlay.connectingFrom && overlay.pointerGrid) {
-    const srcNode = nodeById.get(overlay.connectingFrom.nodeId);
-    if (srcNode) {
-      if (overlay.connectingFrom.kind === 'conduit') {
-        const c = getConduitSocketCenter(srcNode);
-        ctx.save();
-        ctx.setLineDash([6, 4]);
-        ctx.strokeStyle = 'rgba(196, 181, 253, 0.95)';
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.moveTo(c.cx * CELL_SIZE, c.cy * CELL_SIZE);
-        ctx.lineTo(overlay.pointerGrid.gx * CELL_SIZE, overlay.pointerGrid.gy * CELL_SIZE);
-        ctx.stroke();
-        ctx.restore();
-      } else {
-        const ports = overlay.connectingFrom.isOutput
-          ? getWorldOutputsForNode(srcNode, facilityMap)
-          : getWorldInputsForNode(srcNode, facilityMap);
-        const port = ports[overlay.connectingFrom.portIdx];
-        if (port) {
-          const c = getPortCenter(srcNode, port, constants);
-          ctx.strokeStyle =
-            overlay.connectingFrom.kind === 'pipe'
-              ? 'rgba(40, 210, 255, 0.92)'
-              : 'rgba(170, 255, 110, 0.88)';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.moveTo(c.cx * CELL_SIZE, c.cy * CELL_SIZE);
-          ctx.lineTo(overlay.pointerGrid.gx * CELL_SIZE, overlay.pointerGrid.gy * CELL_SIZE);
-          ctx.stroke();
-        }
+  if (!overlay.connectingFrom || !overlay.pointerGrid) return;
+  const srcNode = nodeById.get(overlay.connectingFrom.nodeId);
+  if (!srcNode) return;
+
+  const { constants } = catalog;
+  let start: { cx: number; cy: number } | null = null;
+  if (overlay.connectingFrom.kind === 'conduit') {
+    start = getConduitSocketCenter(srcNode);
+  } else {
+    const ports = overlay.connectingFrom.isOutput
+      ? getWorldOutputsForNode(srcNode, facilityMap)
+      : getWorldInputsForNode(srcNode, facilityMap);
+    const port = ports[overlay.connectingFrom.portIdx];
+    if (port) {
+      start = getPortCenter(srcNode, port, constants);
+    }
+  }
+  if (!start) return;
+
+  const x1 = start.cx * CELL_SIZE;
+  const y1 = start.cy * CELL_SIZE;
+  const x2 = overlay.pointerGrid.gx * CELL_SIZE;
+  const y2 = overlay.pointerGrid.gy * CELL_SIZE;
+
+  const color =
+    overlay.connectingFrom.kind === 'conduit'
+      ? 'rgba(196, 181, 253, 0.98)'
+      : overlay.connectingFrom.kind === 'pipe'
+        ? 'rgba(40, 210, 255, 0.98)'
+        : 'rgba(170, 255, 110, 0.96)';
+
+  ctx.save();
+  if (overlay.connectingFrom.kind === 'conduit') {
+    ctx.setLineDash([6, 4]);
+    ctx.lineWidth = 2.2;
+  } else {
+    ctx.lineWidth = 2;
+  }
+  ctx.strokeStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+  ctx.restore();
+
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy);
+  if (len >= 12) {
+    if (overlay.connectingFrom.isOutput) {
+      const angle = Math.atan2(dy, dx);
+      drawArrowHead(ctx, x2, y2, angle, 9.5, color);
+      if (len >= 84) {
+        drawArrowHead(ctx, x1 + dx * 0.5, y1 + dy * 0.5, angle, 7.5, color);
+      }
+    } else {
+      const reverseAngle = Math.atan2(-dy, -dx);
+      drawArrowHead(ctx, x1 + dx * 0.5, y1 + dy * 0.5, reverseAngle, 8.5, color);
+      if (len >= 42) {
+        const ux = dx / len;
+        const uy = dy / len;
+        drawArrowHead(ctx, x1 + ux * 14, y1 + uy * 14, reverseAngle, 8, color);
       }
     }
   }
@@ -778,6 +914,28 @@ function drawRoutes(ctx: CanvasRenderingContext2D, state: SessionState): void {
         ctx.beginPath();
         ctx.arc(px, py, jointRadius, 0, Math.PI * 2);
         ctx.fill();
+      }
+
+      const arrowColor = isPipeLayer ? 'rgba(224, 247, 255, 0.96)' : 'rgba(235, 255, 245, 0.92)';
+      const arrowSize = isPipeLayer ? 5.4 : 6.2;
+      if (rNet.path.length === 2) {
+        const dx = rNet.path[1][0] - rNet.path[0][0];
+        const dy = rNet.path[1][1] - rNet.path[0][1];
+        if (dx !== 0 || dy !== 0) {
+          const mx = ((rNet.path[0][0] + rNet.path[1][0]) / 2 + 0.5) * CELL_SIZE;
+          const my = ((rNet.path[0][1] + rNet.path[1][1]) / 2 + 0.5) * CELL_SIZE;
+          drawArrowHead(ctx, mx, my, Math.atan2(dy, dx), arrowSize, arrowColor);
+        }
+      } else {
+        const step = isPipeLayer ? 3 : 2;
+        for (let i = 1; i <= rNet.path.length - 2; i += step) {
+          const dx = rNet.path[i + 1][0] - rNet.path[i][0];
+          const dy = rNet.path[i + 1][1] - rNet.path[i][1];
+          if (dx === 0 && dy === 0) continue;
+          const cx = (rNet.path[i][0] + 0.5) * CELL_SIZE + dx * 2;
+          const cy = (rNet.path[i][1] + 0.5) * CELL_SIZE + dy * 2;
+          drawArrowHead(ctx, cx, cy, Math.atan2(dy, dx), arrowSize, arrowColor);
+        }
       }
     }
   };
@@ -815,4 +973,156 @@ function drawDragPreview(
   ctx.strokeStyle = rgba(rgb, 0.95);
   ctx.lineWidth = 2.2;
   ctx.strokeRect(px, py, w, h);
+}
+
+function drawHoveredPortTooltip(
+  ctx: CanvasRenderingContext2D,
+  canvasWidth: number,
+  canvasHeight: number,
+  camera: Camera2D,
+  nodeById: Map<number, FacilityNode>,
+  catalog: Catalog,
+  facilityMap: Map<string, FacilityType>,
+  hoveredPort: PortHit,
+  lang: Language,
+): void {
+  const node = nodeById.get(hoveredPort.nodeId);
+  if (!node) return;
+
+  let center: { cx: number; cy: number } | null = null;
+  if (hoveredPort.kind === 'conduit') {
+    center = getConduitSocketCenter(node);
+  } else {
+    const ports = hoveredPort.isOutput
+      ? getWorldOutputsForNode(node, facilityMap)
+      : getWorldInputsForNode(node, facilityMap);
+    const port = ports[hoveredPort.portIdx];
+    if (port) {
+      center = getPortCenter(node, port, catalog.constants);
+    }
+  }
+  if (!center) return;
+
+  const t = UI_MESSAGES[lang];
+  const { title, desc, fillStyle, strokeStyle, shape } = (() => {
+    if (hoveredPort.kind === 'conduit') {
+      return hoveredPort.isOutput
+        ? {
+            shape: 'diamond' as const,
+            title: t.portLegendConduitIn,
+            desc: t.portLegendConduitInDesc,
+            fillStyle: 'rgba(167, 139, 250, 0.9)',
+            strokeStyle: 'rgba(196, 181, 253, 1)',
+          }
+        : {
+            shape: 'diamond' as const,
+            title: t.portLegendConduitOut,
+            desc: t.portLegendConduitOutDesc,
+            fillStyle: 'rgba(56, 189, 248, 0.9)',
+            strokeStyle: 'rgba(125, 211, 252, 1)',
+          };
+    }
+    if (hoveredPort.kind === 'pipe') {
+      return hoveredPort.isOutput
+        ? {
+            shape: 'circle' as const,
+            title: t.portLegendPipeOut,
+            desc: t.portLegendPipeOutDesc,
+            fillStyle: 'rgba(59, 130, 246, 0.9)',
+            strokeStyle: 'rgba(96, 165, 250, 1)',
+          }
+        : {
+            shape: 'circle' as const,
+            title: t.portLegendPipeIn,
+            desc: t.portLegendPipeInDesc,
+            fillStyle: 'rgba(34, 211, 238, 0.9)',
+            strokeStyle: 'rgba(103, 232, 249, 1)',
+          };
+    }
+    return hoveredPort.isOutput
+      ? {
+          shape: 'square' as const,
+          title: t.portLegendBeltOut,
+          desc: t.portLegendBeltOutDesc,
+          fillStyle: 'rgba(220, 80, 80, 0.9)',
+          strokeStyle: 'rgba(255, 70, 70, 1)',
+        }
+      : {
+          shape: 'square' as const,
+          title: t.portLegendBeltIn,
+          desc: t.portLegendBeltInDesc,
+          fillStyle: 'rgba(80, 220, 80, 0.9)',
+          strokeStyle: 'rgba(60, 255, 60, 1)',
+        };
+  })();
+
+  const sx = (center.cx * CELL_SIZE - camera.targetX) * camera.zoom + canvasWidth / 2;
+  const sy = (center.cy * CELL_SIZE - camera.targetY) * camera.zoom + canvasHeight / 2;
+  const facName = getFacilityNameById(node.typeId, lang, facilityMap, catalog.locales);
+  const labelText = `${title} · ${desc}`;
+  const subText = facName;
+
+  ctx.save();
+  ctx.font = '600 11px system-ui, -apple-system, sans-serif';
+  const mainW = ctx.measureText(labelText).width;
+  ctx.font = '500 10px system-ui, -apple-system, sans-serif';
+  const subW = ctx.measureText(subText).width;
+
+  const padX = 9;
+  const swatchW = 10;
+  const gap = 7;
+  const pillW = Math.ceil(padX * 2 + swatchW + gap + Math.max(mainW, subW));
+  const pillH = 36;
+  const margin = 8;
+
+  let pillX = Math.round(sx - pillW / 2);
+  pillX = Math.max(margin, Math.min(canvasWidth - pillW - margin, pillX));
+  let pillY = Math.round(sy - pillH - 14);
+  if (pillY < margin) {
+    pillY = Math.min(canvasHeight - pillH - margin, Math.round(sy + 14));
+  }
+
+  ctx.fillStyle = 'rgba(20, 23, 30, 0.94)';
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(pillX, pillY, pillW, pillH, 6);
+  ctx.fill();
+  ctx.stroke();
+
+  const iconCx = pillX + padX + swatchW / 2;
+  const iconCy = pillY + pillH / 2;
+  ctx.fillStyle = fillStyle;
+  ctx.strokeStyle = strokeStyle;
+  ctx.lineWidth = 1.25;
+  if (shape === 'circle') {
+    ctx.beginPath();
+    ctx.arc(iconCx, iconCy, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (shape === 'diamond') {
+    const r = 5;
+    ctx.beginPath();
+    ctx.moveTo(iconCx, iconCy - r);
+    ctx.lineTo(iconCx + r, iconCy);
+    ctx.lineTo(iconCx, iconCy + r);
+    ctx.lineTo(iconCx - r, iconCy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else {
+    ctx.fillRect(iconCx - 4.5, iconCy - 4.5, 9, 9);
+    ctx.strokeRect(iconCx - 4.5, iconCy - 4.5, 9, 9);
+  }
+
+  const textX = pillX + padX + swatchW + gap;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#f1f5f9';
+  ctx.font = '600 11px system-ui, -apple-system, sans-serif';
+  ctx.fillText(labelText, textX, pillY + 12);
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '500 10px system-ui, -apple-system, sans-serif';
+  ctx.fillText(subText, textX, pillY + 25);
+  ctx.restore();
 }

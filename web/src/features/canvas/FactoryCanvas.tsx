@@ -103,6 +103,7 @@ export function FactoryCanvas({
     [session],
   );
   const [hoveredIssueNodeId, setHoveredIssueNodeId] = useState<number | null>(null);
+  const [legendExpanded, setLegendExpanded] = useState(true);
   const hoveredIssueNodeIdRef = useRef<number | null>(null);
   const nodeIssuesMapRef = useRef(nodeIssuesMap);
   const issueCycleIdxRef = useRef<Record<string, number>>({});
@@ -617,6 +618,10 @@ export function FactoryCanvas({
             hoveredIssueNodeIdRef.current = null;
             setHoveredIssueNodeId(null);
           }
+          if (overlayRef.current.hoveredPort !== null) {
+            overlayRef.current.hoveredPort = null;
+            scheduleRender();
+          }
         }}
         onContextMenu={(e) => e.preventDefault()}
         onDragOver={handleDragOver}
@@ -655,6 +660,61 @@ export function FactoryCanvas({
           )}
         </div>
       )}
+      <div className={`canvas-port-legend${legendExpanded ? '' : ' is-collapsed'}`}>
+        <button
+          type="button"
+          className="port-legend-toggle"
+          aria-expanded={legendExpanded}
+          title={t.portLegendToggleTooltip}
+          onClick={() => setLegendExpanded((prev) => !prev)}
+        >
+          <span>{t.portLegendTitle}</span>
+          <span className="port-legend-chevron" aria-hidden="true">
+            {legendExpanded ? '▾' : '▸'}
+          </span>
+        </button>
+        {legendExpanded && (
+          <div className="port-legend-body">
+            <div className="port-legend-list">
+              <div className="port-legend-row">
+                <span className="port-swatch is-belt-out" aria-hidden="true" />
+                <span className="port-legend-label">{t.portLegendBeltOut}</span>
+                <span className="port-legend-desc">{t.portLegendBeltOutDesc}</span>
+              </div>
+              <div className="port-legend-row">
+                <span className="port-swatch is-belt-in" aria-hidden="true" />
+                <span className="port-legend-label">{t.portLegendBeltIn}</span>
+                <span className="port-legend-desc">{t.portLegendBeltInDesc}</span>
+              </div>
+              {session.ioLines.region === 'wolong' && (
+                <>
+                  <div className="port-legend-row">
+                    <span className="port-swatch is-pipe-out" aria-hidden="true" />
+                    <span className="port-legend-label">{t.portLegendPipeOut}</span>
+                    <span className="port-legend-desc">{t.portLegendPipeOutDesc}</span>
+                  </div>
+                  <div className="port-legend-row">
+                    <span className="port-swatch is-pipe-in" aria-hidden="true" />
+                    <span className="port-legend-label">{t.portLegendPipeIn}</span>
+                    <span className="port-legend-desc">{t.portLegendPipeInDesc}</span>
+                  </div>
+                  <div className="port-legend-row">
+                    <span className="port-swatch is-conduit-in" aria-hidden="true" />
+                    <span className="port-legend-label">{t.portLegendConduitIn}</span>
+                    <span className="port-legend-desc">{t.portLegendConduitInDesc}</span>
+                  </div>
+                  <div className="port-legend-row">
+                    <span className="port-swatch is-conduit-out" aria-hidden="true" />
+                    <span className="port-legend-label">{t.portLegendConduitOut}</span>
+                    <span className="port-legend-desc">{t.portLegendConduitOutDesc}</span>
+                  </div>
+                </>
+              )}
+            </div>
+            <div className="port-legend-hint">{t.portLegendConnectHint}</div>
+          </div>
+        )}
+      </div>
       <div className="canvas-hud">
         <button type="button" className="hud-btn" onClick={fitCamera} title={t.fitViewTooltip}>
           {t.fitView}

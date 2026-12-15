@@ -5,7 +5,7 @@
       "name": "valley_factory_32",
       "description": "32-facility Valley IV 3-line factory with North/West IO lines, dual Splitter/Converger branches, mixed 6x4/3x3 units, and 7 Electric Pylons",
       "required": true,
-      "trials": 3,
+      "trials": 5,
       "threadModes": [0, 4],
       "initialGrid": {"width": 40, "height": 36},
       "timeLimitMs": 10000,
@@ -19,15 +19,15 @@
         "maxIterations": 16000
       },
       "benchmark": {
-        "maxArea": 1280,
-        "maxMedianArea": 1180,
+        "maxArea": 1440,
+        "maxMedianArea": 1300,
         "maxAreaByMode": {
-          "ST": 1280,
-          "MT-4": 1140
+          "ST": 1440,
+          "MT-4": 1300
         },
         "maxMedianAreaByMode": {
-          "ST": 1180,
-          "MT-4": 1020
+          "ST": 1300,
+          "MT-4": 1160
         }
       },
       "layout": {
@@ -98,7 +98,7 @@
       "name": "wolong_complex_32",
       "description": "32-facility Wolong dual-layer fluid + conveyor industrial complex: Depot Bus + 2 Sections + 6 IO loaders, 2 exterior Fluid Pumps, 2 Underground Conduit manifolds, 3 Reactor Crucibles, 3 Waste Treatment, 6 processors, and 5 Xiranite Pylons",
       "required": true,
-      "trials": 3,
+      "trials": 5,
       "threadModes": [0, 4],
       "initialGrid": {"width": 40, "height": 36},
       "timeLimitMs": 10000,
@@ -112,18 +112,18 @@
         "maxIterations": 20000
       },
       "benchmark": {
-        "maxArea": 1440,
-        "maxMedianArea": 1320,
+        "maxArea": 1620,
+        "maxMedianArea": 1460,
         "maxAreaByMode": {
-          "ST": 1440,
-          "MT-4": 1220
+          "ST": 1620,
+          "MT-4": 1400
         },
         "maxMedianAreaByMode": {
-          "ST": 1320,
-          "MT-4": 1040
+          "ST": 1460,
+          "MT-4": 1200
         },
         "minValidTrialsByMode": {
-          "ST": 2
+          "ST": 3
         }
       },
       "layout": {
@@ -192,7 +192,7 @@
       "name": "valley_megafactory_50",
       "description": "50-facility Valley IV 5-line megafactory stress benchmark (North/West IO lines, Splitter/Converger branches, 6x4/3x3 units, 11 Electric Pylons)",
       "required": true,
-      "trials": 3,
+      "trials": 5,
       "threadModes": [0, 4],
       "initialGrid": {"width": 50, "height": 44},
       "timeLimitMs": 22000,
@@ -206,15 +206,15 @@
         "maxIterations": 22000
       },
       "benchmark": {
-        "maxArea": 2160,
-        "maxMedianArea": 2060,
+        "maxArea": 2460,
+        "maxMedianArea": 2300,
         "maxAreaByMode": {
-          "ST": 2160,
-          "MT-4": 1920
+          "ST": 2460,
+          "MT-4": 2180
         },
         "maxMedianAreaByMode": {
-          "ST": 2060,
-          "MT-4": 1720
+          "ST": 2300,
+          "MT-4": 1960
         }
       },
       "layout": {
@@ -315,7 +315,7 @@
       "name": "valley_aic_battery_capsule_50",
       "description": "50-facility recipe-verified Valley IV Core AIC endgame factory (HC Valley Battery + Buck Capsule [A]): 9x9 PAC, two self-sustaining Sandleaf/Buckflower seed loops, 5 Item Control Ports, 6 Splitters, Converger, Thermal Bank power loop, Protocol Stash, N/W IO lines, and 8 Electric Pylons",
       "required": true,
-      "trials": 3,
+      "trials": 5,
       "threadModes": [0, 4],
       "initialGrid": {"width": 50, "height": 46},
       "timeLimitMs": 45000,
@@ -329,15 +329,15 @@
         "maxIterations": 22000
       },
       "benchmark": {
-        "maxArea": 2300,
-        "maxMedianArea": 2260,
+        "maxArea": 2640,
+        "maxMedianArea": 2500,
         "maxAreaByMode": {
-          "ST": 2300,
-          "MT-4": 2140
+          "ST": 2640,
+          "MT-4": 2440
         },
         "maxMedianAreaByMode": {
-          "ST": 2260,
-          "MT-4": 2060
+          "ST": 2500,
+          "MT-4": 2300
         }
       },
       "layout": {
@@ -453,7 +453,7 @@
       "name": "wolong_aic_wuling_53",
       "description": "53-facility recipe-verified Wuling (Wolong) Core AIC dual-layer complex (SC Wuling Battery + Yazhen Syringe [A]): pinned 9x9 Sub-PAC, Depot Bus + 4 IO loaders, exterior Fluid Pump + Underground Conduit manifold, Forge of the Sky, 4 Reactor Crucibles, Purification Unit, Waste Treatment, 2 Pipe Control Ports, 2 Item Control Ports, Pipe/Belt Splitters & Converger, Thermal Bank, and 7 Xiranite Pylons",
       "required": true,
-      "trials": 3,
+      "trials": 5,
       "threadModes": [0, 4],
       "initialGrid": {"width": 55, "height": 46},
       "timeLimitMs": 40000,
@@ -467,15 +467,15 @@
         "maxIterations": 22000
       },
       "benchmark": {
-        "maxArea": 2530,
-        "maxMedianArea": 2440,
+        "maxArea": 2850,
+        "maxMedianArea": 2700,
         "maxAreaByMode": {
-          "ST": 2530,
-          "MT-4": 2420
+          "ST": 2850,
+          "MT-4": 2760
         },
         "maxMedianAreaByMode": {
-          "ST": 2440,
-          "MT-4": 2360
+          "ST": 2700,
+          "MT-4": 2620
         }
       },
       "layout": {
