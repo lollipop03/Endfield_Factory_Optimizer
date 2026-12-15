@@ -69,6 +69,8 @@ export function ControlsTab({
   const { defaults } = catalog;
   const { options } = session;
   const optimizing = liveStats.isOptimizing;
+  const maxGridW = Math.max(defaults.guiMaxGridSize, liveGrid.width);
+  const maxGridH = Math.max(defaults.guiMaxGridSize, liveGrid.height);
   const t = UI_MESSAGES[lang];
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -175,9 +177,9 @@ export function ControlsTab({
         <input
           type="range"
           min={defaults.guiMinGridSize}
-          max={defaults.guiMaxGridSize}
+          max={maxGridW}
           step={1}
-          value={Math.min(defaults.guiMaxGridSize, Math.max(defaults.guiMinGridSize, liveGrid.width))}
+          value={Math.min(maxGridW, Math.max(defaults.guiMinGridSize, liveGrid.width))}
           onChange={(e) => onGridChange({ width: Number(e.target.value) })}
         />
       </label>
@@ -189,9 +191,9 @@ export function ControlsTab({
         <input
           type="range"
           min={defaults.guiMinGridSize}
-          max={defaults.guiMaxGridSize}
+          max={maxGridH}
           step={1}
-          value={Math.min(defaults.guiMaxGridSize, Math.max(defaults.guiMinGridSize, liveGrid.height))}
+          value={Math.min(maxGridH, Math.max(defaults.guiMinGridSize, liveGrid.height))}
           onChange={(e) => onGridChange({ height: Number(e.target.value) })}
         />
       </label>
