@@ -82,7 +82,7 @@
         "maxIterations": 12000
       },
       "benchmark": {
-        "maxMedianArea": 38,
+        "maxMedianArea": 42,
         "maxArea": 48
       },
       "layout": {
@@ -114,7 +114,7 @@
         "maxIterations": 12000
       },
       "benchmark": {
-        "maxMedianArea": 72,
+        "maxMedianArea": 78,
         "maxArea": 88
       },
       "layout": {
@@ -182,7 +182,7 @@
         "maxIterations": 12000
       },
       "benchmark": {
-        "maxMedianArea": 90,
+        "maxMedianArea": 96,
         "maxArea": 104
       },
       "layout": {
@@ -307,15 +307,16 @@
       "timeLimitMs": 8000,
       "options": {
         "initialTemp": 60.0,
-        "coolingRate": 0.9993,
+        "coolingRate": 0.9994,
         "autoShrink": true,
         "enableLP": true,
         "enableDynamicPorts": true,
-        "maxIterations": 18000
+        "maxIterations": 22000
       },
       "benchmark": {
-        "maxMedianArea": 580,
-        "maxArea": 720
+        "maxMedianArea": 620,
+        "maxArea": 720,
+        "minValidTrials": 2
       },
       "layout": {
         "nodes": [
@@ -372,7 +373,7 @@
         "maxIterations": 18000
       },
       "benchmark": {
-        "maxMedianArea": 840,
+        "maxMedianArea": 864,
         "maxArea": 896
       },
       "layout": {

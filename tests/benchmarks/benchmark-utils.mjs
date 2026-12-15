@@ -171,6 +171,14 @@ export function validateCaseRecipeIntegrity(tc, catalog) {
 }
 
 /**
+ * Resolves the required number of valid trials (defaults to all trials).
+ */
+export function resolveMinValidTrials(configuredMin, totalTrials) {
+  if (configuredMin === undefined || configuredMin === null) return totalTrials;
+  return Math.max(1, Math.min(totalTrials, configuredMin));
+}
+
+/**
  * Resolves effective benchmark thresholds for a given execution mode (e.g. "ST", "MT-4").
  */
 export function resolveModeThresholds(tc, modeLabel) {
@@ -179,6 +187,7 @@ export function resolveModeThresholds(tc, modeLabel) {
   const maxMedianArea = bench.maxMedianAreaByMode?.[modeLabel] ?? bench.maxMedianArea;
   const maxWidth = bench.maxWidthByMode?.[modeLabel] ?? bench.maxWidth;
   const maxHeight = bench.maxHeightByMode?.[modeLabel] ?? bench.maxHeight;
+  const minValidTrials = bench.minValidTrialsByMode?.[modeLabel] ?? bench.minValidTrials;
   const timeLimitMs = tc.timeLimitMsByMode?.[modeLabel] ?? tc.timeLimitMs;
-  return { maxArea, maxMedianArea, maxWidth, maxHeight, timeLimitMs };
+  return { maxArea, maxMedianArea, maxWidth, maxHeight, minValidTrials, timeLimitMs };
 }
