@@ -9,6 +9,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <list>
+#include <limits>
 #include <optional>
 #include <string>
 
@@ -374,7 +375,10 @@ public:
                                                      const FacilityNode* oldNodes,
                                                      int changedCount,
                                                      bool allowFullFallbackIfBlocked,
-                                                     RouterWorkspace& workspace);
+                                                     RouterWorkspace& workspace,
+                                                     int64_t maxAcceptableRoutingEnergy = std::numeric_limits<int64_t>::max(),
+                                                     int unroutedPenaltyWeight = 0,
+                                                     int bendPenaltyWeight = 0);
 
     void commitPendingMove();
     void rollbackPendingMove(const std::vector<FacilityNode>& restoredNodes,

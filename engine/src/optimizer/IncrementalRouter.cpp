@@ -507,7 +507,10 @@ IncrementalMoveResult IncrementalRoutingState::evaluateMove(const std::vector<Fa
                                                             const FacilityNode* oldNodes,
                                                             int changedCount,
                                                             bool allowFullFallbackIfBlocked,
-                                                            RouterWorkspace& workspace) {
+                                                            RouterWorkspace& workspace,
+                                                            int64_t maxAcceptableRoutingEnergy,
+                                                            int unroutedPenaltyWeight,
+                                                            int bendPenaltyWeight) {
     IncrementalMoveResult res;
     if (!initialized_ || changedCount <= 0) {
         res.unrouted = unroutedCount_;
@@ -622,12 +625,34 @@ IncrementalMoveResult IncrementalRoutingState::evaluateMove(const std::vector<Fa
         routes_[netIdx].success = false;
     }
 
-    // Re-route only the affected subset.
+    // Re-route only the affected subset (with budget-aware early abort on guaranteed-rejected moves).
+    const bool trackRoutingBudget =
+        !allowFullFallbackIfBlocked &&
+        maxAcceptableRoutingEnergy < std::numeric_limits<int64_t>::max() &&
+        (unroutedPenaltyWeight > 0 || bendPenaltyWeight > 0);
+    const int unaffectedFailed = unroutedCount_ - static_cast<int>(affectedNets_.size());
+    const int unaffectedBends = totalBends_;
+    int failedInLoop = 0;
+    int bendsInLoop = 0;
+
     bool anyBlockedByRoute = false;
     for (int netIdx : affectedNets_) {
+        if (trackRoutingBudget) {
+            const int64_t routingLB =
+                static_cast<int64_t>(unroutedPenaltyWeight) * (unaffectedFailed + failedInLoop) +
+                static_cast<int64_t>(bendPenaltyWeight) * (unaffectedBends + bendsInLoop);
+            if (routingLB > maxAcceptableRoutingEnergy) {
+                break;
+            }
+        }
         bool blockedByRoute = false;
-        if (!routeSingleNet(netIdx, nodes, nets, workspace, &blockedByRoute) && blockedByRoute) {
-            anyBlockedByRoute = true;
+        if (routeSingleNet(netIdx, nodes, nets, workspace, &blockedByRoute)) {
+            bendsInLoop += routes_[netIdx].bends;
+        } else {
+            ++failedInLoop;
+            if (blockedByRoute) {
+                anyBlockedByRoute = true;
+            }
         }
     }
 
@@ -639,7 +664,8 @@ IncrementalMoveResult IncrementalRoutingState::evaluateMove(const std::vector<Fa
     const bool hasUnaffectedRouted = (affectedNets_.size() < netCount_) &&
                                      ((static_cast<int>(netCount_) - unroutedCount_) > 0);
     if (allowFullFallbackIfBlocked && unroutedCount_ > 0 && anyBlockedByRoute &&
-        hasUnaffectedRouted && (unroutedCount_ >= preMoveUnrouted)) {
+        hasUnaffectedRouted && (unroutedCount_ >= preMoveUnrouted) &&
+        maxAcceptableRoutingEnergy >= 0) {
         fallbackBackupRoutes_ = routes_;
         for (const auto& saved : undoSavedNets_) {
             fallbackBackupRoutes_[saved.netIdx] = saved.route;

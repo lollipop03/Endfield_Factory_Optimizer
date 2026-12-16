@@ -413,6 +413,49 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
         nextIOLine = calcIOLinePenalty(state.nodes, localGrid.width, localGrid.height);
     }
 
+    const int64_t baseNextEnergy =
+        static_cast<int64_t>(config.alpha) * nextWireLen +
+        static_cast<int64_t>(config.beta) * nextOverlap +
+        static_cast<int64_t>(config.gamma) * nextOOB +
+        static_cast<int64_t>(config.theta) * nextPower +
+        static_cast<int64_t>(config.iota) * nextIOLine;
+
+    std::uniform_real_distribution<float> prob(0.0f, 1.0f);
+    const float acceptRoll = prob(localRng);
+
+    // Exact lazy Metropolis pre-filter: since routing energy >= 0, if baseNextEnergy alone
+    // fails the Metropolis acceptance test for this roll, no routing outcome can accept it.
+    int64_t maxRoutingBudget = std::numeric_limits<int64_t>::max();
+    if (T > 0.0f && acceptRoll > 0.0f) {
+        const double invScale = 1.0 / (static_cast<double>(T) * PENALTY_SCALE);
+        if (baseNextEnergy > state.energy) {
+            const double baseDelta = static_cast<double>(baseNextEnergy - state.energy);
+            if (static_cast<double>(acceptRoll) >= std::exp(-baseDelta * invScale)) {
+                state.nodes[idxA] = oldNodeA;
+                if (action == 0 && idxA != idxB) state.nodes[idxB] = oldNodeB;
+                invalidatePortCacheForNodeIdx(idxA);
+                if (action == 0 && idxA != idxB) invalidatePortCacheForNodeIdx(idxB);
+                return false;
+            }
+        }
+        const double slack = -static_cast<double>(T) * PENALTY_SCALE * std::log(static_cast<double>(acceptRoll));
+        if (state.energy < std::numeric_limits<int64_t>::max() / 2 && slack < 1e15) {
+            const int64_t maxAcceptTotal = state.energy + static_cast<int64_t>(std::ceil(slack)) + 1;
+            maxRoutingBudget = maxAcceptTotal - baseNextEnergy;
+        }
+    } else if (T <= 0.0f && acceptRoll >= 0.0f) {
+        if (baseNextEnergy > state.energy) {
+            state.nodes[idxA] = oldNodeA;
+            if (action == 0 && idxA != idxB) state.nodes[idxB] = oldNodeB;
+            invalidatePortCacheForNodeIdx(idxA);
+            if (action == 0 && idxA != idxB) invalidatePortCacheForNodeIdx(idxB);
+            return false;
+        }
+        if (state.energy < std::numeric_limits<int64_t>::max() / 2) {
+            maxRoutingBudget = state.energy - baseNextEnergy;
+        }
+    }
+
     int nextUnrouted = 0;
     int nextBends = 0;
     std::vector<RoutedNet> fallbackRoutes;
@@ -424,7 +467,9 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
         const bool allowFallback = (nextOverlap == 0 && nextOOB == 0);
         const auto incRes = state.incRouter.evaluateMove(state.nodes, *nets,
                                                          changedIndices, oldNodes, changedCount,
-                                                         allowFallback, state.routerWorkspace);
+                                                         allowFallback, state.routerWorkspace,
+                                                         maxRoutingBudget,
+                                                         config.epsilon, config.zeta);
         nextUnrouted = incRes.unrouted;
         nextBends = incRes.bends;
     } else if (hasGrid && nets && !nets->empty()) {
@@ -449,19 +494,14 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
         computeRouteMetrics(fallbackRoutes, static_cast<int>(nets->size()), nextUnrouted, nextBends);
     }
 
-    int64_t nextEnergy = (int64_t)config.alpha * nextWireLen + 
-                         (int64_t)config.beta * nextOverlap + 
-                         (int64_t)config.gamma * nextOOB + 
-                         (int64_t)config.epsilon * nextUnrouted + 
-                         (int64_t)config.zeta * nextBends + 
-                         (int64_t)config.theta * nextPower +
-                         (int64_t)config.iota * nextIOLine;
+    int64_t nextEnergy = baseNextEnergy +
+                         static_cast<int64_t>(config.epsilon) * nextUnrouted +
+                         static_cast<int64_t>(config.zeta) * nextBends;
 
     int64_t deltaE = nextEnergy - state.energy;
-    std::uniform_real_distribution<float> prob(0.0f, 1.0f);
-    
+
     bool accepted = false;
-    if (deltaE <= 0 || prob(localRng) < std::exp(-deltaE / (T * PENALTY_SCALE))) {
+    if (deltaE <= 0 || acceptRoll < std::exp(-deltaE / (T * PENALTY_SCALE))) {
         accepted = true;
         if (useIncRouter) {
             state.incRouter.commitPendingMove();
