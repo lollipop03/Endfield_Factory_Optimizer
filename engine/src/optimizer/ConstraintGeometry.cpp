@@ -189,6 +189,50 @@ int calcConduitPenalty(const std::vector<FacilityNode>& nodes,
 
 int calcPowerPenalty(const std::vector<FacilityNode>& nodes,
                      const IOLineConfig* ioCfg) {
+    struct PylonSpan {
+        int x0, y0, x1, y1;
+    };
+    std::vector<PylonSpan> pylons;
+    pylons.reserve(16);
+
+    int maxReach = getPylonReach();
+    for (const auto& n : nodes) {
+        const int reach = getNodePowerSupplyReach(n);
+        if (reach <= 0) continue;
+        maxReach = std::max(maxReach, reach);
+        pylons.push_back({
+            n.x - reach,
+            n.y - reach,
+            n.x + n.getW() + reach,
+            n.y + n.getH() + reach
+        });
+    }
+
+    const auto& gd = GameData::instance();
+    if (pylons.size() <= 32) {
+        int violations = 0;
+        for (const auto& n : nodes) {
+            if (getNodePowerSupplyReach(n) > 0) continue;
+            if (isExteriorWaterExtractor(n, ioCfg)) continue;
+            const auto* ft = gd.getFacilityType(n.typeId);
+            if (!ft || ft->powerConsumption <= 0) continue;
+
+            const int nx0 = n.x;
+            const int ny0 = n.y;
+            const int nx1 = n.x + n.getW();
+            const int ny1 = n.y + n.getH();
+            bool powered = false;
+            for (const auto& p : pylons) {
+                if (nx0 < p.x1 && nx1 > p.x0 && ny0 < p.y1 && ny1 > p.y0) {
+                    powered = true;
+                    break;
+                }
+            }
+            if (!powered) violations += 1;
+        }
+        return violations;
+    }
+
     auto floorDiv = [](int value, int divisor) {
         if (value >= 0) return value / divisor;
         return -(((-value) + divisor - 1) / divisor);
@@ -202,11 +246,9 @@ int calcPowerPenalty(const std::vector<FacilityNode>& nodes,
                static_cast<uint64_t>(static_cast<uint32_t>(by));
     };
 
-    int maxReach = getPylonReach();
     for (const auto& n : nodes) {
         const int reach = getNodePowerSupplyReach(n);
         if (reach <= 0) continue;
-        maxReach = std::max(maxReach, reach);
         const int cx = n.x + n.getW() / 2;
         const int cy = n.y + n.getH() / 2;
         pylonBuckets[key(floorDiv(cx, kCellSize), floorDiv(cy, kCellSize))].push_back(&n);
@@ -217,7 +259,7 @@ int calcPowerPenalty(const std::vector<FacilityNode>& nodes,
         if (getNodePowerSupplyReach(n) > 0) continue;
         // Exterior-docked Wolong Fluid Pumps are powered outside the Core AIC grid.
         if (isExteriorWaterExtractor(n, ioCfg)) continue;
-        const auto* ft = GameData::instance().getFacilityType(n.typeId);
+        const auto* ft = gd.getFacilityType(n.typeId);
         if (!ft || ft->powerConsumption <= 0) continue;
 
         bool powered = false;
