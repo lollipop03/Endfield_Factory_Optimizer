@@ -478,9 +478,11 @@ bool runMultiSourceTargetAStar(RouterWorkspace& ws,
                                RoutedNet& outRoute,
                                uint32_t maxExpansions = 0,
                                ExploredBBox* outExploredBBox = nullptr,
-                               bool* outHitCap = nullptr) {
+                               bool* outHitCap = nullptr,
+                               bool* outBlockedByRouteOccupancy = nullptr) {
     if (outHitCap) *outHitCap = false;
     if (outExploredBBox) *outExploredBBox = ExploredBBox{};
+    if (outBlockedByRouteOccupancy) *outBlockedByRouteOccupancy = false;
     if (routableSrcs.empty() || routableDsts.empty()) return false;
 
     if (tryPatternRouteMultiSourceTarget(gridMap, maxW, netKind, bendWeight, routableSrcs, routableDsts, outRoute)) {
@@ -597,6 +599,7 @@ bool runMultiSourceTargetAStar(RouterWorkspace& ws,
     auto& parentState = ws.parentState;
 
     bool found = false;
+    bool sawRouteBlock = false;
     int bestEndState = -1;
     int bestDstPos = -1;
 
@@ -655,6 +658,7 @@ bool runMultiSourceTargetAStar(RouterWorkspace& ws,
 
             if (maxExpansions > 0 && localExpanded >= maxExpansions) {
                 if (outHitCap) *outHitCap = true;
+                if (outBlockedByRouteOccupancy) *outBlockedByRouteOccupancy = sawRouteBlock;
                 return false;
             }
             ++localExpanded;
@@ -679,8 +683,12 @@ bool runMultiSourceTargetAStar(RouterWorkspace& ws,
                     if (curDir == d.dir) {
                         candCost = curG;
                         isStraight = true;
-                    } else if (curDir != oppositeDir(d.dir) && dstAllowsTurn[j]) {
-                        candCost = curG + bw;
+                    } else if (curDir != oppositeDir(d.dir)) {
+                        if (dstAllowsTurn[j]) {
+                            candCost = curG + bw;
+                        } else {
+                            sawRouteBlock = true;
+                        }
                     }
 
                     if (candCost < bestGoalCostInt) {
@@ -713,8 +721,11 @@ bool runMultiSourceTargetAStar(RouterWorkspace& ws,
 
                 const int nextCellIdx = curCellIdx + cellDelta[nextDir];
                 const auto& nextCell = gridMap[nextCellIdx];
-                if (nextCell.hasBuilding(netKind) || nextCell.hasTurn(netKind) ||
-                    hasSameAxisLine(nextCell, netKind, nextDir)) {
+                if (nextCell.hasBuilding(netKind)) {
+                    continue;
+                }
+                if (nextCell.hasTurn(netKind) || hasSameAxisLine(nextCell, netKind, nextDir)) {
+                    sawRouteBlock = true;
                     continue;
                 }
 
@@ -766,6 +777,7 @@ bool runMultiSourceTargetAStar(RouterWorkspace& ws,
             if (visitGen[curState] == gen && current.g > costSoFar[curState]) continue;
             if (maxExpansions > 0 && localExpanded >= maxExpansions) {
                 if (outHitCap) *outHitCap = true;
+                if (outBlockedByRouteOccupancy) *outBlockedByRouteOccupancy = sawRouteBlock;
                 return false;
             }
             ++localExpanded;
@@ -786,8 +798,12 @@ bool runMultiSourceTargetAStar(RouterWorkspace& ws,
                     if (current.dir == d.dir) {
                         candCost = current.g;
                         isStraight = true;
-                    } else if (current.dir != oppositeDir(d.dir) && dstAllowsTurn[j]) {
-                        candCost = current.g + bendWeight;
+                    } else if (current.dir != oppositeDir(d.dir)) {
+                        if (dstAllowsTurn[j]) {
+                            candCost = current.g + bendWeight;
+                        } else {
+                            sawRouteBlock = true;
+                        }
                     }
 
                     if (candCost < bestGoalCost) {
@@ -820,8 +836,10 @@ bool runMultiSourceTargetAStar(RouterWorkspace& ws,
 
                 const auto& nextCell = gridMap[cellIdx(nx, ny)];
                 if (nextCell.hasBuilding(netKind)) continue;
-                if (nextCell.hasTurn(netKind)) continue;
-                if (hasSameAxisLine(nextCell, netKind, nextDir)) continue;
+                if (nextCell.hasTurn(netKind) || hasSameAxisLine(nextCell, netKind, nextDir)) {
+                    sawRouteBlock = true;
+                    continue;
+                }
 
                 const float addedCost = isTurn ? (1.0f + bendWeight) : 1.0f;
                 const float newCost = current.g + addedCost;
@@ -841,7 +859,10 @@ bool runMultiSourceTargetAStar(RouterWorkspace& ws,
         }
     }
 
-    if (!found || bestDstPos < 0) return false;
+    if (!found || bestDstPos < 0) {
+        if (outBlockedByRouteOccupancy) *outBlockedByRouteOccupancy = sawRouteBlock;
+        return false;
+    }
 
     const auto& winDst = routableDsts[bestDstPos];
     std::vector<Port> path;

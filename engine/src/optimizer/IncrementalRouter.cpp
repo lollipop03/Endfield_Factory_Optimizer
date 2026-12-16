@@ -90,8 +90,11 @@ void IncrementalRoutingState::initTopology(const std::vector<FacilityNode>& node
     usedOutMask_.assign(nodes.size(), 0u);
     usedInMask_.assign(nodes.size(), 0u);
     netAffectedStamp_.assign(nets.size(), 0);
+    nodeTouchedStamp_.assign(nodes.size(), 0);
     affectedGen_ = 0;
     netMeta_.assign(nets.size(), NetMeta{});
+    onlineSuccessExpEwma_ = 96.0;
+    onlineSuccessRatioEwma_ = 4.0;
 
     for (const auto& n : nodes) {
         applyBuildingDelta(n, +1, nullptr, nullptr);
@@ -338,11 +341,14 @@ bool IncrementalRoutingState::routeSingleNet(int netIdx,
                                              const std::vector<FacilityNode>& nodes,
                                              const std::vector<LogicNet>& nets,
                                              RouterWorkspace& workspace,
-                                             bool* outBlockedByRouteOnly) {
+                                             bool* outBlockedByRouteOnly,
+                                             bool allowOnlineCap) {
     if (outBlockedByRouteOnly) *outBlockedByRouteOnly = false;
     const auto& net = nets[netIdx];
     const auto [srcNodeIdx, dstNodeIdx] = netNodeIndices_[netIdx];
     auto& r = routes_[netIdx];
+    auto& meta = netMeta_[netIdx];
+    meta = NetMeta{};
     r.netIdx = netIdx;
     r.transport = net.transport;
     r.success = false;
@@ -353,7 +359,10 @@ bool IncrementalRoutingState::routeSingleNet(int netIdx,
     r.srcPortIdx = -1;
     r.dstPortIdx = -1;
 
-    if (srcNodeIdx < 0 || dstNodeIdx < 0 || gridW_ <= 0 || gridH_ <= 0) return false;
+    if (srcNodeIdx < 0 || dstNodeIdx < 0 || gridW_ <= 0 || gridH_ <= 0) {
+        meta.failKind = NetMeta::FailKind::PortsInvalid;
+        return false;
+    }
     const FacilityNode& src = nodes[srcNodeIdx];
     const FacilityNode& dst = nodes[dstNodeIdx];
     const TransportKind netKind = net.transport;
@@ -362,6 +371,7 @@ bool IncrementalRoutingState::routeSingleNet(int netIdx,
             commitRouteToGrid(netIdx);
             return true;
         }
+        meta.failKind = NetMeta::FailKind::PortsInvalid;
         return false;
     }
     const auto& srcOuts = src.getWorldOutputs();
@@ -398,7 +408,10 @@ bool IncrementalRoutingState::routeSingleNet(int netIdx,
         validDsts.push_back({pi, (int)j, pi.x + pi.dx, pi.y + pi.dy,
                              dirFromDelta(-pi.dx, -pi.dy), net.dstPortIdx == (int)j});
     }
-    if (validSrcs.empty() || validDsts.empty()) return false;
+    if (validSrcs.empty() || validDsts.empty()) {
+        meta.failKind = NetMeta::FailKind::PortsInvalid;
+        return false;
+    }
 
     std::stable_partition(validSrcs.begin(), validSrcs.end(),
                           [](const ScratchActivePort& p) { return p.preferred; });
@@ -422,6 +435,19 @@ bool IncrementalRoutingState::routeSingleNet(int netIdx,
         commitRouteToGrid(netIdx);
         return true;
     }
+
+    auto recordExitBBox = [&](ExploredBBox& box) {
+        for (const auto& s : validSrcs) {
+            if (s.exitX >= 0 && s.exitY >= 0 && s.exitX < gridW_ && s.exitY < gridH_) {
+                box.expand(s.exitX, s.exitY);
+            }
+        }
+        for (const auto& d : validDsts) {
+            if (d.exitX >= 0 && d.exitY >= 0 && d.exitX < gridW_ && d.exitY < gridH_) {
+                box.expand(d.exitX, d.exitY);
+            }
+        }
+    };
 
     auto& routableSrcs = scratchRoutableSrcs_;
     auto& routableDsts = scratchRoutableDsts_;
@@ -451,17 +477,71 @@ bool IncrementalRoutingState::routeSingleNet(int netIdx,
         if (outBlockedByRouteOnly && srcHasNonBuildingExit && dstHasNonBuildingExit) {
             *outBlockedByRouteOnly = true;
         }
+        ExploredBBox exitBox;
+        recordExitBBox(exitBox);
+        meta.failKind = NetMeta::FailKind::ExitsBlocked;
+        if (exitBox.valid) {
+            meta.failMinX = exitBox.minX;
+            meta.failMinY = exitBox.minY;
+            meta.failMaxX = exitBox.maxX;
+            meta.failMaxY = exitBox.maxY;
+        }
         return false;
     }
 
+    int minManhattan = std::numeric_limits<int>::max();
+    for (const auto& s : routableSrcs) {
+        for (const auto& d : routableDsts) {
+            const int m = std::abs(s.exitX - d.exitX) + std::abs(s.exitY - d.exitY);
+            if (m < minManhattan) minManhattan = m;
+        }
+    }
+    minManhattan = std::max(1, minManhattan);
+
+    uint32_t maxExpansions = 0;
+    if (allowOnlineCap) {
+        const double adaptive = std::max(onlineSuccessExpEwma_ * 2.5,
+                                         static_cast<double>(minManhattan) * onlineSuccessRatioEwma_ * 3.0);
+        maxExpansions = static_cast<uint32_t>(std::clamp(adaptive, 64.0, 384.0));
+    }
+
     workspace.ensureCapacity(gridW_, gridH_);
+    const uint64_t expBefore = workspace.lastExpandedNodes;
+    ExploredBBox exploredBox;
+    bool hitCap = false;
+    bool blockedByRouteOccupancy = false;
     if (runMultiSourceTargetAStar(workspace, gridMap_, gridW_, gridH_, netKind,
-                                  options_.bendWeight, routableSrcs, routableDsts, r)) {
+                                  options_.bendWeight, routableSrcs, routableDsts, r,
+                                  maxExpansions, &exploredBox, &hitCap, &blockedByRouteOccupancy)) {
+        const uint64_t expDelta = workspace.lastExpandedNodes - expBefore;
+        if (expDelta > 0) {
+            constexpr double kAlpha = 0.05;
+            const double dExp = static_cast<double>(expDelta);
+            const double dRatio = dExp / static_cast<double>(minManhattan);
+            onlineSuccessExpEwma_ = (1.0 - kAlpha) * onlineSuccessExpEwma_ + kAlpha * dExp;
+            onlineSuccessRatioEwma_ = (1.0 - kAlpha) * onlineSuccessRatioEwma_ + kAlpha * dRatio;
+        }
         commitRouteToGrid(netIdx);
         return true;
     }
-    // A* had open exits on both ends but was blocked mid-grid (could be fixed by reordering routes).
-    if (outBlockedByRouteOnly) *outBlockedByRouteOnly = true;
+
+    meta.failKind = hitCap ? NetMeta::FailKind::CappedByBudget : NetMeta::FailKind::MidGridBlocked;
+    if (exploredBox.valid) {
+        exploredBox.minX = std::max(0, exploredBox.minX - 1);
+        exploredBox.minY = std::max(0, exploredBox.minY - 1);
+        exploredBox.maxX = std::min(gridW_ - 1, exploredBox.maxX + 1);
+        exploredBox.maxY = std::min(gridH_ - 1, exploredBox.maxY + 1);
+    }
+    recordExitBBox(exploredBox);
+    if (exploredBox.valid) {
+        meta.failMinX = exploredBox.minX;
+        meta.failMinY = exploredBox.minY;
+        meta.failMaxX = exploredBox.maxX;
+        meta.failMaxY = exploredBox.maxY;
+    }
+
+    // A* had open exits on both ends; only flag route-block if another route actually blocked search.
+    if (!hitCap && blockedByRouteOccupancy && outBlockedByRouteOnly) *outBlockedByRouteOnly = true;
     return false;
 }
 
@@ -482,11 +562,14 @@ void IncrementalRoutingState::syncFromRoutes(const std::vector<FacilityNode>& no
             routes_[i].transport = nets[i].transport;
             if (routes_[i].success) {
                 commitRouteToGrid(static_cast<int>(i));
+            } else {
+                netMeta_[i].failKind = NetMeta::FailKind::Unknown;
             }
         } else {
             routes_[i] = RoutedNet{};
             routes_[i].netIdx = static_cast<int>(i);
             routes_[i].transport = nets[i].transport;
+            netMeta_[i].failKind = NetMeta::FailKind::Unknown;
         }
     }
     initialized_ = true;
@@ -510,7 +593,8 @@ IncrementalMoveResult IncrementalRoutingState::evaluateMove(const std::vector<Fa
                                                             RouterWorkspace& workspace,
                                                             int64_t maxAcceptableRoutingEnergy,
                                                             int unroutedPenaltyWeight,
-                                                            int bendPenaltyWeight) {
+                                                            int bendPenaltyWeight,
+                                                            bool allowOnlineAStarCap) {
     IncrementalMoveResult res;
     if (!initialized_ || changedCount <= 0) {
         res.unrouted = unroutedCount_;
@@ -538,13 +622,28 @@ IncrementalMoveResult IncrementalRoutingState::evaluateMove(const std::vector<Fa
 
     if (++affectedGen_ == 0) {
         std::fill(netAffectedStamp_.begin(), netAffectedStamp_.end(), 0);
+        std::fill(nodeTouchedStamp_.begin(), nodeTouchedStamp_.end(), 0);
         affectedGen_ = 1;
     }
     const uint32_t gen = affectedGen_;
+    uncommittedBBoxes_.clear();
+
     auto markAffected = [&](int netIdx) {
         if (netIdx >= 0 && netIdx < static_cast<int>(netCount_) && netAffectedStamp_[netIdx] != gen) {
             netAffectedStamp_[netIdx] = gen;
             affectedNets_.push_back(netIdx);
+            if (routes_[netIdx].success) {
+                const auto [sIdx, dIdx] = netNodeIndices_[netIdx];
+                if (sIdx >= 0 && sIdx < static_cast<int>(nodeTouchedStamp_.size())) {
+                    nodeTouchedStamp_[sIdx] = gen;
+                }
+                if (dIdx >= 0 && dIdx < static_cast<int>(nodeTouchedStamp_.size())) {
+                    nodeTouchedStamp_[dIdx] = gen;
+                }
+                if (netMeta_[netIdx].maxX >= netMeta_[netIdx].minX) {
+                    uncommittedBBoxes_.push_back(netMeta_[netIdx]);
+                }
+            }
         }
     };
 
@@ -572,15 +671,8 @@ IncrementalMoveResult IncrementalRoutingState::evaluateMove(const std::vector<Fa
         }
     }
 
-    // Stage 1c: Previously failed nets (freed space/ports may allow routing now).
-    if (unroutedCount_ > 0) {
-        for (size_t i = 0; i < netCount_; ++i) {
-            if (!routes_[i].success) markAffected(static_cast<int>(i));
-        }
-    }
-
-    // Stage 2: Dependency-aware vacated-cell refinement for detoured nets (bounded budget).
-    if (!vacatedCells_.empty()) {
+    // Stage 2: Dependency-aware vacated-cell refinement for detoured nets on feasible placements.
+    if (allowFullFallbackIfBlocked && !vacatedCells_.empty()) {
         constexpr int kMaxVacatedRefinements = 8;
         int refined = 0;
         for (size_t i = 0; i < netCount_ && refined < kMaxVacatedRefinements; ++i) {
@@ -595,6 +687,60 @@ IncrementalMoveResult IncrementalRoutingState::evaluateMove(const std::vector<Fa
                     ++refined;
                     break;
                 }
+            }
+        }
+    }
+
+    // Stage 1c: Previously failed nets pruned via exact failure reason + explored cut bounding box.
+    if (unroutedCount_ > 0) {
+        for (size_t i = 0; i < netCount_; ++i) {
+            if (routes_[i].success || netAffectedStamp_[i] == gen) continue;
+            const auto& meta = netMeta_[i];
+            if (meta.failKind == NetMeta::FailKind::Unknown ||
+                meta.failKind == NetMeta::FailKind::None) {
+                markAffected(static_cast<int>(i));
+                continue;
+            }
+            if (meta.failKind == NetMeta::FailKind::CappedByBudget && allowFullFallbackIfBlocked) {
+                markAffected(static_cast<int>(i));
+                continue;
+            }
+            const auto [sIdx, dIdx] = netNodeIndices_[i];
+            const bool endpointTouched =
+                (sIdx >= 0 && sIdx < static_cast<int>(nodeTouchedStamp_.size()) && nodeTouchedStamp_[sIdx] == gen) ||
+                (dIdx >= 0 && dIdx < static_cast<int>(nodeTouchedStamp_.size()) && nodeTouchedStamp_[dIdx] == gen);
+            if (endpointTouched) {
+                markAffected(static_cast<int>(i));
+                continue;
+            }
+            if (meta.failKind == NetMeta::FailKind::PortsInvalid) {
+                continue;
+            }
+            if (meta.failMaxX < meta.failMinX) {
+                markAffected(static_cast<int>(i));
+                continue;
+            }
+            bool intersectsCut = false;
+            for (int cIdx : vacatedCells_) {
+                const int cx = cIdx % gridW_;
+                const int cy = cIdx / gridW_;
+                if (cx >= meta.failMinX && cx <= meta.failMaxX &&
+                    cy >= meta.failMinY && cy <= meta.failMaxY) {
+                    intersectsCut = true;
+                    break;
+                }
+            }
+            if (!intersectsCut) {
+                for (const auto& ub : uncommittedBBoxes_) {
+                    if (ub.maxX >= meta.failMinX && ub.minX <= meta.failMaxX &&
+                        ub.maxY >= meta.failMinY && ub.minY <= meta.failMaxY) {
+                        intersectsCut = true;
+                        break;
+                    }
+                }
+            }
+            if (intersectsCut) {
+                markAffected(static_cast<int>(i));
             }
         }
     }
@@ -623,35 +769,45 @@ IncrementalMoveResult IncrementalRoutingState::evaluateMove(const std::vector<Fa
         routes_[netIdx].success = wasSuccess;
         undoSavedNets_.push_back({netIdx, std::move(routes_[netIdx]), savedMeta});
         routes_[netIdx].success = false;
+        netMeta_[netIdx] = NetMeta{};
+        netMeta_[netIdx].failKind = NetMeta::FailKind::Unknown;
     }
 
     // Re-route only the affected subset (with budget-aware early abort on guaranteed-rejected moves).
     const bool trackRoutingBudget =
-        !allowFullFallbackIfBlocked &&
         maxAcceptableRoutingEnergy < std::numeric_limits<int64_t>::max() &&
         (unroutedPenaltyWeight > 0 || bendPenaltyWeight > 0);
     const int unaffectedFailed = unroutedCount_ - static_cast<int>(affectedNets_.size());
     const int unaffectedBends = totalBends_;
     int failedInLoop = 0;
+    int guaranteedFailedInLoop = 0;
     int bendsInLoop = 0;
+    bool budgetAborted = false;
 
     bool anyBlockedByRoute = false;
+    const bool allowOnlineCap = allowOnlineAStarCap;
     for (int netIdx : affectedNets_) {
         if (trackRoutingBudget) {
+            const int minUnr = unaffectedFailed +
+                (allowFullFallbackIfBlocked ? guaranteedFailedInLoop : failedInLoop);
+            const int minBends = allowFullFallbackIfBlocked ? 0 : (unaffectedBends + bendsInLoop);
             const int64_t routingLB =
-                static_cast<int64_t>(unroutedPenaltyWeight) * (unaffectedFailed + failedInLoop) +
-                static_cast<int64_t>(bendPenaltyWeight) * (unaffectedBends + bendsInLoop);
+                static_cast<int64_t>(unroutedPenaltyWeight) * minUnr +
+                static_cast<int64_t>(bendPenaltyWeight) * minBends;
             if (routingLB > maxAcceptableRoutingEnergy) {
+                budgetAborted = true;
                 break;
             }
         }
         bool blockedByRoute = false;
-        if (routeSingleNet(netIdx, nodes, nets, workspace, &blockedByRoute)) {
+        if (routeSingleNet(netIdx, nodes, nets, workspace, &blockedByRoute, allowOnlineCap)) {
             bendsInLoop += routes_[netIdx].bends;
         } else {
             ++failedInLoop;
             if (blockedByRoute) {
                 anyBlockedByRoute = true;
+            } else {
+                ++guaranteedFailedInLoop;
             }
         }
     }
@@ -663,9 +819,12 @@ IncrementalMoveResult IncrementalRoutingState::evaluateMove(const std::vector<Fa
     // due to another route (not building/OOB wall) and fixed unaffected nets exist to reorder.
     const bool hasUnaffectedRouted = (affectedNets_.size() < netCount_) &&
                                      ((static_cast<int>(netCount_) - unroutedCount_) > 0);
-    if (allowFullFallbackIfBlocked && unroutedCount_ > 0 && anyBlockedByRoute &&
+    const int64_t minStage3Energy =
+        static_cast<int64_t>(unroutedPenaltyWeight) * (unaffectedFailed + guaranteedFailedInLoop);
+    if (!budgetAborted && allowFullFallbackIfBlocked && unroutedCount_ > 0 && anyBlockedByRoute &&
         hasUnaffectedRouted && (unroutedCount_ >= preMoveUnrouted) &&
-        maxAcceptableRoutingEnergy >= 0) {
+        maxAcceptableRoutingEnergy >= 0 &&
+        (!trackRoutingBudget || minStage3Energy <= maxAcceptableRoutingEnergy)) {
         fallbackBackupRoutes_ = routes_;
         for (const auto& saved : undoSavedNets_) {
             fallbackBackupRoutes_[saved.netIdx] = saved.route;
@@ -742,7 +901,7 @@ void IncrementalRoutingState::rollbackPendingMove(const std::vector<FacilityNode
         if (routes_[saved.netIdx].success) {
             commitRouteToGrid(saved.netIdx);
         } else {
-            netMeta_[saved.netIdx] = NetMeta{};
+            netMeta_[saved.netIdx] = saved.meta;
         }
     }
 

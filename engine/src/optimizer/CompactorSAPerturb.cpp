@@ -469,7 +469,8 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
                                                          changedIndices, oldNodes, changedCount,
                                                          allowFallback, state.routerWorkspace,
                                                          maxRoutingBudget,
-                                                         config.epsilon, config.zeta);
+                                                         config.epsilon, config.zeta,
+                                                         /*allowOnlineAStarCap=*/!allowFallback);
         nextUnrouted = incRes.unrouted;
         nextBends = incRes.bends;
     } else if (hasGrid && nets && !nets->empty()) {

@@ -381,7 +381,8 @@ public:
                                                      RouterWorkspace& workspace,
                                                      int64_t maxAcceptableRoutingEnergy = std::numeric_limits<int64_t>::max(),
                                                      int unroutedPenaltyWeight = 0,
-                                                     int bendPenaltyWeight = 0);
+                                                     int bendPenaltyWeight = 0,
+                                                     bool allowOnlineAStarCap = false);
 
     void commitPendingMove();
     void rollbackPendingMove(const std::vector<FacilityNode>& restoredNodes,
@@ -397,8 +398,18 @@ public:
 
 private:
     struct NetMeta {
+        enum class FailKind : uint8_t {
+            None = 0,
+            Unknown,
+            PortsInvalid,
+            ExitsBlocked,
+            MidGridBlocked,
+            CappedByBudget
+        };
         int minX = 0, minY = 0, maxX = -1, maxY = -1;
         bool isDetoured = false;
+        FailKind failKind = FailKind::None;
+        int failMinX = 0, failMinY = 0, failMaxX = -1, failMaxY = -1;
     };
     struct SavedNetRecord {
         int netIdx = -1;
@@ -424,7 +435,8 @@ private:
                         const std::vector<FacilityNode>& nodes,
                         const std::vector<LogicNet>& nets,
                         RouterWorkspace& workspace,
-                        bool* outBlockedByRouteOnly = nullptr);
+                        bool* outBlockedByRouteOnly = nullptr,
+                        bool allowOnlineCap = false);
 
     struct ScratchActivePort {
         Port port;
@@ -465,7 +477,9 @@ private:
     // Generation-stamped scratch & undo log (reused across moves without allocations)
     uint32_t affectedGen_ = 0;
     std::vector<uint32_t> netAffectedStamp_;
+    std::vector<uint32_t> nodeTouchedStamp_;
     std::vector<int> affectedNets_;
+    std::vector<NetMeta> uncommittedBBoxes_;
     std::vector<int> vacatedCells_;
     std::vector<int> newlyBlockedCells_;
     std::vector<SavedNetRecord> undoSavedNets_;
@@ -479,6 +493,8 @@ private:
     std::vector<ScratchActivePort> scratchRoutableSrcs_;
     std::vector<ScratchActivePort> scratchRoutableDsts_;
 
+    double onlineSuccessExpEwma_ = 96.0;
+    double onlineSuccessRatioEwma_ = 4.0;
     uint64_t totalIncrementalSteps_ = 0;
     uint64_t totalAffectedNetsRerouted_ = 0;
     uint64_t totalFullFallbacks_ = 0;
