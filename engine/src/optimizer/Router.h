@@ -232,11 +232,13 @@ struct RouterWorkspace {
 
     std::vector<uint32_t> visitGen;     ///< Generation stamp per (x,y,dir) state
     std::vector<float> costSoFar;       ///< Best g-cost per state for current searchGen
+    std::vector<int32_t> costSoFarInt;  ///< Best integer g-cost per state for Dial's bucket A*
     std::vector<int> parentState;       ///< Predecessor state (>=0) or root sentinel (<-1)
     std::vector<CellState> gridMap;     ///< Reusable per-cell occupancy grid
     std::vector<uint32_t> goalStamp;    ///< Generation stamp for O(1) multi-target cell lookup
     std::vector<uint32_t> goalMask;     ///< Bitmask of target port indices (up to 32) at each goal cell
     std::vector<AStarOpenNode> openHeap;
+    std::vector<std::vector<std::pair<int32_t, int32_t>>> fBuckets; ///< Circular f-bucket ring for integer A*
     std::vector<int> netOrder;
     std::vector<int> idToNodeIdx;       ///< Dense lookup for node IDs in [0, 4096)
     std::vector<uint32_t> usedOutMask;  ///< Per-node bitmask for output ports [0, 32)
@@ -253,6 +255,7 @@ struct RouterWorkspace {
             allocatedH = gridH;
             visitGen.assign(states, 0);
             costSoFar.resize(states);
+            costSoFarInt.resize(states);
             parentState.resize(states);
             gridMap.resize(cells);
             goalStamp.assign(cells, 0);

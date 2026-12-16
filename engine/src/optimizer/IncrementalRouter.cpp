@@ -671,7 +671,7 @@ IncrementalMoveResult IncrementalRoutingState::evaluateMove(const std::vector<Fa
             fallbackBackupRoutes_[saved.netIdx] = saved.route;
         }
         RouterOptions fallbackOpts = options_;
-        fallbackOpts.netOrderingMode = NetOrderingMode::ShortestFirst;
+        fallbackOpts.netOrderingMode = NetOrderingMode::ConstrainedFirst;
         auto fullRoutes = Router::routeAll(nodes, nets, gridW_, gridH_, fallbackOpts, nullptr, &workspace);
         int fullUnrouted = 0;
         int fullBends = 0;
