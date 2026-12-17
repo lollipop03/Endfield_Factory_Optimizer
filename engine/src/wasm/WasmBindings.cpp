@@ -285,6 +285,8 @@ public:
     std::string getLiveFrameJson() {
         session_.sa.getLatestNodes(liveNodesBuf_);
         const auto snap = session_.sa.getStatsSnapshot();
+        const int activeW = snap.gridW > 0 ? snap.gridW : session_.grid.width;
+        const int activeH = snap.gridH > 0 ? snap.gridH : session_.grid.height;
 
         json poses = json::array();
         for (const auto& n : liveNodesBuf_) {
@@ -292,7 +294,7 @@ public:
         }
 
         json out = {
-            {"grid", {{"width", session_.grid.width}, {"height", session_.grid.height}}},
+            {"grid", {{"width", activeW}, {"height", activeH}}},
             {"poses", std::move(poses)},
             {"stats", statsToJson(snap, session_, liveNodesBuf_)}
         };
@@ -439,8 +441,9 @@ public:
     }
 
     void startParallel(int threads, int maxIter) {
+        const int clampedThreads = std::clamp(threads, Defaults::MIN_GUI_THREADS, Defaults::MAX_GUI_THREADS);
         session_.setGridDimensions(session_.grid.width, session_.grid.height, /*reheatIfRunning=*/false);
-        session_.startParallel(saConfig_, threads, maxIter);
+        session_.startParallel(saConfig_, clampedThreads, maxIter);
     }
 
     /**

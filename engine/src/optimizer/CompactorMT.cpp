@@ -44,26 +44,40 @@ void CompactorMT::runParallel(CompactorSA& sa, int nthreads, int totalSteps) {
         workerStates_.push_back(std::move(state));
     }
 
-    // Spawn worker threads and store them for management
+    // Run worker 0 on the calling thread and spawn N-1 extra threads so N-thread MT-SA
+    // consumes exactly N threads (critical for bounded Emscripten pthread pools).
+    const int stepsPerThread = std::max(1, (totalSteps + threadCount_ - 1) / threadCount_);
+    int worker0Seed = 0;
+    bool runWorker0 = false;
     {
         std::lock_guard<std::mutex> lock(threadManagementMutex_);
         workerThreads_.clear();
-        workerThreads_.reserve(threadCount_);
-        
-        std::random_device rd;
-        const int stepsPerThread = std::max(1, (totalSteps + threadCount_ - 1) / threadCount_);
-        
-        for (int i = 0; i < threadCount_; ++i) {
-            const int seed = static_cast<int>(rd()) + i; // Unique seed per thread
-            workerThreads_.emplace_back(
-                &CompactorMT::parallelWorker,
-                this,
-                std::ref(sa),
-                seed,
-                stepsPerThread,
-                std::ref(*workerStates_[i])
-            );
+
+        if (!requestAbort_.load(std::memory_order_acquire)) {
+            std::random_device rd;
+            const int baseSeed = static_cast<int>(rd());
+            worker0Seed = baseSeed;
+            runWorker0 = true;
+
+            if (threadCount_ > 1) {
+                workerThreads_.reserve(static_cast<size_t>(threadCount_ - 1));
+                for (int i = 1; i < threadCount_; ++i) {
+                    const int seed = baseSeed + i; // Unique seed per thread
+                    workerThreads_.emplace_back(
+                        &CompactorMT::parallelWorker,
+                        this,
+                        std::ref(sa),
+                        seed,
+                        stepsPerThread,
+                        std::ref(*workerStates_[i])
+                    );
+                }
+            }
         }
+    }
+
+    if (runWorker0) {
+        parallelWorker(sa, worker0Seed, stepsPerThread, *workerStates_[0]);
     }
 
     // Wait for all workers to complete

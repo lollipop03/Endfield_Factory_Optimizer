@@ -100,11 +100,13 @@ if(EMSCRIPTEN)
     )
 
     if(ENABLE_WASM_THREADS)
+        set_target_properties(endfield_wasm PROPERTIES OUTPUT_NAME "endfield_wasm_threads")
         target_compile_options(endfield_core PUBLIC -pthread)
         target_compile_options(endfield_wasm PRIVATE -pthread)
         list(APPEND WASM_LINK_OPTIONS
             -pthread
-            -sPTHREAD_POOL_SIZE=navigator.hardwareConcurrency
+            "-sPTHREAD_POOL_SIZE=Math.min(8,globalThis.navigator?.hardwareConcurrency||4)"
+            -sMAXIMUM_MEMORY=536870912
         )
         message(STATUS "Emscripten WASM pthreads enabled (requires COOP/COEP headers)")
     endif()

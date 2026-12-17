@@ -7,6 +7,7 @@
     "build:native-gui": "cmake --preset native-gui && cmake --build --preset native-gui -j",
     "build:wasm": "emcmake cmake -B build/wasm -DCMAKE_BUILD_TYPE=Release && cmake --build build/wasm -j",
     "build:wasm:threads": "emcmake cmake -B build/wasm-threads -DCMAKE_BUILD_TYPE=Release -DENABLE_WASM_THREADS=ON && cmake --build build/wasm-threads -j",
+    "build:wasm:all": "npm run build:wasm && npm run build:wasm:threads",
     "web:install": "npm --prefix web install",
     "web:dev": "npm --prefix web run dev",
     "web:typecheck": "npm --prefix web run typecheck",
