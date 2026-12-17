@@ -112,6 +112,10 @@ void benchPortSearchModes(const BenchLayout& layout) {
                   << " | ok=" << lastOk << "/" << layout.nets.size()
                   << " | bends=" << std::setw(3) << lastBends
                   << " | avgExpanded=" << (reuseWorkspace ? (totalExpanded / kReps) : 0) << "\n";
+        if (mode == PortSearchMode::MultiSourceTarget && lastOk != static_cast<int>(layout.nets.size())) {
+            std::cerr << "ERROR: MultiSourceTarget failed to route all nets in microbenchmark\n";
+            std::exit(1);
+        }
     };
 
     runMode("PairwiseBounded(12) [no ws]", PortSearchMode::PairwiseBounded, false);
@@ -124,7 +128,7 @@ void benchFullVsIncrementalSA(const BenchLayout& base) {
     std::cout << "\n=== 2. Full routeAll vs IncrementalRoutingState (2000 late-SA moves, 90% reject) ===\n";
     constexpr int kSteps = 2000;
 
-    auto runLoop = [&](bool useIncremental) {
+    auto runLoop = [&](bool useIncremental, int& outUnroutedSum) {
         auto nodes = base.nodes;
         RouterOptions opts;
         opts.bendWeight = 10.0f;
@@ -182,13 +186,26 @@ void benchFullVsIncrementalSA(const BenchLayout& base) {
                       << "/" << base.nets.size();
         }
         std::cout << " | unroutedSum=" << totalUnroutedSum << "\n";
+        outUnroutedSum = totalUnroutedSum;
         return ms;
     };
 
-    const double fullMs = runLoop(false);
-    const double incMs = runLoop(true);
+    int fullUnroutedSum = 0;
+    int incUnroutedSum = 0;
+    const double fullMs = runLoop(false, fullUnroutedSum);
+    const double incMs = runLoop(true, incUnroutedSum);
+    const double speedup = fullMs / std::max(0.001, incMs);
     std::cout << "Incremental speedup over full routeAll: " << std::fixed << std::setprecision(2)
-              << (fullMs / std::max(0.001, incMs)) << "x\n";
+              << speedup << "x\n";
+    if (incUnroutedSum > fullUnroutedSum + 20) {
+        std::cerr << "ERROR: IncrementalRouter unroutedSum regression ("
+                  << incUnroutedSum << " > " << fullUnroutedSum << ")\n";
+        std::exit(1);
+    }
+    if (speedup < 1.25) {
+        std::cerr << "ERROR: IncrementalRouter speedup regression (" << speedup << "x < 1.25x)\n";
+        std::exit(1);
+    }
 }
 
 void benchNetOrderingModes() {
