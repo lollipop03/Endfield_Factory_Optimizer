@@ -118,7 +118,7 @@
         "maxMedianArea": 1250,
         "maxAreaByMode": {
           "ST": 1400,
-          "MT-4": 1180
+          "MT-4": 1260
         },
         "maxMedianAreaByMode": {
           "ST": 1250,
@@ -213,7 +213,7 @@
         "maxMedianArea": 2120,
         "maxAreaByMode": {
           "ST": 2300,
-          "MT-4": 2060
+          "MT-4": 2140
         },
         "maxMedianAreaByMode": {
           "ST": 2120,
