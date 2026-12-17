@@ -18,6 +18,7 @@
 #include <atomic>
 #include <chrono>
 #include <iostream>
+#include <limits>
 #include <random>
 #include <string>
 #include <thread>
@@ -755,6 +756,248 @@ void testCompactorMTConcurrencyStress() {
               << ", iters=" << sa.iterationCount.load() << ")\n";
 }
 
+void testPatternRouterMatchesExactAStar() {
+    // 1. 0-bend straight alignment
+    {
+        std::vector<FacilityNode> nodes = {
+            makeNode(0, "ITEM_PORT_FURNANCE_1", 1, 4, 270),
+            makeNode(1, "ITEM_PORT_GRINDER_1", 10, 4, 270),
+        };
+        std::vector<LogicNet> nets = {{0, 1, "item_a", 1, 1, TransportKind::Conveyor}};
+        RouterWorkspace ws;
+        RouterOptions intOpts;
+        intOpts.bendWeight = 10.0f;
+        intOpts.enableDynamicPorts = false;
+        auto rInt = Router::routeAll(nodes, nets, 16, 10, intOpts, nullptr, &ws);
+        CHECK(rInt.size() == 1 && rInt[0].success);
+        CHECK_EQ(rInt[0].bends, 0);
+        CHECK(Router::verifyRouting(nodes, nets, rInt, 16, 10, false).valid);
+
+        // Fractional bendWeight uses float binary-heap path; straight optimality must match.
+        RouterOptions fracOpts = intOpts;
+        fracOpts.bendWeight = 2.5f;
+        auto rFrac = Router::routeAll(nodes, nets, 16, 10, fracOpts, nullptr, &ws);
+        CHECK(rFrac.size() == 1 && rFrac[0].success);
+        CHECK_EQ(rFrac[0].bends, 0);
+        CHECK_EQ(rFrac[0].length, rInt[0].length);
+        CHECK(Router::verifyRouting(nodes, nets, rFrac, 16, 10, false).valid);
+    }
+
+    // 2. 1-bend L-shape vs blocked corner detour (3+ bends)
+    {
+        std::vector<FacilityNode> nodes = {
+            makeNode(0, "ITEM_PORT_FURNANCE_1", 1, 2, 270), // port at (3,3) exit (4,3) dir +x
+            makeNode(1, "ITEM_PORT_GRINDER_1", 7, 7, 0),    // port at (8,7) exit (8,6) dir +y
+        };
+        std::vector<LogicNet> nets = {{0, 1, "item_b", 1, 1, TransportKind::Conveyor}};
+        RouterWorkspace ws;
+        auto rOpen = Router::routeAll(nodes, nets, 16, 14, 10.0f, false, nullptr, &ws);
+        CHECK(rOpen.size() == 1 && rOpen[0].success);
+        CHECK_EQ(rOpen[0].bends, 1);
+        CHECK(Router::verifyRouting(nodes, nets, rOpen, 16, 14, false).valid);
+
+        // Block corner (8,3) with a storage unit -> pattern fast path rejects corner, A* finds >= 3-bend detour.
+        nodes.push_back(makeNode(2, "ITEM_PORT_STORAGER_1", 7, 2, 0));
+        auto rBlocked = Router::routeAll(nodes, nets, 16, 14, 10.0f, false, nullptr, &ws);
+        CHECK(rBlocked.size() == 1 && rBlocked[0].success);
+        CHECK(rBlocked[0].bends >= 2);
+        CHECK(Router::verifyRouting(nodes, nets, rBlocked, 16, 14, false).valid);
+    }
+
+    // 3. Shared exit cell (s.exit == d.exit) with perpendicular directions -> 1-bend length-3 route
+    {
+        std::vector<FacilityNode> nodes = {
+            makeNode(0, "ITEM_PORT_FURNANCE_1", 1, 4, 270), // out[1]=(3,5), exit=(4,5) dir +x
+            makeNode(1, "ITEM_PORT_GRINDER_1", 3, 6, 0),    // in[1]=(4,6),  exit=(4,5) dir +y
+        };
+        std::vector<LogicNet> nets = {{0, 1, "item_c", 1, 1, TransportKind::Conveyor}};
+        RouterWorkspace ws;
+        auto routes = Router::routeAll(nodes, nets, 12, 12, 10.0f, false, nullptr, &ws);
+        CHECK(routes.size() == 1 && routes[0].success);
+        CHECK_EQ(routes[0].length, 3);
+        CHECK_EQ(routes[0].bends, 1);
+        CHECK(Router::verifyRouting(nodes, nets, routes, 12, 12, false).valid);
+    }
+
+    std::cout << "[PASS] testPatternRouterMatchesExactAStar\n";
+}
+
+void testIncrementalFailureCutAndOnlineCap() {
+    // Wall of 3x3 storage blocks at x=6 isolates src(1,5) from dst(15,5) on a 22x15 grid.
+    std::vector<FacilityNode> nodes = {
+        makeNode(0, "ITEM_PORT_FURNANCE_1", 1, 5, 270),
+        makeNode(1, "ITEM_PORT_GRINDER_1", 15, 5, 270),
+        makeNode(2, "ITEM_PORT_STORAGER_1", 6, 0, 0),
+        makeNode(3, "ITEM_PORT_STORAGER_1", 6, 3, 0),
+        makeNode(4, "ITEM_PORT_STORAGER_1", 6, 6, 0),
+        makeNode(5, "ITEM_PORT_STORAGER_1", 6, 9, 0),
+        makeNode(6, "ITEM_PORT_STORAGER_1", 6, 12, 0),
+        makeNode(7, "ITEM_PORT_STORAGER_1", 18, 10, 0), // Unrelated distant node outside cut bbox
+    };
+    std::vector<LogicNet> nets = {
+        {0, 1, "item_a", 1, 1, TransportKind::Conveyor},
+    };
+
+    RouterOptions opts;
+    opts.bendWeight = 10.0f;
+    opts.enableDynamicPorts = false;
+    opts.portSearchMode = PortSearchMode::MultiSourceTarget;
+
+    RouterWorkspace ws;
+    IncrementalRoutingState inc;
+    inc.rebuildFull(nodes, nets, 22, 15, opts, ws);
+    CHECK_EQ(inc.unroutedCount(), 1);
+
+    // Seed MidGridBlocked failure metadata from an initial committed move (syncFromRoutes starts Unknown).
+    FacilityNode oldSeed = nodes[7];
+    nodes[7].y = 9;
+    int ciSeed[1] = {7};
+    auto seedRes = inc.evaluateMove(nodes, nets, ciSeed, &oldSeed, 1, true, ws);
+    CHECK_EQ(seedRes.unrouted, 1);
+    inc.commitPendingMove();
+
+    // 1. Move unrelated node at (18,9) -> (18,11): outside net 0's explored cut bbox, so Stage 1c skips!
+    FacilityNode oldUnrelated = nodes[7];
+    nodes[7].y = 11;
+    int ciUnrel[1] = {7};
+    auto skipRes = inc.evaluateMove(nodes, nets, ciUnrel, &oldUnrelated, 1, true, ws);
+    CHECK_EQ(skipRes.unrouted, 1);
+    CHECK_EQ(skipRes.affectedNetCount, 0);
+    nodes[7] = oldUnrelated;
+    inc.rollbackPendingMove(nodes, nets);
+
+    // 2. Move wall node 3 at (6,3) away to (18,0): opens corridor inside cut bbox -> Stage 1c retries & routes!
+    FacilityNode oldWall = nodes[3];
+    nodes[3].x = 18;
+    nodes[3].y = 0;
+    int ciWall[1] = {3};
+    auto openRes = inc.evaluateMove(nodes, nets, ciWall, &oldWall, 1, true, ws);
+    CHECK_EQ(openRes.unrouted, 0);
+    CHECK_EQ(openRes.affectedNetCount, 1);
+    CHECK(Router::verifyRouting(nodes, nets, inc.routes(), 22, 15, false).valid);
+    nodes[3] = oldWall;
+    inc.rollbackPendingMove(nodes, nets);
+    CHECK_EQ(inc.unroutedCount(), 1);
+
+    // 3. Online A* expansion cap when allowOnlineAStarCap=true on an expensive detour (>240 expansions),
+    // followed by exact uncapped resolution when allowOnlineAStarCap=false.
+    std::vector<FacilityNode> mazeNodes = {
+        makeNode(0, "ITEM_PORT_FURNANCE_1", 1, 12, 270),
+        makeNode(1, "ITEM_PORT_GRINDER_1", 20, 12, 270),
+        makeNode(2, "ITEM_PORT_STORAGER_1", 10, 1, 0),
+        makeNode(3, "ITEM_PORT_STORAGER_1", 10, 4, 0),
+        makeNode(4, "ITEM_PORT_STORAGER_1", 10, 7, 0),
+        makeNode(5, "ITEM_PORT_STORAGER_1", 10, 10, 0),
+        makeNode(6, "ITEM_PORT_STORAGER_1", 10, 13, 0),
+        makeNode(7, "ITEM_PORT_STORAGER_1", 10, 16, 0),
+        makeNode(8, "ITEM_PORT_STORAGER_1", 10, 19, 0),
+        makeNode(9, "ITEM_PORT_STORAGER_1", 10, 22, 0),
+        makeNode(10, "ITEM_PORT_STORAGER_1", 10, 25, 0),
+        makeNode(11, "ITEM_PORT_STORAGER_1", 25, 25, 0), // Trigger node
+    };
+    IncrementalRoutingState incMaze;
+    incMaze.rebuildFull(mazeNodes, nets, 30, 28, opts, ws);
+    CHECK_EQ(incMaze.unroutedCount(), 0); // Gap at y=0 allows long detour
+
+    // Trigger reroute with online cap enabled (start EWMA cap ~240 < long detour expansions) -> capped,
+    // then rollback and evaluate with online cap disabled -> succeeds!
+    mazeNodes[0].y = 11;
+    mazeNodes[0].invalidatePortCache();
+    FacilityNode oldSrc = mazeNodes[0];
+    oldSrc.y = 12;
+    oldSrc.invalidatePortCache();
+    int ciSrc[1] = {0};
+    auto capRes = incMaze.evaluateMove(mazeNodes, nets, ciSrc, &oldSrc, 1, false, ws,
+                                       std::numeric_limits<int64_t>::max(), 500, 10,
+                                       /*allowOnlineAStarCap=*/true);
+    CHECK_EQ(capRes.unrouted, 1);
+    mazeNodes[0] = oldSrc;
+    incMaze.rollbackPendingMove(mazeNodes, nets);
+    CHECK_EQ(incMaze.unroutedCount(), 0);
+
+    // Same move with online cap disabled resolves uncapped exact detour.
+    mazeNodes[0].y = 11;
+    mazeNodes[0].invalidatePortCache();
+    auto exactRes = incMaze.evaluateMove(mazeNodes, nets, ciSrc, &oldSrc, 1, true, ws,
+                                         std::numeric_limits<int64_t>::max(), 500, 10,
+                                         /*allowOnlineAStarCap=*/false);
+    CHECK_EQ(exactRes.unrouted, 0);
+    CHECK(Router::verifyRouting(mazeNodes, nets, incMaze.routes(), 30, 28, false).valid);
+    mazeNodes[0] = oldSrc;
+    incMaze.rollbackPendingMove(mazeNodes, nets);
+    CHECK_EQ(incMaze.unroutedCount(), 0);
+
+    // Budget-aware early abort test: budget=100 < unroutedWeight=500 -> aborts cleanly & rolls back
+    mazeNodes[0].y = 11;
+    mazeNodes[0].invalidatePortCache();
+    (void)incMaze.evaluateMove(mazeNodes, nets, ciSrc, &oldSrc, 1, false, ws,
+                               /*maxAcceptableRoutingEnergy=*/100, 500, 10,
+                               /*allowOnlineAStarCap=*/true);
+    mazeNodes[0] = oldSrc;
+    incMaze.rollbackPendingMove(mazeNodes, nets);
+    CHECK_EQ(incMaze.unroutedCount(), 0);
+    CHECK(Router::verifyRouting(mazeNodes, nets, incMaze.routes(), 30, 28, false).valid);
+
+    std::cout << "[PASS] testIncrementalFailureCutAndOnlineCap\n";
+}
+
+void testIncrementalSAMetricsDifferential() {
+    // Valley IV layout with North/West loaders, multiple pylons, and pinned facility.
+    IOLineConfig valleyIO;
+    valleyIO.enabled = true;
+    valleyIO.region = RegionMode::ValleyIV;
+    valleyIO.lengths = {0, 24, 0, 20, 0, 0, 0, 0, 0};
+
+    std::vector<FacilityNode> nodes = {
+        makeNode(0, LOADER_ID, 0, 0, 0),
+        makeNode(1, "ITEM_PORT_FURNANCE_1", 4, 4, 0),
+        makeNode(2, "ITEM_PORT_GRINDER_1", 10, 4, 0),
+        makeNode(3, "ITEM_PORT_SHAPER_1", 15, 4, 0),
+        makeNode(4, UNLOADER_ID, 0, 8, 90),
+        makeNode(5, PYLON_ID, 6, 6, 0),
+        makeNode(6, PYLON_ID, 14, 6, 0),
+    };
+    nodes[0].pinned = true;
+    std::vector<LogicNet> nets = {
+        {0, 1, "manual_link", -1, -1, TransportKind::Conveyor},
+        {1, 2, "manual_link", -1, -1, TransportKind::Conveyor},
+        {2, 3, "manual_link", -1, -1, TransportKind::Conveyor},
+        {3, 4, "manual_link", -1, -1, TransportKind::Conveyor},
+    };
+
+    FixedOutlineGrid grid(24, 20);
+    CompactorSA sa;
+    sa.config.useSimplifiedWireLength = true;
+    sa.config.enableDynamicPorts = true;
+    sa.config.initialTemp = 50.0f;
+    sa.config.coolingRate = 0.996f;
+    sa.init(nodes, nets, grid, &valleyIO);
+    CHECK(sa.currentState.validateState(sa));
+
+    sa.start();
+    for (int b = 0; b < 15; ++b) {
+        sa.runBatch(20);
+        CHECK(sa.currentState.validateState(sa));
+        if (!sa.bestState.nodes.empty()) CHECK(sa.bestState.validateState(sa));
+        if (sa.hasBestValidState()) CHECK(sa.bestValidState.validateState(sa));
+    }
+    sa.stopAndRestoreBest();
+    CHECK(sa.currentState.validateState(sa));
+
+    // MT-SA differential verification on the same Valley IV layout.
+    FixedOutlineGrid mtGrid(24, 20);
+    CompactorSA mtSa;
+    mtSa.config = sa.config;
+    mtSa.init(nodes, nets, mtGrid, &valleyIO);
+    CompactorMT mt;
+    mt.runParallel(mtSa, 2, 400);
+    CHECK(mtSa.currentState.validateState(mtSa));
+    if (!mtSa.bestState.nodes.empty()) CHECK(mtSa.bestState.validateState(mtSa));
+    if (mtSa.hasBestValidState()) CHECK(mtSa.bestValidState.validateState(mtSa));
+
+    std::cout << "[PASS] testIncrementalSAMetricsDifferential\n";
+}
+
 } // namespace
 
 int main() {
@@ -771,6 +1014,9 @@ int main() {
     testNetOrderingModesAndAdaptiveFailFirst();
     testWolongExteriorPumpAndConduitIncrementalRouting();
     testCompactorMTConcurrencyStress();
+    testPatternRouterMatchesExactAStar();
+    testIncrementalFailureCutAndOnlineCap();
+    testIncrementalSAMetricsDifferential();
     std::cout << "All RouterTests passed.\n";
     return 0;
 }

@@ -9,6 +9,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <list>
+#include <limits>
 #include <optional>
 #include <string>
 
@@ -231,11 +232,13 @@ struct RouterWorkspace {
 
     std::vector<uint32_t> visitGen;     ///< Generation stamp per (x,y,dir) state
     std::vector<float> costSoFar;       ///< Best g-cost per state for current searchGen
+    std::vector<int32_t> costSoFarInt;  ///< Best integer g-cost per state for Dial's bucket A*
     std::vector<int> parentState;       ///< Predecessor state (>=0) or root sentinel (<-1)
     std::vector<CellState> gridMap;     ///< Reusable per-cell occupancy grid
     std::vector<uint32_t> goalStamp;    ///< Generation stamp for O(1) multi-target cell lookup
     std::vector<uint32_t> goalMask;     ///< Bitmask of target port indices (up to 32) at each goal cell
     std::vector<AStarOpenNode> openHeap;
+    std::vector<std::vector<std::pair<int32_t, int32_t>>> fBuckets; ///< Circular f-bucket ring for integer A*
     std::vector<int> netOrder;
     std::vector<int> idToNodeIdx;       ///< Dense lookup for node IDs in [0, 4096)
     std::vector<uint32_t> usedOutMask;  ///< Per-node bitmask for output ports [0, 32)
@@ -252,6 +255,7 @@ struct RouterWorkspace {
             allocatedH = gridH;
             visitGen.assign(states, 0);
             costSoFar.resize(states);
+            costSoFarInt.resize(states);
             parentState.resize(states);
             gridMap.resize(cells);
             goalStamp.assign(cells, 0);
@@ -374,7 +378,11 @@ public:
                                                      const FacilityNode* oldNodes,
                                                      int changedCount,
                                                      bool allowFullFallbackIfBlocked,
-                                                     RouterWorkspace& workspace);
+                                                     RouterWorkspace& workspace,
+                                                     int64_t maxAcceptableRoutingEnergy = std::numeric_limits<int64_t>::max(),
+                                                     int unroutedPenaltyWeight = 0,
+                                                     int bendPenaltyWeight = 0,
+                                                     bool allowOnlineAStarCap = false);
 
     void commitPendingMove();
     void rollbackPendingMove(const std::vector<FacilityNode>& restoredNodes,
@@ -390,8 +398,18 @@ public:
 
 private:
     struct NetMeta {
+        enum class FailKind : uint8_t {
+            None = 0,
+            Unknown,
+            PortsInvalid,
+            ExitsBlocked,
+            MidGridBlocked,
+            CappedByBudget
+        };
         int minX = 0, minY = 0, maxX = -1, maxY = -1;
         bool isDetoured = false;
+        FailKind failKind = FailKind::None;
+        int failMinX = 0, failMinY = 0, failMaxX = -1, failMaxY = -1;
     };
     struct SavedNetRecord {
         int netIdx = -1;
@@ -417,7 +435,8 @@ private:
                         const std::vector<FacilityNode>& nodes,
                         const std::vector<LogicNet>& nets,
                         RouterWorkspace& workspace,
-                        bool* outBlockedByRouteOnly = nullptr);
+                        bool* outBlockedByRouteOnly = nullptr,
+                        bool allowOnlineCap = false);
 
     struct ScratchActivePort {
         Port port;
@@ -458,7 +477,9 @@ private:
     // Generation-stamped scratch & undo log (reused across moves without allocations)
     uint32_t affectedGen_ = 0;
     std::vector<uint32_t> netAffectedStamp_;
+    std::vector<uint32_t> nodeTouchedStamp_;
     std::vector<int> affectedNets_;
+    std::vector<NetMeta> uncommittedBBoxes_;
     std::vector<int> vacatedCells_;
     std::vector<int> newlyBlockedCells_;
     std::vector<SavedNetRecord> undoSavedNets_;
@@ -472,6 +493,8 @@ private:
     std::vector<ScratchActivePort> scratchRoutableSrcs_;
     std::vector<ScratchActivePort> scratchRoutableDsts_;
 
+    double onlineSuccessExpEwma_ = 96.0;
+    double onlineSuccessRatioEwma_ = 4.0;
     uint64_t totalIncrementalSteps_ = 0;
     uint64_t totalAffectedNetsRerouted_ = 0;
     uint64_t totalFullFallbacks_ = 0;

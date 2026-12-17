@@ -242,6 +242,10 @@ async function main() {
       const anyTimedOut = trialResults.some((r) => r.timedOut);
       const medianAreaOk =
         tc.benchmark.maxMedianArea === undefined || medianArea <= tc.benchmark.maxMedianArea;
+      const effectiveMaxMedianTimeMs =
+        tc.maxMedianTimeMs !== undefined ? Math.round(tc.maxMedianTimeMs * timeScale) : undefined;
+      const medianTimeOk =
+        effectiveMaxMedianTimeMs === undefined || medianElapsedMs <= effectiveMaxMedianTimeMs;
 
       // Optional native CLI round-trip compatibility check (on median-area valid trial)
       let cliOk = true;
@@ -257,7 +261,8 @@ async function main() {
         cliLabel = cliRes.ok ? 'PASS' : `FAIL (${cliRes.detail})`;
       }
 
-      const passed = validOk && allPinsOk && allBoxesOk && allTimesOk && medianAreaOk && cliOk;
+      const passed =
+        validOk && allPinsOk && allBoxesOk && allTimesOk && medianTimeOk && medianAreaOk && cliOk;
       if (!passed) failures++;
 
       const reasons = [];
@@ -265,6 +270,9 @@ async function main() {
         if (trialResults[i].reasons.length > 0) {
           reasons.push(`t${i + 1}:${trialResults[i].reasons.join(',')}`);
         }
+      }
+      if (!medianTimeOk) {
+        reasons.push(`medTime ${medianElapsedMs}ms > ${effectiveMaxMedianTimeMs}ms`);
       }
       if (!medianAreaOk) {
         reasons.push(`medArea ${medianArea} > ${tc.benchmark.maxMedianArea}`);

@@ -188,6 +188,7 @@ export function resolveModeThresholds(tc, modeLabel) {
   const maxWidth = bench.maxWidthByMode?.[modeLabel] ?? bench.maxWidth;
   const maxHeight = bench.maxHeightByMode?.[modeLabel] ?? bench.maxHeight;
   const minValidTrials = bench.minValidTrialsByMode?.[modeLabel] ?? bench.minValidTrials;
+  const maxMedianTimeMs = tc.maxMedianTimeMsByMode?.[modeLabel] ?? tc.maxMedianTimeMs;
   const timeLimitMs = tc.timeLimitMsByMode?.[modeLabel] ?? tc.timeLimitMs;
-  return { maxArea, maxMedianArea, maxWidth, maxHeight, minValidTrials, timeLimitMs };
+  return { maxArea, maxMedianArea, maxWidth, maxHeight, minValidTrials, maxMedianTimeMs, timeLimitMs };
 }

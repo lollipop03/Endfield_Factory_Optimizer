@@ -254,8 +254,13 @@ private:
                                                                    RouterWorkspace* workspace = nullptr) const;
 
     void rebuildNetIndicesUnlocked();
+    void rebuildStaticNodeMetaUnlocked();
     void refreshStateUnlocked();
     void updateBestStatesUnlocked(const LayoutState& candidate);
+    [[nodiscard]] bool isNodePoweredFast(const FacilityNode& node,
+                                           const std::vector<FacilityNode>& nodes) const noexcept;
+    [[nodiscard]] int calcPowerPenaltyFast(const std::vector<FacilityNode>& nodes) const noexcept;
+    [[nodiscard]] int calcSingleValleyIOPenalty(const FacilityNode& node) const noexcept;
 
     std::vector<FacilityNode> initialState_;
     std::vector<FacilityNode> pendingSnapshot_;
@@ -263,6 +268,16 @@ private:
     std::vector<std::pair<int, int>> mappedNetIndices_;
     std::vector<TransportKind> mappedNetTransports_;
     std::vector<std::vector<int>> nodeIdxToNets_;
+
+    // Precomputed topology/catalog metadata (rebuilt only on topology/pin/config sync, read-only in SA).
+    std::vector<int> movableIndices_;
+    std::vector<int> pylonIndices_;
+    std::vector<int> nodePowerReach_;
+    std::vector<uint8_t> nodeConsumesPower_;
+    std::vector<uint8_t> nodeIsLoaderOrUnloader_;
+    std::vector<uint8_t> nodeIsWolongIOMember_;
+    int staticRegionPenalty_ = 0;
+    bool hasConduitNets_ = false;
 
     mutable PortPairCache portCache_;
     mutable RouteCache routeCache_;

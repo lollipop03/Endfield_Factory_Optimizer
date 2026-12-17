@@ -211,6 +211,71 @@ int CompactorSA::calcPowerPenalty(const std::vector<FacilityNode>& nodes) const 
     return OptimizerGeometry::calcPowerPenalty(nodes, ioLineConfig);
 }
 
+bool CompactorSA::isNodePoweredFast(const FacilityNode& node,
+                                      const std::vector<FacilityNode>& nodes) const noexcept {
+    const int nx0 = node.x;
+    const int ny0 = node.y;
+    const int nx1 = node.x + node.getW();
+    const int ny1 = node.y + node.getH();
+    for (int pIdx : pylonIndices_) {
+        const auto& pylon = nodes[pIdx];
+        const int reach = nodePowerReach_[pIdx];
+        if (nx0 < pylon.x + pylon.getW() + reach &&
+            nx1 > pylon.x - reach &&
+            ny0 < pylon.y + pylon.getH() + reach &&
+            ny1 > pylon.y - reach) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int CompactorSA::calcPowerPenaltyFast(const std::vector<FacilityNode>& nodes) const noexcept {
+    const size_t nCount = nodes.size();
+    if (nCount != nodeConsumesPower_.size() || nCount != nodePowerReach_.size()) {
+        return calcPowerPenalty(nodes);
+    }
+    int violations = 0;
+    for (size_t i = 0; i < nCount; ++i) {
+        if (!nodeConsumesPower_[i]) continue;
+        if (!isNodePoweredFast(nodes[i], nodes)) {
+            ++violations;
+        }
+    }
+    return violations;
+}
+
+int CompactorSA::calcSingleValleyIOPenalty(const FacilityNode& node) const noexcept {
+    if (!ioLineConfig || ioLineConfig->isWolong()) return 0;
+    const bool hasNorth = ioLineConfig->northLength() > 0;
+    const bool hasWest = ioLineConfig->westLength() > 0;
+    if (!hasNorth && !hasWest) return 0;
+
+    int minNodePenalty = std::numeric_limits<int>::max();
+    const int longSide = std::max(node.baseW, node.baseH);
+    if (hasNorth) {
+        int p = std::abs(node.y);
+        if (node.getW() < node.getH() || !OptimizerGeometry::isLoaderPortFacingDir(node, 0, 1)) {
+            p += OptimizerGeometry::kInvalidValleyIOOrientationPenalty;
+        }
+        const int maxX = ioLineConfig->northLength() - std::max(node.getW(), longSide);
+        if (node.x < 0) p += -node.x;
+        else if (node.x > maxX) p += (node.x - maxX);
+        minNodePenalty = std::min(minNodePenalty, p);
+    }
+    if (hasWest) {
+        int p = std::abs(node.x);
+        if (node.getH() < node.getW() || !OptimizerGeometry::isLoaderPortFacingDir(node, 1, 0)) {
+            p += OptimizerGeometry::kInvalidValleyIOOrientationPenalty;
+        }
+        const int maxY = ioLineConfig->westLength() - std::max(node.getH(), longSide);
+        if (node.y < 0) p += -node.y;
+        else if (node.y > maxY) p += (node.y - maxY);
+        minNodePenalty = std::min(minNodePenalty, p);
+    }
+    return (minNodePenalty == std::numeric_limits<int>::max()) ? 0 : minNodePenalty;
+}
+
 int CompactorSA::calcIOLinePenalty() const {
     return calcIOLinePenalty(currentState.nodes);
 }

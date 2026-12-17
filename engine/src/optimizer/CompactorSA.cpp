@@ -44,7 +44,63 @@ void CompactorSA::rebuildNetIndicesUnlocked() {
         std::lock_guard<std::mutex> lock(routeCacheMutex_);
         routeCache_.clear();
     }
+    rebuildStaticNodeMetaUnlocked();
     stWorkerSynced_ = false;
+}
+
+void CompactorSA::rebuildStaticNodeMetaUnlocked() {
+    const size_t nCount = currentState.nodes.size();
+    movableIndices_.clear();
+    movableIndices_.reserve(nCount);
+    pylonIndices_.clear();
+    nodePowerReach_.assign(nCount, 0);
+    nodeConsumesPower_.assign(nCount, 0);
+    nodeIsLoaderOrUnloader_.assign(nCount, 0);
+    nodeIsWolongIOMember_.assign(nCount, 0);
+
+    const auto& gd = GameData::instance();
+    const bool isWolong = (ioLineConfig != nullptr && ioLineConfig->isWolong());
+
+    for (size_t i = 0; i < nCount; ++i) {
+        const auto& n = currentState.nodes[i];
+        if (!n.pinned) {
+            movableIndices_.push_back(static_cast<int>(i));
+        }
+
+        const int reach = OptimizerGeometry::getNodePowerSupplyReach(n);
+        nodePowerReach_[i] = reach;
+        if (reach > 0) {
+            pylonIndices_.push_back(static_cast<int>(i));
+        } else if (!OptimizerGeometry::isExteriorWaterExtractor(n, ioLineConfig)) {
+            const auto* ft = gd.getFacilityType(n.typeId);
+            if (ft && ft->powerConsumption > 0) {
+                nodeConsumesPower_[i] = 1;
+            }
+        }
+
+        const bool isLoader = isLoaderOrUnloaderType(n.typeId);
+        nodeIsLoaderOrUnloader_[i] = isLoader ? 1 : 0;
+        if (isWolong &&
+            (isDepotBusType(n.typeId) || isLoader || isExternalFluidExtractorType(n.typeId))) {
+            nodeIsWolongIOMember_[i] = 1;
+        }
+    }
+
+    hasConduitNets_ = false;
+    if (nets != nullptr) {
+        for (size_t netIdx = 0; netIdx < mappedNetTransports_.size(); ++netIdx) {
+            if (mappedNetTransports_[netIdx] != TransportKind::UndergroundConduit) continue;
+            hasConduitNets_ = true;
+            if (netIdx < mappedNetIndices_.size()) {
+                const int sIdx = mappedNetIndices_[netIdx].first;
+                const int dIdx = mappedNetIndices_[netIdx].second;
+                if (sIdx >= 0 && sIdx < static_cast<int>(nCount)) nodeIsWolongIOMember_[sIdx] = 1;
+                if (dIdx >= 0 && dIdx < static_cast<int>(nCount)) nodeIsWolongIOMember_[dIdx] = 1;
+            }
+        }
+    }
+
+    staticRegionPenalty_ = OptimizerGeometry::calcRegionFacilityPenalty(currentState.nodes, ioLineConfig);
 }
 
 void CompactorSA::rebuildNetIndices() {
@@ -224,11 +280,16 @@ bool CompactorSA::hasBestValidState() const {
 void CompactorSA::syncState(const std::vector<FacilityNode>& externalNodes, const std::vector<RoutedNet>& routedNets) {
     std::unique_lock<std::shared_mutex> lock(stateMutex_);
     bool topologyChanged = (externalNodes.size() != currentState.nodes.size());
+    bool pinnedChanged = false;
     if (!topologyChanged) {
         for (size_t i = 0; i < externalNodes.size(); ++i) {
-            if (externalNodes[i].id != currentState.nodes[i].id) {
+            if (externalNodes[i].id != currentState.nodes[i].id ||
+                externalNodes[i].typeId != currentState.nodes[i].typeId) {
                 topologyChanged = true;
                 break;
+            }
+            if (externalNodes[i].pinned != currentState.nodes[i].pinned) {
+                pinnedChanged = true;
             }
         }
     }
@@ -236,6 +297,8 @@ void CompactorSA::syncState(const std::vector<FacilityNode>& externalNodes, cons
     currentState.routing = routedNets;
     if (topologyChanged) {
         rebuildNetIndicesUnlocked();
+    } else if (pinnedChanged) {
+        rebuildStaticNodeMetaUnlocked();
     }
     
     // Basic stats from nodes - all return int now

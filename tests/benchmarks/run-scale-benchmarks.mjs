@@ -163,6 +163,10 @@ function main() {
       const thresholds = {
         ...rawThresholds,
         timeLimitMs: Math.round(rawThresholds.timeLimitMs * timeScale),
+        maxMedianTimeMs:
+          rawThresholds.maxMedianTimeMs !== undefined
+            ? Math.round(rawThresholds.maxMedianTimeMs * timeScale)
+            : undefined,
       };
       const trialRuns = [];
 
@@ -267,6 +271,8 @@ function main() {
       const maxElapsedMs = Math.max(...trialRuns.map((r) => r.elapsedMs));
       const medianAreaOk =
         thresholds.maxMedianArea === undefined || medianArea <= thresholds.maxMedianArea;
+      const medianTimeOk =
+        thresholds.maxMedianTimeMs === undefined || medianElapsedMs <= thresholds.maxMedianTimeMs;
 
       const passed =
         validRuns.length === trialRuns.length &&
@@ -274,6 +280,7 @@ function main() {
         allPinsOk &&
         allBoxesOk &&
         allTimesOk &&
+        medianTimeOk &&
         medianAreaOk;
       if (!passed && required) hardFailures++;
 
@@ -282,6 +289,9 @@ function main() {
         if (trialRuns[i].reasons.length > 0) {
           reasons.push(trials > 1 ? `t${i + 1}:${trialRuns[i].reasons.join(',')}` : trialRuns[i].reasons.join('; '));
         }
+      }
+      if (!medianTimeOk) {
+        reasons.push(`medTime ${medianElapsedMs}ms > ${thresholds.maxMedianTimeMs}ms`);
       }
       if (!medianAreaOk && Number.isFinite(medianArea)) {
         reasons.push(`medArea ${medianArea} > ${thresholds.maxMedianArea}`);

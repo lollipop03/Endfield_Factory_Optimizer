@@ -283,6 +283,190 @@ inline bool evaluateUndergroundConduitNet(const std::vector<LogicNet>& nets,
     return true;
 }
 
+struct ExploredBBox {
+    int minX = 0;
+    int minY = 0;
+    int maxX = -1;
+    int maxY = -1;
+    bool valid = false;
+
+    void expand(int x, int y) noexcept {
+        if (!valid) {
+            minX = maxX = x;
+            minY = maxY = y;
+            valid = true;
+        } else {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+        }
+    }
+};
+
+template <typename PortT>
+bool tryPatternRouteMultiSourceTarget(const std::vector<CellState>& gridMap,
+                                      int maxW,
+                                      TransportKind netKind,
+                                      float bendWeight,
+                                      const std::vector<PortT>& routableSrcs,
+                                      const std::vector<PortT>& routableDsts,
+                                      RoutedNet& outRoute) {
+    const size_t srcCount = routableSrcs.size();
+    const size_t dstCount = std::min<size_t>(routableDsts.size(), 32);
+    if (srcCount == 0 || dstCount == 0) return false;
+
+    auto cellIdx = [maxW](int x, int y) noexcept { return y * maxW + x; };
+    auto isStraightCellClear = [&](int x, int y, int dir) noexcept {
+        const auto& cell = gridMap[cellIdx(x, y)];
+        return !cell.hasBuilding(netKind) && !cell.hasTurn(netKind) && !hasSameAxisLine(cell, netKind, dir);
+    };
+    auto isTurnCellClear = [&](int x, int y) noexcept {
+        const auto& cell = gridMap[cellIdx(x, y)];
+        return !cell.hasBuilding(netKind) && !cell.hasHorz(netKind) && !cell.hasVert(netKind);
+    };
+
+    int minAnyManhattan = std::numeric_limits<int>::max();
+    bool found0 = false;
+    int best0Dist = std::numeric_limits<int>::max();
+    size_t best0SrcIdx = 0;
+    size_t best0DstIdx = 0;
+
+    bool found1 = false;
+    int best1Dist = std::numeric_limits<int>::max();
+    size_t best1SrcIdx = 0;
+    size_t best1DstIdx = 0;
+    int best1CornerX = 0;
+    int best1CornerY = 0;
+
+    for (size_t i = 0; i < srcCount; ++i) {
+        const auto& s = routableSrcs[i];
+        for (size_t j = 0; j < dstCount; ++j) {
+            const auto& d = routableDsts[j];
+            const int dx = d.exitX - s.exitX;
+            const int dy = d.exitY - s.exitY;
+            const int manhattan = std::abs(dx) + std::abs(dy);
+            if (manhattan < minAnyManhattan) minAnyManhattan = manhattan;
+
+            if (s.dir == d.dir) {
+                const int perp = dx * kDirDy[s.dir] - dy * kDirDx[s.dir];
+                const int proj = dx * kDirDx[s.dir] + dy * kDirDy[s.dir];
+                if (perp == 0 && proj >= 0 && manhattan < best0Dist) {
+                    bool clear = true;
+                    const int stepX = kDirDx[s.dir];
+                    const int stepY = kDirDy[s.dir];
+                    for (int step = 1; step < manhattan; ++step) {
+                        if (!isStraightCellClear(s.exitX + step * stepX, s.exitY + step * stepY, s.dir)) {
+                            clear = false;
+                            break;
+                        }
+                    }
+                    if (clear) {
+                        found0 = true;
+                        best0Dist = manhattan;
+                        best0SrcIdx = i;
+                        best0DstIdx = j;
+                    }
+                }
+            } else if (s.dir != oppositeDir(d.dir)) {
+                const int projSrc = dx * kDirDx[s.dir] + dy * kDirDy[s.dir];
+                const int projDst = dx * kDirDx[d.dir] + dy * kDirDy[d.dir];
+                if (projSrc >= 0 && projDst >= 0 && manhattan < best1Dist) {
+                    const int cornerX = (axisOfDir(s.dir) == 0) ? d.exitX : s.exitX;
+                    const int cornerY = (axisOfDir(s.dir) == 0) ? s.exitY : d.exitY;
+                    if (isTurnCellClear(cornerX, cornerY)) {
+                        bool clear = true;
+                        const int leg1Steps = std::abs(cornerX - s.exitX) + std::abs(cornerY - s.exitY);
+                        const int sxStep = kDirDx[s.dir];
+                        const int syStep = kDirDy[s.dir];
+                        for (int step = 1; step < leg1Steps; ++step) {
+                            if (!isStraightCellClear(s.exitX + step * sxStep, s.exitY + step * syStep, s.dir)) {
+                                clear = false;
+                                break;
+                            }
+                        }
+                        if (clear) {
+                            const int leg2Steps = std::abs(d.exitX - cornerX) + std::abs(d.exitY - cornerY);
+                            const int dxStep = kDirDx[d.dir];
+                            const int dyStep = kDirDy[d.dir];
+                            for (int step = 1; step < leg2Steps; ++step) {
+                                if (!isStraightCellClear(cornerX + step * dxStep, cornerY + step * dyStep, d.dir)) {
+                                    clear = false;
+                                    break;
+                                }
+                            }
+                        }
+                        if (clear) {
+                            found1 = true;
+                            best1Dist = manhattan;
+                            best1SrcIdx = i;
+                            best1DstIdx = j;
+                            best1CornerX = cornerX;
+                            best1CornerY = cornerY;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (!found0 && !found1) return false;
+
+    const float cost0 = found0 ? static_cast<float>(best0Dist) : std::numeric_limits<float>::infinity();
+    const float cost1 = found1 ? (static_cast<float>(best1Dist) + bendWeight) : std::numeric_limits<float>::infinity();
+    const float twoBendFloor = static_cast<float>(minAnyManhattan) + 2.0f * bendWeight;
+    if (std::min(cost0, cost1) > twoBendFloor) {
+        return false;
+    }
+
+    if (cost0 <= cost1) {
+        const auto& s = routableSrcs[best0SrcIdx];
+        const auto& d = routableDsts[best0DstIdx];
+        outRoute.path.clear();
+        outRoute.path.reserve(static_cast<size_t>(best0Dist) + 3);
+        outRoute.path.push_back(s.port);
+        const int stepX = kDirDx[s.dir];
+        const int stepY = kDirDy[s.dir];
+        for (int step = 0; step <= best0Dist; ++step) {
+            outRoute.path.push_back({s.exitX + step * stepX, s.exitY + step * stepY, 0, 0, netKind});
+        }
+        outRoute.path.push_back(d.port);
+        outRoute.success = true;
+        outRoute.transport = netKind;
+        outRoute.srcPortIdx = s.portIdx;
+        outRoute.dstPortIdx = d.portIdx;
+        outRoute.length = static_cast<int>(outRoute.path.size());
+        outRoute.bends = 0;
+        return true;
+    }
+
+    const auto& s = routableSrcs[best1SrcIdx];
+    const auto& d = routableDsts[best1DstIdx];
+    outRoute.path.clear();
+    outRoute.path.reserve(static_cast<size_t>(best1Dist) + 3);
+    outRoute.path.push_back(s.port);
+    const int leg1Steps = std::abs(best1CornerX - s.exitX) + std::abs(best1CornerY - s.exitY);
+    const int sxStep = kDirDx[s.dir];
+    const int syStep = kDirDy[s.dir];
+    for (int step = 0; step <= leg1Steps; ++step) {
+        outRoute.path.push_back({s.exitX + step * sxStep, s.exitY + step * syStep, 0, 0, netKind});
+    }
+    const int leg2Steps = std::abs(d.exitX - best1CornerX) + std::abs(d.exitY - best1CornerY);
+    const int dxStep = kDirDx[d.dir];
+    const int dyStep = kDirDy[d.dir];
+    for (int step = 1; step <= leg2Steps; ++step) {
+        outRoute.path.push_back({best1CornerX + step * dxStep, best1CornerY + step * dyStep, 0, 0, netKind});
+    }
+    outRoute.path.push_back(d.port);
+    outRoute.success = true;
+    outRoute.transport = netKind;
+    outRoute.srcPortIdx = s.portIdx;
+    outRoute.dstPortIdx = d.portIdx;
+    outRoute.length = static_cast<int>(outRoute.path.size());
+    outRoute.bends = 1;
+    return true;
+}
+
 template <typename PortT>
 bool runMultiSourceTargetAStar(RouterWorkspace& ws,
                                const std::vector<CellState>& gridMap,
@@ -291,8 +475,19 @@ bool runMultiSourceTargetAStar(RouterWorkspace& ws,
                                float bendWeight,
                                const std::vector<PortT>& routableSrcs,
                                const std::vector<PortT>& routableDsts,
-                               RoutedNet& outRoute) {
+                               RoutedNet& outRoute,
+                               uint32_t maxExpansions = 0,
+                               ExploredBBox* outExploredBBox = nullptr,
+                               bool* outHitCap = nullptr,
+                               bool* outBlockedByRouteOccupancy = nullptr) {
+    if (outHitCap) *outHitCap = false;
+    if (outExploredBBox) *outExploredBBox = ExploredBBox{};
+    if (outBlockedByRouteOccupancy) *outBlockedByRouteOccupancy = false;
     if (routableSrcs.empty() || routableDsts.empty()) return false;
+
+    if (tryPatternRouteMultiSourceTarget(gridMap, maxW, netKind, bendWeight, routableSrcs, routableDsts, outRoute)) {
+        return true;
+    }
 
     auto cellIdx = [maxW](int x, int y) noexcept { return y * maxW + x; };
     auto stateIdx = [maxW](int x, int y, int dir) noexcept { return ((y * maxW + x) << 2) | dir; };
@@ -301,6 +496,12 @@ bool runMultiSourceTargetAStar(RouterWorkspace& ws,
     const uint32_t gGen = ws.nextGoalGen();
 
     bool dstAllowsTurn[32] = {};
+    int grpMinX[4] = {0, 0, 0, 0};
+    int grpMaxX[4] = {0, 0, 0, 0};
+    int grpMinY[4] = {0, 0, 0, 0};
+    int grpMaxY[4] = {0, 0, 0, 0};
+    bool grpHas[4] = {false, false, false, false};
+
     for (size_t j = 0; j < dstCount; ++j) {
         const auto& d = routableDsts[j];
         const int cIdx = cellIdx(d.exitX, d.exitY);
@@ -311,125 +512,357 @@ bool runMultiSourceTargetAStar(RouterWorkspace& ws,
         ws.goalMask[cIdx] |= (1u << j);
         const auto& endCell = gridMap[cIdx];
         dstAllowsTurn[j] = !endCell.hasHorz(netKind) && !endCell.hasVert(netKind);
+
+        const int gd = d.dir & 3;
+        if (!grpHas[gd]) {
+            grpHas[gd] = true;
+            grpMinX[gd] = grpMaxX[gd] = d.exitX;
+            grpMinY[gd] = grpMaxY[gd] = d.exitY;
+        } else {
+            if (d.exitX < grpMinX[gd]) grpMinX[gd] = d.exitX;
+            if (d.exitX > grpMaxX[gd]) grpMaxX[gd] = d.exitX;
+            if (d.exitY < grpMinY[gd]) grpMinY[gd] = d.exitY;
+            if (d.exitY > grpMaxY[gd]) grpMaxY[gd] = d.exitY;
+        }
     }
 
+    const bool useGroupedH = (dstCount > 2);
+    auto calcGroupMinBends = [&](int x, int y, int dir, int ddir) noexcept -> int {
+        if (dir == ddir) {
+            if (dir == 0) return (y >= grpMinY[ddir] && y <= grpMaxY[ddir] && grpMaxX[ddir] >= x) ? 0 : 2;
+            if (dir == 1) return (y >= grpMinY[ddir] && y <= grpMaxY[ddir] && grpMinX[ddir] <= x) ? 0 : 2;
+            if (dir == 2) return (x >= grpMinX[ddir] && x <= grpMaxX[ddir] && grpMaxY[ddir] >= y) ? 0 : 2;
+            return (x >= grpMinX[ddir] && x <= grpMaxX[ddir] && grpMinY[ddir] <= y) ? 0 : 2;
+        }
+        if (dir == oppositeDir(ddir)) return 2;
+        const int maxProjCur = (dir == 0) ? (grpMaxX[ddir] - x)
+                             : (dir == 1) ? (x - grpMinX[ddir])
+                             : (dir == 2) ? (grpMaxY[ddir] - y)
+                                          : (y - grpMinY[ddir]);
+        const int maxProjDst = (ddir == 0) ? (grpMaxX[ddir] - x)
+                             : (ddir == 1) ? (x - grpMinX[ddir])
+                             : (ddir == 2) ? (grpMaxY[ddir] - y)
+                                           : (y - grpMinY[ddir]);
+        return (maxProjCur >= 0 && maxProjDst >= 0) ? 1 : 3;
+    };
+
+    auto calcMultiHInt = [&](int x, int y, int dir, int32_t bw) noexcept -> int32_t {
+        int32_t bestH = std::numeric_limits<int32_t>::max();
+        if (!useGroupedH) {
+            for (size_t j = 0; j < dstCount; ++j) {
+                const auto& d = routableDsts[j];
+                const int32_t manhattan = std::abs(d.exitX - x) + std::abs(d.exitY - y);
+                const int32_t h = (bw <= 0)
+                    ? manhattan
+                    : (manhattan + static_cast<int32_t>(calcMinRemainingBends(x, y, dir, d.exitX, d.exitY, d.dir)) * bw);
+                if (h < bestH) bestH = h;
+            }
+            return bestH;
+        }
+        for (int ddir = 0; ddir < 4; ++ddir) {
+            if (!grpHas[ddir]) continue;
+            const int dxBox = (x < grpMinX[ddir]) ? (grpMinX[ddir] - x) : (x > grpMaxX[ddir] ? (x - grpMaxX[ddir]) : 0);
+            const int dyBox = (y < grpMinY[ddir]) ? (grpMinY[ddir] - y) : (y > grpMaxY[ddir] ? (y - grpMaxY[ddir]) : 0);
+            const int32_t manhattan = dxBox + dyBox;
+            const int32_t h = (bw <= 0) ? manhattan : (manhattan + calcGroupMinBends(x, y, dir, ddir) * bw);
+            if (h < bestH) bestH = h;
+        }
+        return bestH;
+    };
+
     auto calcMultiH = [&](int x, int y, int dir) noexcept -> float {
+        if (!useGroupedH) {
+            float bestH = std::numeric_limits<float>::infinity();
+            for (size_t j = 0; j < dstCount; ++j) {
+                const auto& d = routableDsts[j];
+                const float h = calcBendHeuristic(x, y, dir, d.exitX, d.exitY, d.dir, bendWeight);
+                if (h < bestH) bestH = h;
+            }
+            return bestH;
+        }
         float bestH = std::numeric_limits<float>::infinity();
-        for (size_t j = 0; j < dstCount; ++j) {
-            const auto& d = routableDsts[j];
-            const float h = calcBendHeuristic(x, y, dir, d.exitX, d.exitY, d.dir, bendWeight);
+        for (int ddir = 0; ddir < 4; ++ddir) {
+            if (!grpHas[ddir]) continue;
+            const int dxBox = (x < grpMinX[ddir]) ? (grpMinX[ddir] - x) : (x > grpMaxX[ddir] ? (x - grpMaxX[ddir]) : 0);
+            const int dyBox = (y < grpMinY[ddir]) ? (grpMinY[ddir] - y) : (y > grpMaxY[ddir] ? (y - grpMaxY[ddir]) : 0);
+            const float manhattan = static_cast<float>(dxBox + dyBox);
+            const float h = (bendWeight <= 0.0f)
+                ? manhattan
+                : (manhattan + static_cast<float>(calcGroupMinBends(x, y, dir, ddir)) * bendWeight);
             if (h < bestH) bestH = h;
         }
         return bestH;
     };
 
     const uint32_t gen = ws.nextSearchGen();
-    auto& openHeap = ws.openHeap;
-    openHeap.clear();
     auto& visitGen = ws.visitGen;
-    auto& costSoFar = ws.costSoFar;
     auto& parentState = ws.parentState;
 
-    for (size_t i = 0; i < routableSrcs.size(); ++i) {
-        const auto& s = routableSrcs[i];
-        const int sState = stateIdx(s.exitX, s.exitY, s.dir);
-        if (visitGen[sState] == gen) continue;
-        visitGen[sState] = gen;
-        costSoFar[sState] = 0.0f;
-        parentState[sState] = -(static_cast<int>(i) + 2); // Encodes source index i
-        const float h = calcMultiH(s.exitX, s.exitY, s.dir);
-        openHeap.push_back({s.exitX, s.exitY, s.dir, 0.0f, h});
-    }
-    constexpr OpenNodeGreater heapCmp{};
-    std::make_heap(openHeap.begin(), openHeap.end(), heapCmp);
-
     bool found = false;
+    bool sawRouteBlock = false;
     int bestEndState = -1;
     int bestDstPos = -1;
-    float bestGoalCost = std::numeric_limits<float>::infinity();
 
-    while (!openHeap.empty()) {
-        std::pop_heap(openHeap.begin(), openHeap.end(), heapCmp);
-        const AStarOpenNode current = openHeap.back();
-        openHeap.pop_back();
+    const bool useIntBuckets = (bendWeight >= 0.0f && bendWeight <= 1000.0f && bendWeight == std::floor(bendWeight));
+    if (useIntBuckets) {
+        const int32_t bw = static_cast<int32_t>(bendWeight);
+        int32_t ringSize = 16;
+        const int32_t minRing = 4 * bw + 8;
+        while (ringSize < minRing) ringSize <<= 1;
+        const int32_t ringMask = ringSize - 1;
 
-        if (current.f >= bestGoalCost) {
-            break;
+        if (static_cast<int32_t>(ws.fBuckets.size()) < ringSize) {
+            ws.fBuckets.resize(static_cast<size_t>(ringSize));
+        }
+        for (int32_t b = 0; b < ringSize; ++b) {
+            ws.fBuckets[b].clear();
         }
 
-        const int curState = stateIdx(current.x, current.y, current.dir);
-        if (visitGen[curState] == gen && current.g > costSoFar[curState]) continue;
-        ws.lastExpandedNodes++;
+        auto& costSoFarInt = ws.costSoFarInt;
+        int32_t curF = std::numeric_limits<int32_t>::max();
+        int32_t nonEmpty = 0;
 
-        const int curCellIdx = cellIdx(current.x, current.y);
-        if (ws.goalStamp[curCellIdx] == gGen) {
-            uint32_t mask = ws.goalMask[curCellIdx];
-            bool straightGoalReached = false;
-            while (mask != 0) {
-                const int j = ctz32(mask);
-                mask &= (mask - 1u);
-                const auto& d = routableDsts[j];
+        for (size_t i = 0; i < routableSrcs.size(); ++i) {
+            const auto& s = routableSrcs[i];
+            const int sState = stateIdx(s.exitX, s.exitY, s.dir);
+            if (visitGen[sState] == gen) continue;
+            visitGen[sState] = gen;
+            costSoFarInt[sState] = 0;
+            parentState[sState] = -(static_cast<int>(i) + 2);
+            const int32_t f = calcMultiHInt(s.exitX, s.exitY, s.dir, bw);
+            ws.fBuckets[f & ringMask].push_back({sState, 0});
+            ++nonEmpty;
+            if (f < curF) curF = f;
+        }
 
-                float candCost = std::numeric_limits<float>::infinity();
-                bool isStraight = false;
-                if (current.dir == d.dir) {
-                    candCost = current.g;
-                    isStraight = true;
-                } else if (current.dir != oppositeDir(d.dir) && dstAllowsTurn[j]) {
-                    candCost = current.g + bendWeight;
+        int32_t bestGoalCostInt = std::numeric_limits<int32_t>::max();
+        const int cellDelta[4] = {1, -1, maxW, -maxW};
+        uint32_t localExpanded = 0;
+
+        while (nonEmpty > 0) {
+            auto& bucket = ws.fBuckets[curF & ringMask];
+            if (bucket.empty()) {
+                ++curF;
+                continue;
+            }
+            if (curF >= bestGoalCostInt) {
+                break;
+            }
+            const auto entry = bucket.back();
+            bucket.pop_back();
+            --nonEmpty;
+
+            const int curState = entry.first;
+            const int32_t curG = entry.second;
+            if (curG > costSoFarInt[curState]) continue;
+
+            if (maxExpansions > 0 && localExpanded >= maxExpansions) {
+                if (outHitCap) *outHitCap = true;
+                if (outBlockedByRouteOccupancy) *outBlockedByRouteOccupancy = sawRouteBlock;
+                return false;
+            }
+            ++localExpanded;
+            ws.lastExpandedNodes++;
+
+            const int curCellIdx = curState >> 2;
+            const int curDir = curState & 3;
+            const int curX = curCellIdx % maxW;
+            const int curY = curCellIdx / maxW;
+            if (outExploredBBox) outExploredBBox->expand(curX, curY);
+
+            if (ws.goalStamp[curCellIdx] == gGen) {
+                uint32_t mask = ws.goalMask[curCellIdx];
+                bool straightGoalReached = false;
+                while (mask != 0) {
+                    const int j = ctz32(mask);
+                    mask &= (mask - 1u);
+                    const auto& d = routableDsts[j];
+
+                    int32_t candCost = std::numeric_limits<int32_t>::max();
+                    bool isStraight = false;
+                    if (curDir == d.dir) {
+                        candCost = curG;
+                        isStraight = true;
+                    } else if (curDir != oppositeDir(d.dir)) {
+                        if (dstAllowsTurn[j]) {
+                            candCost = curG + bw;
+                        } else {
+                            sawRouteBlock = true;
+                        }
+                    }
+
+                    if (candCost < bestGoalCostInt) {
+                        if (curG == 0 || !pathRevisitsCell(parentState, curState, maxW, curX, curY)) {
+                            bestGoalCostInt = candCost;
+                            bestEndState = curState;
+                            bestDstPos = j;
+                            found = true;
+                            if (isStraight) straightGoalReached = true;
+                        }
+                    }
+                }
+                if (straightGoalReached || dstCount == 1) {
+                    continue;
+                }
+            }
+
+            const auto& currentCell = gridMap[curCellIdx];
+            const bool canTurnHere = !currentCell.hasHorz(netKind) && !currentCell.hasVert(netKind);
+            const int oppDir = oppositeDir(curDir);
+
+            for (int nextDir = 0; nextDir < 4; ++nextDir) {
+                if (nextDir == oppDir) continue;
+                const int nx = curX + kDirDx[nextDir];
+                const int ny = curY + kDirDy[nextDir];
+                if (nx < 0 || nx >= maxW || ny < 0 || ny >= maxH) continue;
+
+                const bool isTurn = (nextDir != curDir);
+                if (isTurn && !canTurnHere) continue;
+
+                const int nextCellIdx = curCellIdx + cellDelta[nextDir];
+                const auto& nextCell = gridMap[nextCellIdx];
+                if (nextCell.hasBuilding(netKind)) {
+                    continue;
+                }
+                if (nextCell.hasTurn(netKind) || hasSameAxisLine(nextCell, netKind, nextDir)) {
+                    sawRouteBlock = true;
+                    continue;
                 }
 
-                if (candCost < bestGoalCost) {
-                    if (current.g == 0.0f || !pathRevisitsCell(parentState, curState, maxW, current.x, current.y)) {
-                        bestGoalCost = candCost;
-                        bestEndState = curState;
-                        bestDstPos = j;
-                        found = true;
-                        if (isStraight) straightGoalReached = true;
+                const int32_t newCost = curG + (isTurn ? (1 + bw) : 1);
+                const int nextState = (nextCellIdx << 2) | nextDir;
+                if (visitGen[nextState] != gen || newCost < costSoFarInt[nextState]) {
+                    visitGen[nextState] = gen;
+                    costSoFarInt[nextState] = newCost;
+                    parentState[nextState] = curState;
+                    const int32_t nextF = newCost + calcMultiHInt(nx, ny, nextDir, bw);
+                    if (nextF < bestGoalCostInt) {
+                        ws.fBuckets[nextF & ringMask].push_back({nextState, newCost});
+                        ++nonEmpty;
                     }
                 }
             }
-            if (straightGoalReached || dstCount == 1) {
-                continue;
-            }
         }
+    } else {
+        auto& openHeap = ws.openHeap;
+        openHeap.clear();
+        auto& costSoFar = ws.costSoFar;
 
-        const auto& currentCell = gridMap[curCellIdx];
-        const bool canTurnHere = !currentCell.hasHorz(netKind) && !currentCell.hasVert(netKind);
+        for (size_t i = 0; i < routableSrcs.size(); ++i) {
+            const auto& s = routableSrcs[i];
+            const int sState = stateIdx(s.exitX, s.exitY, s.dir);
+            if (visitGen[sState] == gen) continue;
+            visitGen[sState] = gen;
+            costSoFar[sState] = 0.0f;
+            parentState[sState] = -(static_cast<int>(i) + 2); // Encodes source index i
+            const float h = calcMultiH(s.exitX, s.exitY, s.dir);
+            openHeap.push_back({s.exitX, s.exitY, s.dir, 0.0f, h});
+        }
+        constexpr OpenNodeGreater heapCmp{};
+        std::make_heap(openHeap.begin(), openHeap.end(), heapCmp);
 
-        for (int nextDir = 0; nextDir < 4; ++nextDir) {
-            if (nextDir == oppositeDir(current.dir)) continue;
+        float bestGoalCost = std::numeric_limits<float>::infinity();
+        uint32_t localExpanded = 0;
 
-            const int nx = current.x + kDirDx[nextDir];
-            const int ny = current.y + kDirDy[nextDir];
-            if (nx < 0 || nx >= maxW || ny < 0 || ny >= maxH) continue;
+        while (!openHeap.empty()) {
+            std::pop_heap(openHeap.begin(), openHeap.end(), heapCmp);
+            const AStarOpenNode current = openHeap.back();
+            openHeap.pop_back();
 
-            const bool isTurn = (nextDir != current.dir);
-            if (isTurn && !canTurnHere) continue;
+            if (current.f >= bestGoalCost) {
+                break;
+            }
 
-            const auto& nextCell = gridMap[cellIdx(nx, ny)];
-            if (nextCell.hasBuilding(netKind)) continue;
-            if (nextCell.hasTurn(netKind)) continue;
-            if (hasSameAxisLine(nextCell, netKind, nextDir)) continue;
+            const int curState = stateIdx(current.x, current.y, current.dir);
+            if (visitGen[curState] == gen && current.g > costSoFar[curState]) continue;
+            if (maxExpansions > 0 && localExpanded >= maxExpansions) {
+                if (outHitCap) *outHitCap = true;
+                if (outBlockedByRouteOccupancy) *outBlockedByRouteOccupancy = sawRouteBlock;
+                return false;
+            }
+            ++localExpanded;
+            ws.lastExpandedNodes++;
+            if (outExploredBBox) outExploredBBox->expand(current.x, current.y);
 
-            const float addedCost = isTurn ? (1.0f + bendWeight) : 1.0f;
-            const float newCost = current.g + addedCost;
-            const int nextState = stateIdx(nx, ny, nextDir);
-            if (visitGen[nextState] != gen || newCost < costSoFar[nextState]) {
-                visitGen[nextState] = gen;
-                costSoFar[nextState] = newCost;
-                parentState[nextState] = curState;
-                const float h = calcMultiH(nx, ny, nextDir);
-                const float nextF = newCost + h;
-                if (nextF < bestGoalCost) {
-                    openHeap.push_back({nx, ny, nextDir, newCost, nextF});
-                    std::push_heap(openHeap.begin(), openHeap.end(), heapCmp);
+            const int curCellIdx = cellIdx(current.x, current.y);
+            if (ws.goalStamp[curCellIdx] == gGen) {
+                uint32_t mask = ws.goalMask[curCellIdx];
+                bool straightGoalReached = false;
+                while (mask != 0) {
+                    const int j = ctz32(mask);
+                    mask &= (mask - 1u);
+                    const auto& d = routableDsts[j];
+
+                    float candCost = std::numeric_limits<float>::infinity();
+                    bool isStraight = false;
+                    if (current.dir == d.dir) {
+                        candCost = current.g;
+                        isStraight = true;
+                    } else if (current.dir != oppositeDir(d.dir)) {
+                        if (dstAllowsTurn[j]) {
+                            candCost = current.g + bendWeight;
+                        } else {
+                            sawRouteBlock = true;
+                        }
+                    }
+
+                    if (candCost < bestGoalCost) {
+                        if (current.g == 0.0f || !pathRevisitsCell(parentState, curState, maxW, current.x, current.y)) {
+                            bestGoalCost = candCost;
+                            bestEndState = curState;
+                            bestDstPos = j;
+                            found = true;
+                            if (isStraight) straightGoalReached = true;
+                        }
+                    }
+                }
+                if (straightGoalReached || dstCount == 1) {
+                    continue;
+                }
+            }
+
+            const auto& currentCell = gridMap[curCellIdx];
+            const bool canTurnHere = !currentCell.hasHorz(netKind) && !currentCell.hasVert(netKind);
+
+            for (int nextDir = 0; nextDir < 4; ++nextDir) {
+                if (nextDir == oppositeDir(current.dir)) continue;
+
+                const int nx = current.x + kDirDx[nextDir];
+                const int ny = current.y + kDirDy[nextDir];
+                if (nx < 0 || nx >= maxW || ny < 0 || ny >= maxH) continue;
+
+                const bool isTurn = (nextDir != current.dir);
+                if (isTurn && !canTurnHere) continue;
+
+                const auto& nextCell = gridMap[cellIdx(nx, ny)];
+                if (nextCell.hasBuilding(netKind)) continue;
+                if (nextCell.hasTurn(netKind) || hasSameAxisLine(nextCell, netKind, nextDir)) {
+                    sawRouteBlock = true;
+                    continue;
+                }
+
+                const float addedCost = isTurn ? (1.0f + bendWeight) : 1.0f;
+                const float newCost = current.g + addedCost;
+                const int nextState = stateIdx(nx, ny, nextDir);
+                if (visitGen[nextState] != gen || newCost < costSoFar[nextState]) {
+                    visitGen[nextState] = gen;
+                    costSoFar[nextState] = newCost;
+                    parentState[nextState] = curState;
+                    const float h = calcMultiH(nx, ny, nextDir);
+                    const float nextF = newCost + h;
+                    if (nextF < bestGoalCost) {
+                        openHeap.push_back({nx, ny, nextDir, newCost, nextF});
+                        std::push_heap(openHeap.begin(), openHeap.end(), heapCmp);
+                    }
                 }
             }
         }
     }
 
-    if (!found || bestDstPos < 0) return false;
+    if (!found || bestDstPos < 0) {
+        if (outBlockedByRouteOccupancy) *outBlockedByRouteOccupancy = sawRouteBlock;
+        return false;
+    }
 
     const auto& winDst = routableDsts[bestDstPos];
     std::vector<Port> path;

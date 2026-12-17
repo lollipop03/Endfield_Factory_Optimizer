@@ -102,16 +102,8 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
     FixedOutlineGrid localGrid = hasGrid ? FixedOutlineGrid(gridW, gridH) : FixedOutlineGrid();
 
     const int n = static_cast<int>(state.nodes.size());
-    if (n == 0) return false;
-
-    std::vector<int> movable;
-    movable.reserve(state.nodes.size());
-    for (int i = 0; i < n; ++i) {
-        if (!state.nodes[i].pinned) {
-            movable.push_back(i);
-        }
-    }
-    if (movable.empty()) return false;
+    if (n == 0 || movableIndices_.empty()) return false;
+    const auto& movable = movableIndices_;
 
     // Ensure worker's incremental router is synchronized with current pre-move layout state.
     RouterOptions routerOpts;
@@ -322,13 +314,148 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
     }
 
     int nextOverlap = state.curOverlap - oldOverlapA + newOverlapA - oldOverlapB + newOverlapB;
-    int nextOOB = hasGrid ? localGrid.calcOutOfBoundsPenalty(state.nodes, ioLineConfig) : 0;
-    
-    // Use thread-local portCache from state to avoid data races in MT mode
-    int nextWireLen = calcActiveWireLength(state.nodes, &state.portCache);
-    
-    int nextPower = calcPowerPenalty(state.nodes);
-    int nextIOLine = calcIOLinePenalty(state.nodes, localGrid.width, localGrid.height);
+
+    const bool isWolong = (ioLineConfig != nullptr && ioLineConfig->isWolong());
+    const bool sameGridAsState = (hasGrid && state.gridW == localGrid.width && state.gridH == localGrid.height);
+    int nextOOB = 0;
+    if (sameGridAsState) {
+        auto nodeOOB = [&](const FacilityNode& node) noexcept -> int {
+            if (isWolong && isExternalFluidExtractorType(node.typeId)) return 0;
+            return localGrid.calcOutOfBoundsPenalty(node);
+        };
+        nextOOB = state.curOOB - nodeOOB(oldNodeA) + nodeOOB(state.nodes[idxA]);
+        if (action == 0 && idxA != idxB) {
+            nextOOB += -nodeOOB(oldNodeB) + nodeOOB(state.nodes[idxB]);
+        }
+    } else if (hasGrid) {
+        nextOOB = localGrid.calcOutOfBoundsPenalty(state.nodes, ioLineConfig);
+    }
+
+    int nextWireLen = 0;
+    if (config.useSimplifiedWireLength &&
+        static_cast<int>(nodeIdxToNets_.size()) == n &&
+        mappedNetTransports_.size() == mappedNetIndices_.size()) {
+        auto manhattan = [](const FacilityNode& a, const FacilityNode& b) noexcept -> int {
+            return std::abs(a.x - b.x) + std::abs(a.y - b.y);
+        };
+        int wireDelta = 0;
+        const bool isSwap = (action == 0 && idxA != idxB);
+        for (int netIdx : nodeIdxToNets_[idxA]) {
+            if (mappedNetTransports_[netIdx] == TransportKind::UndergroundConduit) continue;
+            const auto [sIdx, dIdx] = mappedNetIndices_[netIdx];
+            if (isSwap && ((sIdx == idxA && dIdx == idxB) || (sIdx == idxB && dIdx == idxA))) {
+                continue; // Swapping both endpoints preserves |xA-xB| + |yA-yB|.
+            }
+            const int peerIdx = (sIdx == idxA) ? dIdx : sIdx;
+            const auto& peer = state.nodes[peerIdx];
+            wireDelta += manhattan(state.nodes[idxA], peer) - manhattan(oldNodeA, peer);
+        }
+        if (isSwap) {
+            for (int netIdx : nodeIdxToNets_[idxB]) {
+                if (mappedNetTransports_[netIdx] == TransportKind::UndergroundConduit) continue;
+                const auto [sIdx, dIdx] = mappedNetIndices_[netIdx];
+                if ((sIdx == idxA && dIdx == idxB) || (sIdx == idxB && dIdx == idxA)) continue;
+                const int peerIdx = (sIdx == idxB) ? dIdx : sIdx;
+                const auto& peer = state.nodes[peerIdx];
+                wireDelta += manhattan(state.nodes[idxB], peer) - manhattan(oldNodeB, peer);
+            }
+        }
+        nextWireLen = state.curWireLen + wireDelta;
+    } else {
+        // Use thread-local portCache from state to avoid data races in MT mode
+        nextWireLen = calcActiveWireLength(state.nodes, &state.portCache);
+    }
+
+    int nextPower = state.curPowerPenalty;
+    if (static_cast<int>(nodePowerReach_.size()) == n &&
+        static_cast<int>(nodeConsumesPower_.size()) == n) {
+        const bool movedPylon = (nodePowerReach_[idxA] > 0) ||
+                                (action == 0 && idxA != idxB && nodePowerReach_[idxB] > 0);
+        if (movedPylon) {
+            nextPower = calcPowerPenaltyFast(state.nodes);
+        } else {
+            int powerDelta = 0;
+            if (nodeConsumesPower_[idxA]) {
+                const bool wasPowered = isNodePoweredFast(oldNodeA, state.nodes);
+                const bool nowPowered = isNodePoweredFast(state.nodes[idxA], state.nodes);
+                powerDelta += (wasPowered ? 1 : 0) - (nowPowered ? 1 : 0);
+            }
+            if (action == 0 && idxA != idxB && nodeConsumesPower_[idxB]) {
+                const bool wasPowered = isNodePoweredFast(oldNodeB, state.nodes);
+                const bool nowPowered = isNodePoweredFast(state.nodes[idxB], state.nodes);
+                powerDelta += (wasPowered ? 1 : 0) - (nowPowered ? 1 : 0);
+            }
+            nextPower = state.curPowerPenalty + powerDelta;
+        }
+    } else {
+        nextPower = calcPowerPenalty(state.nodes);
+    }
+
+    int nextIOLine = state.curIOLinePenalty;
+    if (!ioLineConfig) {
+        nextIOLine = 0;
+    } else if (!isWolong && !hasConduitNets_ &&
+               static_cast<int>(nodeIsLoaderOrUnloader_.size()) == n) {
+        int ioDelta = 0;
+        if (nodeIsLoaderOrUnloader_[idxA]) {
+            ioDelta += calcSingleValleyIOPenalty(state.nodes[idxA]) - calcSingleValleyIOPenalty(oldNodeA);
+        }
+        if (action == 0 && idxA != idxB && nodeIsLoaderOrUnloader_[idxB]) {
+            ioDelta += calcSingleValleyIOPenalty(state.nodes[idxB]) - calcSingleValleyIOPenalty(oldNodeB);
+        }
+        nextIOLine = state.curIOLinePenalty + ioDelta;
+    } else if (isWolong && sameGridAsState && static_cast<int>(nodeIsWolongIOMember_.size()) == n) {
+        const bool touchesWolongIO = (nodeIsWolongIOMember_[idxA] != 0) ||
+                                     (action == 0 && idxA != idxB && nodeIsWolongIOMember_[idxB] != 0);
+        if (touchesWolongIO) {
+            nextIOLine = calcIOLinePenalty(state.nodes, localGrid.width, localGrid.height);
+        }
+    } else {
+        nextIOLine = calcIOLinePenalty(state.nodes, localGrid.width, localGrid.height);
+    }
+
+    const int64_t baseNextEnergy =
+        static_cast<int64_t>(config.alpha) * nextWireLen +
+        static_cast<int64_t>(config.beta) * nextOverlap +
+        static_cast<int64_t>(config.gamma) * nextOOB +
+        static_cast<int64_t>(config.theta) * nextPower +
+        static_cast<int64_t>(config.iota) * nextIOLine;
+
+    std::uniform_real_distribution<float> prob(0.0f, 1.0f);
+    const float acceptRoll = prob(localRng);
+
+    // Exact lazy Metropolis pre-filter: since routing energy >= 0, if baseNextEnergy alone
+    // fails the Metropolis acceptance test for this roll, no routing outcome can accept it.
+    int64_t maxRoutingBudget = std::numeric_limits<int64_t>::max();
+    if (T > 0.0f && acceptRoll > 0.0f) {
+        const double invScale = 1.0 / (static_cast<double>(T) * PENALTY_SCALE);
+        if (baseNextEnergy > state.energy) {
+            const double baseDelta = static_cast<double>(baseNextEnergy - state.energy);
+            if (static_cast<double>(acceptRoll) >= std::exp(-baseDelta * invScale)) {
+                state.nodes[idxA] = oldNodeA;
+                if (action == 0 && idxA != idxB) state.nodes[idxB] = oldNodeB;
+                invalidatePortCacheForNodeIdx(idxA);
+                if (action == 0 && idxA != idxB) invalidatePortCacheForNodeIdx(idxB);
+                return false;
+            }
+        }
+        const double slack = -static_cast<double>(T) * PENALTY_SCALE * std::log(static_cast<double>(acceptRoll));
+        if (state.energy < std::numeric_limits<int64_t>::max() / 2 && slack < 1e15) {
+            const int64_t maxAcceptTotal = state.energy + static_cast<int64_t>(std::ceil(slack)) + 1;
+            maxRoutingBudget = maxAcceptTotal - baseNextEnergy;
+        }
+    } else if (T <= 0.0f && acceptRoll >= 0.0f) {
+        if (baseNextEnergy > state.energy) {
+            state.nodes[idxA] = oldNodeA;
+            if (action == 0 && idxA != idxB) state.nodes[idxB] = oldNodeB;
+            invalidatePortCacheForNodeIdx(idxA);
+            if (action == 0 && idxA != idxB) invalidatePortCacheForNodeIdx(idxB);
+            return false;
+        }
+        if (state.energy < std::numeric_limits<int64_t>::max() / 2) {
+            maxRoutingBudget = state.energy - baseNextEnergy;
+        }
+    }
 
     int nextUnrouted = 0;
     int nextBends = 0;
@@ -341,7 +468,10 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
         const bool allowFallback = (nextOverlap == 0 && nextOOB == 0);
         const auto incRes = state.incRouter.evaluateMove(state.nodes, *nets,
                                                          changedIndices, oldNodes, changedCount,
-                                                         allowFallback, state.routerWorkspace);
+                                                         allowFallback, state.routerWorkspace,
+                                                         maxRoutingBudget,
+                                                         config.epsilon, config.zeta,
+                                                         /*allowOnlineAStarCap=*/!allowFallback);
         nextUnrouted = incRes.unrouted;
         nextBends = incRes.bends;
     } else if (hasGrid && nets && !nets->empty()) {
@@ -366,19 +496,14 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
         computeRouteMetrics(fallbackRoutes, static_cast<int>(nets->size()), nextUnrouted, nextBends);
     }
 
-    int64_t nextEnergy = (int64_t)config.alpha * nextWireLen + 
-                         (int64_t)config.beta * nextOverlap + 
-                         (int64_t)config.gamma * nextOOB + 
-                         (int64_t)config.epsilon * nextUnrouted + 
-                         (int64_t)config.zeta * nextBends + 
-                         (int64_t)config.theta * nextPower +
-                         (int64_t)config.iota * nextIOLine;
+    int64_t nextEnergy = baseNextEnergy +
+                         static_cast<int64_t>(config.epsilon) * nextUnrouted +
+                         static_cast<int64_t>(config.zeta) * nextBends;
 
     int64_t deltaE = nextEnergy - state.energy;
-    std::uniform_real_distribution<float> prob(0.0f, 1.0f);
-    
+
     bool accepted = false;
-    if (deltaE <= 0 || prob(localRng) < std::exp(-deltaE / (T * PENALTY_SCALE))) {
+    if (deltaE <= 0 || acceptRoll < std::exp(-deltaE / (T * PENALTY_SCALE))) {
         accepted = true;
         if (useIncRouter) {
             state.incRouter.commitPendingMove();
