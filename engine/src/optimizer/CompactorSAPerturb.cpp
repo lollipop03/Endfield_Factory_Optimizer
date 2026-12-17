@@ -316,8 +316,9 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
     int nextOverlap = state.curOverlap - oldOverlapA + newOverlapA - oldOverlapB + newOverlapB;
 
     const bool isWolong = (ioLineConfig != nullptr && ioLineConfig->isWolong());
-    int nextOOB = state.curOOB;
-    if (hasGrid) {
+    const bool sameGridAsState = (hasGrid && state.gridW == localGrid.width && state.gridH == localGrid.height);
+    int nextOOB = 0;
+    if (sameGridAsState) {
         auto nodeOOB = [&](const FacilityNode& node) noexcept -> int {
             if (isWolong && isExternalFluidExtractorType(node.typeId)) return 0;
             return localGrid.calcOutOfBoundsPenalty(node);
@@ -326,8 +327,8 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
         if (action == 0 && idxA != idxB) {
             nextOOB += -nodeOOB(oldNodeB) + nodeOOB(state.nodes[idxB]);
         }
-    } else {
-        nextOOB = 0;
+    } else if (hasGrid) {
+        nextOOB = localGrid.calcOutOfBoundsPenalty(state.nodes, ioLineConfig);
     }
 
     int nextWireLen = 0;
@@ -403,7 +404,7 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
             ioDelta += calcSingleValleyIOPenalty(state.nodes[idxB]) - calcSingleValleyIOPenalty(oldNodeB);
         }
         nextIOLine = state.curIOLinePenalty + ioDelta;
-    } else if (isWolong && static_cast<int>(nodeIsWolongIOMember_.size()) == n) {
+    } else if (isWolong && sameGridAsState && static_cast<int>(nodeIsWolongIOMember_.size()) == n) {
         const bool touchesWolongIO = (nodeIsWolongIOMember_[idxA] != 0) ||
                                      (action == 0 && idxA != idxB && nodeIsWolongIOMember_[idxB] != 0);
         if (touchesWolongIO) {
