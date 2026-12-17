@@ -13,7 +13,7 @@ Factory layout optimizer for **Arknights: Endfield** blueprints, with a WebAssem
 
 ### Web GUI (Emscripten SDK + Node.js 22+)
 ```bash
-npm run build:wasm        # or npm run build:wasm:threads (requires COOP/COEP headers)
+npm run build:wasm:all    # builds ST + pthreads WASM modules (or build:wasm for ST only)
 npm run web:install
 npm run web:dev           # or npm run web:build
 ```
