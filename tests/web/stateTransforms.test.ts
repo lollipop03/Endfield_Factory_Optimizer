@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyLiveFrameToState } from '@/domain/stateTransforms';
+import { applyLiveFrameToState, resolveThreadLimits } from '@/domain/stateTransforms';
 import type { LiveFrame, OptimizerStats, SessionState } from '@/domain/types';
 
 function makeStats(overrides: Partial<OptimizerStats> = {}): OptimizerStats {
@@ -89,5 +89,55 @@ describe('domain/stateTransforms', () => {
     // Input state is not mutated
     expect(prev.nodes[1].x).toBe(8);
     expect(prev.grid.width).toBe(24);
+  });
+
+  it('caps thread limits to hardwareConcurrency and catalog bounds', () => {
+    const defaults = { minThreads: 1, maxThreads: 8, defaultThreads: 4 };
+
+    expect(resolveThreadLimits(defaults, 1)).toEqual({
+      minThreads: 1,
+      maxThreads: 1,
+      defaultThreads: 1,
+    });
+    expect(resolveThreadLimits(defaults, 2)).toEqual({
+      minThreads: 1,
+      maxThreads: 2,
+      defaultThreads: 2,
+    });
+    expect(resolveThreadLimits(defaults, 4)).toEqual({
+      minThreads: 1,
+      maxThreads: 4,
+      defaultThreads: 4,
+    });
+    expect(resolveThreadLimits(defaults, 8)).toEqual({
+      minThreads: 1,
+      maxThreads: 8,
+      defaultThreads: 4,
+    });
+    expect(resolveThreadLimits(defaults, 16)).toEqual({
+      minThreads: 1,
+      maxThreads: 8,
+      defaultThreads: 4,
+    });
+    expect(resolveThreadLimits(defaults, undefined)).toEqual({
+      minThreads: 1,
+      maxThreads: 8,
+      defaultThreads: 4,
+    });
+    expect(resolveThreadLimits(defaults, Number.NaN)).toEqual({
+      minThreads: 1,
+      maxThreads: 8,
+      defaultThreads: 4,
+    });
+    expect(resolveThreadLimits(defaults, 0)).toEqual({
+      minThreads: 1,
+      maxThreads: 8,
+      defaultThreads: 4,
+    });
+    expect(resolveThreadLimits(defaults, -2)).toEqual({
+      minThreads: 1,
+      maxThreads: 8,
+      defaultThreads: 4,
+    });
   });
 });

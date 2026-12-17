@@ -189,6 +189,8 @@ describe('domain/i18n', () => {
       expect(dict.aboutDisclaimerBody).toContain('Gryphline');
       expect(dict.aboutWarningBody.trim().length).toBeGreaterThan(0);
       expect(dict.aboutCreditStackNote).toContain('Vales-Alonso et al. (2003)');
+      expect(dict.startMTSATooltipUnsupported).toContain('SharedArrayBuffer');
+      expect(dict.startMTSATooltipUnsupported).not.toContain('-DENABLE_WASM_THREADS=ON');
     }
   });
 });
