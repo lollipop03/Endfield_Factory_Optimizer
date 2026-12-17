@@ -1,4 +1,30 @@
-import type { LiveFrame, SessionState } from './types';
+import type { LiveFrame, OptimizerDefaults, SessionState } from './types';
+
+export interface ThreadLimits {
+  minThreads: number;
+  maxThreads: number;
+  defaultThreads: number;
+}
+
+export function resolveThreadLimits(
+  defaults: Pick<OptimizerDefaults, 'minThreads' | 'maxThreads' | 'defaultThreads'>,
+  hardwareConcurrency?: number,
+): ThreadLimits {
+  const minThreads = Math.max(1, Math.floor(defaults.minThreads));
+  const maxBound = Math.max(minThreads, Math.floor(defaults.maxThreads));
+  const hasValidHw =
+    typeof hardwareConcurrency === 'number' &&
+    Number.isFinite(hardwareConcurrency) &&
+    hardwareConcurrency >= 1;
+  const maxThreads = hasValidHw
+    ? Math.max(minThreads, Math.min(maxBound, Math.floor(hardwareConcurrency)))
+    : maxBound;
+  const defaultThreads = Math.max(
+    minThreads,
+    Math.min(maxThreads, Math.floor(defaults.defaultThreads)),
+  );
+  return { minThreads, maxThreads, defaultThreads };
+}
 
 export function applyLiveFrameToState(prev: SessionState, frame: LiveFrame): SessionState {
   const poseMap = new Map<number, [number, number, number]>();

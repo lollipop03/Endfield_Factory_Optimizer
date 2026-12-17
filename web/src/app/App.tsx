@@ -10,6 +10,7 @@ import {
   encodeLayoutToShareHash,
   findStarterPreset,
   persistLanguage,
+  resolveThreadLimits,
   SHARE_HASH_PREFIX,
   UI_MESSAGES,
   type Catalog,
@@ -42,6 +43,7 @@ export default function App() {
   const [isStale, setIsStale] = useState(true);
   const [stepsPerBatch, setStepsPerBatch] = useState(50);
   const [threadCount, setThreadCount] = useState(4);
+  const [maxThreads, setMaxThreads] = useState(8);
   const [lang, setLang] = useState<Language>(() => detectInitialLanguage());
   const [selectedNodeId, setSelectedNodeId] = useState<number | null>(null);
   const [draggingFacilityType, setDraggingFacilityType] = useState<string | null>(null);
@@ -101,9 +103,14 @@ export default function App() {
       .init()
       .then(async ({ catalog: loadedCatalog, state }) => {
         if (disposed) return;
+        const limits = resolveThreadLimits(
+          loadedCatalog.defaults,
+          typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined,
+        );
         setCatalog(loadedCatalog);
         setStepsPerBatch(loadedCatalog.defaults.stepsPerFrame);
-        setThreadCount(loadedCatalog.defaults.defaultThreads);
+        setMaxThreads(limits.maxThreads);
+        setThreadCount(limits.defaultThreads);
         applyFullState(state, true);
 
         const hash = window.location.hash;
@@ -483,13 +490,15 @@ export default function App() {
   }, []);
 
   const handleStartParallel = useCallback(() => {
+    const minThreads = catalog?.defaults.minThreads ?? 1;
+    const clampedThreads = Math.max(minThreads, Math.min(maxThreads, threadCount));
     setIsStale(false);
     setStatusNote(null);
     setLiveStats((prev) =>
       prev ? { ...prev, isParallelRunning: true, isOptimizing: true } : prev,
     );
-    backendRef.current?.startParallel(threadCount, session?.options.maxIterations ?? 0);
-  }, [session?.options.maxIterations, threadCount]);
+    backendRef.current?.startParallel(clampedThreads, session?.options.maxIterations ?? 0);
+  }, [catalog?.defaults.minThreads, maxThreads, session?.options.maxIterations, threadCount]);
 
   const handleStop = useCallback(() => {
     backendRef.current?.stop().then((state) => applyFullState(state, true));
@@ -539,6 +548,7 @@ export default function App() {
         isStale={isStale}
         stepsPerBatch={stepsPerBatch}
         threadCount={threadCount}
+        maxThreads={maxThreads}
         statusNote={statusNote ? t.formatStatusNote(statusNote) : null}
         onStartFacilityDrag={setDraggingFacilityType}
         onEndFacilityDrag={() => setDraggingFacilityType(null)}

@@ -19,6 +19,7 @@ export interface ControlsTabProps {
   isStale: boolean;
   stepsPerBatch: number;
   threadCount: number;
+  maxThreads: number;
   statusNote: string | null;
   onImportJson: (jsonText: string, filename: string) => void;
   onExportJson: () => void;
@@ -47,6 +48,7 @@ export function ControlsTab({
   isStale,
   stepsPerBatch,
   threadCount,
+  maxThreads,
   statusNote,
   onImportJson,
   onExportJson,
@@ -82,13 +84,15 @@ export function ControlsTab({
     event.target.value = '';
   };
 
+  const effectiveThreadCount = Math.max(defaults.minThreads, Math.min(maxThreads, threadCount));
+
   let statusLabel: string;
   let statusClass: string;
   if (liveStats.isSingleThreadRunning) {
     statusLabel = t.statusOptimizingST;
     statusClass = 'status-warn';
   } else if (liveStats.isParallelRunning) {
-    statusLabel = t.statusOptimizingMT(threadCount);
+    statusLabel = t.statusOptimizingMT(effectiveThreadCount);
     statusClass = 'status-cyan';
   } else if (isStale) {
     statusLabel = t.statusIdle;
@@ -251,15 +255,15 @@ export function ControlsTab({
         <label className="slider-row">
           <span className="slider-header">
             <span>{t.threads}</span>
-            <span className="mono">{threadCount}</span>
+            <span className="mono">{effectiveThreadCount}</span>
           </span>
           <input
             type="range"
             min={defaults.minThreads}
-            max={defaults.maxThreads}
+            max={maxThreads}
             step={1}
-            disabled={optimizing}
-            value={threadCount}
+            disabled={optimizing || maxThreads <= defaults.minThreads}
+            value={effectiveThreadCount}
             onChange={(e) => onThreadCountChange(Number(e.target.value))}
           />
         </label>

@@ -1,7 +1,6 @@
-import createEndfieldModule from '@wasm/endfield_wasm.js';
 import type { Catalog, FinishSummary, LiveFrame, SessionState } from '@/domain';
 import type { WorkerCommand } from './protocol';
-import type { WasmOptimizerHandle } from './wasm.types';
+import type { EndfieldWasmModule, WasmOptimizerHandle } from './wasm.types';
 
 interface StepResult {
   shrunk: boolean;
@@ -18,10 +17,41 @@ const FRAME_EMIT_INTERVAL_MS = 40; // ~25 Hz live pose updates to avoid competin
 let optimizer: WasmOptimizerHandle | null = null;
 let stepsPerBatch = 50;
 let loopActive = false;
+let loopMode: 'single' | 'parallel' = 'single';
+let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let lastFrameEmitAt = 0;
 
 // Use MessageChannel for zero-delay yielding (avoids 4ms nested setTimeout clamping)
 const yieldChannel = new MessageChannel();
+
+type WasmFactory = (moduleOverrides?: Record<string, unknown>) => Promise<EndfieldWasmModule>;
+
+async function importWasmFactory(scriptUrl: string): Promise<WasmFactory> {
+  const modNs = (await import(/* @vite-ignore */ scriptUrl)) as { default: WasmFactory };
+  return modNs.default;
+}
+
+async function loadWasmModule(wasmBaseUrl: string): Promise<EndfieldWasmModule> {
+  const canUseThreads =
+    Boolean(self.crossOriginIsolated) && typeof SharedArrayBuffer !== 'undefined';
+
+  if (canUseThreads) {
+    try {
+      const threadsUrl = new URL('endfield_wasm_threads.js', wasmBaseUrl).href;
+      const createThreadedModule = await importWasmFactory(threadsUrl);
+      return await createThreadedModule();
+    } catch (err) {
+      console.warn(
+        '[optimizer.worker] Failed to load threaded WASM build; falling back to single-threaded WASM:',
+        err,
+      );
+    }
+  }
+
+  const singleUrl = new URL('endfield_wasm.js', wasmBaseUrl).href;
+  const createSingleModule = await importWasmFactory(singleUrl);
+  return await createSingleModule();
+}
 
 function requireOptimizer(): WasmOptimizerHandle {
   if (!optimizer) {
@@ -36,10 +66,20 @@ function readFullState(includeRouting = true): SessionState {
 
 function stopLoop(): void {
   loopActive = false;
+  if (pollTimer !== null) {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+  }
 }
 
 function scheduleNextTick(): void {
-  if (loopActive) {
+  if (!loopActive) return;
+  if (loopMode === 'parallel') {
+    pollTimer = setTimeout(() => {
+      pollTimer = null;
+      runOptimizationSlice();
+    }, FRAME_EMIT_INTERVAL_MS);
+  } else {
     yieldChannel.port2.postMessage(null);
   }
 }
@@ -79,8 +119,9 @@ yieldChannel.port1.onmessage = () => {
   runOptimizationSlice();
 };
 
-function startLoop(): void {
-  if (loopActive) return;
+function startLoop(mode: 'single' | 'parallel'): void {
+  stopLoop();
+  loopMode = mode;
   loopActive = true;
   lastFrameEmitAt = 0;
   scheduleNextTick();
@@ -90,7 +131,8 @@ async function handleCommand(cmd: WorkerCommand): Promise<unknown> {
   switch (cmd.type) {
     case 'init': {
       if (!optimizer) {
-        const mod = await createEndfieldModule();
+        const wasmBaseUrl = cmd.wasmBaseUrl ?? new URL('./wasm/', self.location.href).href;
+        const mod = await loadWasmModule(wasmBaseUrl);
         optimizer = new mod.WasmOptimizer();
       }
       const opt = requireOptimizer();
@@ -191,13 +233,13 @@ async function handleCommand(cmd: WorkerCommand): Promise<unknown> {
       requireOptimizer().startSingleThread();
       // Push updated node list immediately in case pre-SA pylon bootstrap added nodes.
       self.postMessage({ type: 'state', state: readFullState(false) });
-      startLoop();
+      startLoop('single');
       return null;
     }
     case 'startParallel': {
       requireOptimizer().startParallel(cmd.threads, cmd.maxIter);
       self.postMessage({ type: 'state', state: readFullState(false) });
-      startLoop();
+      startLoop('parallel');
       return null;
     }
     case 'stop': {
