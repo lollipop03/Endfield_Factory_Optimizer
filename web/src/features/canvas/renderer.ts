@@ -79,7 +79,7 @@ export function renderFactoryCanvas(
   const nodeById = new Map<number, FacilityNode>();
   for (const n of nodes) nodeById.set(n.id, n);
 
-  const showRoutes = !state.stats.isOptimizing && state.routedNets.length > 0;
+  const showRoutes = state.routedNets.length > 0;
   const activeDiagnostics = !state.stats.isOptimizing ? state.diagnostics : undefined;
   drawConnections(
     ctx,

@@ -221,9 +221,10 @@ export interface SessionState {
   diagnostics?: LayoutDiagnostics;
 }
 
-/** Compact live-frame update emitted at ~25 Hz during active SA without routing bloat. */
+/** Live-frame update emitted at ~25 Hz during active SA with poses, routing, and stats. */
 export interface LiveFrame {
   grid: { width: number; height: number };
   poses: [number, number, number, number][]; // [id, x, y, rotation]
+  routedNets?: RoutedNet[];
   stats: OptimizerStats;
 }

@@ -231,14 +231,14 @@ async function handleCommand(cmd: WorkerCommand): Promise<unknown> {
     }
     case 'startSingleThread': {
       requireOptimizer().startSingleThread();
-      // Push updated node list immediately in case pre-SA pylon bootstrap added nodes.
-      self.postMessage({ type: 'state', state: readFullState(false) });
+      // Push updated node list and initial routing immediately before first live frame.
+      self.postMessage({ type: 'state', state: readFullState(true) });
       startLoop('single');
       return null;
     }
     case 'startParallel': {
       requireOptimizer().startParallel(cmd.threads, cmd.maxIter);
-      self.postMessage({ type: 'state', state: readFullState(false) });
+      self.postMessage({ type: 'state', state: readFullState(true) });
       startLoop('parallel');
       return null;
     }

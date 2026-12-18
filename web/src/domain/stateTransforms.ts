@@ -1,4 +1,4 @@
-import type { LiveFrame, OptimizerDefaults, SessionState } from './types';
+import type { LiveFrame, OptimizerDefaults, RoutedNet, SessionState } from './types';
 
 export interface ThreadLimits {
   minThreads: number;
@@ -39,10 +39,12 @@ export function applyLiveFrameToState(prev: SessionState, frame: LiveFrame): Ses
     }
     return { ...node, x: pose[0], y: pose[1], rotation: pose[2] };
   });
+  const routedNets: RoutedNet[] = frame.routedNets ?? prev.routedNets;
   return {
     ...prev,
     grid: frame.grid,
     nodes,
+    routedNets,
     stats: frame.stats,
   };
 }
