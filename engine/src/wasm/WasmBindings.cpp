@@ -157,7 +157,7 @@ public:
                 {"guiMaxGridSize", Defaults::GUI_MAX_GRID_SIZE},
                 {"initialTemp", Defaults::INITIAL_TEMP},
                 {"minInitialTemp", Defaults::MIN_INITIAL_TEMP},
-                {"maxInitialTemp", Defaults::MAX_INITIAL_TEMP},
+                {"maxInitialTemp", Defaults::GUI_MAX_INITIAL_TEMP},
                 {"coolingRate", Defaults::COOLING_RATE},
                 {"minCoolingRate", Defaults::MIN_COOLING_RATE},
                 {"maxCoolingRate", Defaults::MAX_COOLING_RATE},

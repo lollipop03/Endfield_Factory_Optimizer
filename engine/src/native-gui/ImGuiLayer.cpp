@@ -149,7 +149,7 @@ void ImGuiLayer::render(const CompactorSA& sa, const CompactorMT& mt, const Fixe
 
     // --- SA Parameters ---
     ImGui::SeparatorText("SA Parameters");
-    if (ImGui::SliderFloat("Init Temp", &saConfig.initialTemp, MIN_INITIAL_TEMP, MAX_INITIAL_TEMP, "%.0f")) isStale = true;
+    if (ImGui::SliderFloat("Init Temp", &saConfig.initialTemp, MIN_INITIAL_TEMP, GUI_MAX_INITIAL_TEMP, "%.0f")) isStale = true;
     if (ImGui::SliderFloat("Cooling Rate", &saConfig.coolingRate, MIN_COOLING_RATE, MAX_COOLING_RATE, "%.5f")) isStale = true;
     ImGui::SliderInt("Steps/Frame (ST-SA)", &stepsPerFrame, MIN_STEPS_PER_FRAME, MAX_STEPS_PER_FRAME);
     ImGui::SliderInt("Threads (MT-SA)", &threadCount, MIN_GUI_THREADS, MAX_GUI_THREADS);
