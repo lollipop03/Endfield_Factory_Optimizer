@@ -89,6 +89,50 @@ describe('domain/stateTransforms', () => {
     // Input state is not mutated
     expect(prev.nodes[1].x).toBe(8);
     expect(prev.grid.width).toBe(24);
+    // Omitted frame.routedNets preserves previous routedNets reference
+    expect(next.routedNets).toBe(prev.routedNets);
+  });
+
+  it('applies live routed and failed nets from LiveFrame when present', () => {
+    const prev = makeSessionState();
+    const liveRoutes = [
+      {
+        netIdx: 0,
+        success: true,
+        length: 3,
+        bends: 0,
+        intersections: 0,
+        srcPortIdx: 0,
+        dstPortIdx: 0,
+        transport: 'conveyor' as const,
+        path: [
+          [1, 2],
+          [2, 2],
+          [3, 2],
+        ] as [number, number][],
+      },
+      {
+        netIdx: 1,
+        success: false,
+        length: 0,
+        bends: 0,
+        intersections: 0,
+        srcPortIdx: 0,
+        dstPortIdx: 0,
+        transport: 'pipe' as const,
+        path: [] as [number, number][],
+      },
+    ];
+    const frame: LiveFrame = {
+      grid: { width: 24, height: 24 },
+      poses: [],
+      routedNets: liveRoutes,
+      stats: makeStats({ unrouted: 1, isParallelRunning: true, isSingleThreadRunning: false }),
+    };
+
+    const next = applyLiveFrameToState(prev, frame);
+    expect(next.routedNets).toEqual(liveRoutes);
+    expect(next.routedNets[1].success).toBe(false);
   });
 
   it('caps thread limits to hardwareConcurrency and catalog bounds', () => {

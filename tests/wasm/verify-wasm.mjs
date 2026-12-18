@@ -98,6 +98,12 @@ async function main() {
     // 1. Verify embedded GameData catalog & C++-computed port geometry
     const catalog = JSON.parse(opt.getCatalogJson());
     assert.equal(catalog.supportsParallel, false, 'ST WASM build must report supportsParallel=false');
+    assert.equal(catalog.defaults.initialTemp, 5, 'Expected default initialTemp=5');
+    assert.equal(catalog.defaults.maxInitialTemp, 10, 'Expected GUI maxInitialTemp=10');
+    assert.ok(
+      Math.abs(catalog.defaults.coolingRate - 0.9995) < 1e-6,
+      `Expected default coolingRate=0.9995, got ${catalog.defaults.coolingRate}`,
+    );
     assert.equal(catalog.facilities.length, 50, 'Expected 50 v1.5 facilities from data/facilities.json');
     assert.equal(catalog.counts.recipes, 320, 'Expected 320 v1.5 recipes to be loaded');
     assert.equal(catalog.counts.items, 210, 'Expected 210 v1.5 items to be loaded');
@@ -216,6 +222,8 @@ async function main() {
       if (!sawLiveFrame && step.isOptimizing) {
         const frame = JSON.parse(opt.getLiveFrameJson());
         assert.equal(frame.poses.length, 3, 'Live frame should include 3 compact poses');
+        assert.ok(Array.isArray(frame.routedNets), 'ST-SA live frame should include routedNets array');
+        assert.equal(frame.routedNets.length, 1, 'ST-SA live frame should include 1 routedNet entry');
         sawLiveFrame = true;
       }
       finished = step.finished || !step.isOptimizing;
@@ -282,7 +290,7 @@ async function main() {
       true,
     );
     const fPump = opt.addFacility('ITEM_PORT_PUMP_1', -3, 8);
-    const fInlet = opt.addFacility('ITEM_PORT_UDPIPE_LOADER_1', 1, 8);
+    const fInlet = opt.addFacility('ITEM_PORT_UDPIPE_LOADER_1', 0, 8);
     const fOutlet = opt.addFacility('ITEM_PORT_UDPIPE_UNLOADER_2', 6, 7);
     const fCruc = opt.addFacility('ITEM_PORT_MIX_POOL_1', 11, 7);
     const fClean = opt.addFacility('ITEM_PORT_LIQUID_CLEANER_1', 18, 8);
@@ -294,6 +302,12 @@ async function main() {
     opt.addFacility('ITEM_PORT_POWER_DIFFUSER_2', 16, 13);
 
     assert.equal(opt.addConnection(fPump, 0, fInlet, 0), true);
+    const zeroGapState = JSON.parse(opt.getStateJson(true));
+    assert.equal(zeroGapState.routedNets.length, 1, 'Expected 1 pipe route for 0-gap pump -> inlet');
+    assert.equal(zeroGapState.routedNets[0].success, true, '0-gap exterior pump -> boundary inlet must route');
+    assert.equal(zeroGapState.routedNets[0].path.length, 2, '0-gap exterior pump -> boundary inlet must use direct 2-point attachment');
+    assertRoutedPathsPhysicallyValid(zeroGapState);
+
     assert.equal(opt.addConduitLink(fInlet, fOutlet), true, 'Cross-tier Single Inlet -> Manifold Outlet must succeed');
     assert.equal(opt.addConduitLink(fInlet, fOutlet), false, 'Duplicate 1-to-1 conduit link must fail');
     assert.equal(opt.addConnection(fOutlet, 0, fCruc, 2), true);
@@ -479,6 +493,8 @@ async function verifyThreadedWasm(requireThreads) {
       if (!sawLiveFrame && step.isOptimizing) {
         const frame = JSON.parse(opt.getLiveFrameJson());
         assert.equal(frame.poses.length, 3, 'MT-SA live frame should include 3 poses');
+        assert.ok(Array.isArray(frame.routedNets), 'MT-SA live frame should include routedNets array');
+        assert.equal(frame.routedNets.length, 1, 'MT-SA live frame should include 1 routedNet entry');
         sawLiveFrame = true;
       }
       finished = step.finished || !step.isOptimizing;
