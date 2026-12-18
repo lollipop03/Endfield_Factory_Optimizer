@@ -76,7 +76,11 @@ export class WorkerWasmBackend implements OptimizerBackend {
   }
 
   init(): Promise<{ catalog: Catalog; state: SessionState }> {
-    return this.call({ type: 'init' });
+    const wasmBaseUrl =
+      typeof document !== 'undefined'
+        ? new URL('./wasm/', document.baseURI).href
+        : './wasm/';
+    return this.call({ type: 'init', wasmBaseUrl });
   }
 
   dispose(): void {

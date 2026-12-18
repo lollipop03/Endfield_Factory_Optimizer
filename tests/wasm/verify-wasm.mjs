@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import createEndfieldModule from '../../web/generated/wasm/endfield_wasm.js';
 
 const FACILITY_IMAGES_DIR = resolve(
   fileURLToPath(new URL('../../web/public/images/facilities', import.meta.url)),
+);
+const THREADED_WASM_JS = resolve(
+  fileURLToPath(new URL('../../web/generated/wasm/endfield_wasm_threads.js', import.meta.url)),
 );
 
 /**
@@ -94,6 +97,7 @@ async function main() {
   try {
     // 1. Verify embedded GameData catalog & C++-computed port geometry
     const catalog = JSON.parse(opt.getCatalogJson());
+    assert.equal(catalog.supportsParallel, false, 'ST WASM build must report supportsParallel=false');
     assert.equal(catalog.facilities.length, 50, 'Expected 50 v1.5 facilities from data/facilities.json');
     assert.equal(catalog.counts.recipes, 320, 'Expected 320 v1.5 recipes to be loaded');
     assert.equal(catalog.counts.items, 210, 'Expected 210 v1.5 items to be loaded');
@@ -419,6 +423,91 @@ async function main() {
 
     console.log(
       `WASM smoke test PASSED: valid=${finalState.stats.isValid}, grid=${finalState.grid.width}x${finalState.grid.height}, energy=${finalState.stats.energy}, wolongGrid=${multiState.grid.width}x${multiState.grid.height}`,
+    );
+  } finally {
+    opt.delete();
+  }
+
+  const requireThreads = process.argv.includes('--require-threads');
+  await verifyThreadedWasm(requireThreads);
+}
+
+async function verifyThreadedWasm(requireThreads) {
+  if (!existsSync(THREADED_WASM_JS)) {
+    if (requireThreads) {
+      throw new Error(`Missing threaded WASM module: ${THREADED_WASM_JS}`);
+    }
+    console.log('Threaded WASM smoke test SKIPPED (endfield_wasm_threads.js not built)');
+    return;
+  }
+
+  const { default: createThreadedModule } = await import(pathToFileURL(THREADED_WASM_JS).href);
+  const mod = await createThreadedModule();
+  const opt = new mod.WasmOptimizer();
+
+  try {
+    const catalog = JSON.parse(opt.getCatalogJson());
+    assert.equal(catalog.supportsParallel, true, 'Threaded WASM build must report supportsParallel=true');
+
+    // 1. Pinned 3-facility MT-SA run with live frame polling
+    opt.initEmpty(20, 20);
+    const id0 = opt.addFacility('ITEM_PORT_FURNANCE_1', 1, 1);
+    const id1 = opt.addFacility('ITEM_PORT_GRINDER_1', 8, 1);
+    opt.addFacility('ITEM_PORT_POWER_DIFFUSER_1', 5, 5);
+    assert.equal(opt.addConnection(id0, 0, id1, 0), true);
+    assert.equal(opt.setFacilityPinned(id0, true), true);
+
+    const preState = JSON.parse(opt.getStateJson(false));
+    const prePinned0 = preState.nodes.find((n) => n.id === id0);
+    assert.ok(prePinned0, 'Pinned id0 should exist before MT-SA');
+
+    assert.equal(
+      opt.setOptionsJson(JSON.stringify({ maxIterations: 2000, autoShrink: true, enableLP: true })),
+      true,
+    );
+    opt.startParallel(2, 2000);
+
+    const deadlineMs = performance.now() + 30000;
+    let sawLiveFrame = false;
+    let finished = false;
+    while (!finished) {
+      if (performance.now() >= deadlineMs) {
+        throw new Error('Threaded WASM MT-SA timed out after 30s');
+      }
+      await new Promise((r) => setTimeout(r, 20));
+      const step = JSON.parse(opt.stepOptimization(50, false));
+      if (!sawLiveFrame && step.isOptimizing) {
+        const frame = JSON.parse(opt.getLiveFrameJson());
+        assert.equal(frame.poses.length, 3, 'MT-SA live frame should include 3 poses');
+        sawLiveFrame = true;
+      }
+      finished = step.finished || !step.isOptimizing;
+    }
+
+    const finalState = JSON.parse(opt.getStateJson(true));
+    assert.equal(finalState.stats.isValid, true, `Expected valid MT-SA layout, got ${JSON.stringify(finalState.stats)}`);
+    assert.equal(finalState.routedNets.length, 1);
+    assert.equal(finalState.routedNets[0].success, true);
+    assertRoutedPathsPhysicallyValid(finalState);
+
+    const postPinned0 = finalState.nodes.find((n) => n.id === id0);
+    assert.ok(postPinned0);
+    assert.equal(postPinned0.pinned, true);
+    assert.equal(postPinned0.x, prePinned0.x);
+    assert.equal(postPinned0.y, prePinned0.y);
+    assert.equal(postPinned0.rotation, prePinned0.rotation);
+
+    // 2. MT-SA early abort test
+    opt.startParallel(4, 100000);
+    await new Promise((r) => setTimeout(r, 50));
+    opt.stopOptimization();
+    const abortedState = JSON.parse(opt.getStateJson(true));
+    assert.equal(abortedState.stats.isOptimizing, false);
+    assert.equal(abortedState.stats.isParallelRunning, false);
+    assert.equal(abortedState.nodes.length, 3);
+
+    console.log(
+      `Threaded WASM MT-SA smoke test PASSED: valid=${finalState.stats.isValid}, grid=${finalState.grid.width}x${finalState.grid.height}, energy=${finalState.stats.energy}, sawLiveFrame=${sawLiveFrame}`,
     );
   } finally {
     opt.delete();

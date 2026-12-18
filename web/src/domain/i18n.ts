@@ -266,7 +266,7 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     startMTSA: 'Start MT-SA',
     startMTSATooltipSupported: 'Run parallel Multi-Threaded SA',
     startMTSATooltipUnsupported:
-      'Built without WASM pthreads (rebuild with -DENABLE_WASM_THREADS=ON for MT-SA)',
+      'MT-SA requires Cross-Origin Isolation (SharedArrayBuffer), unavailable in this browser context',
     undoOptimization: 'Undo Optimization',
     resetPositions: 'Reset Positions',
     abortParallelSA: 'Abort Parallel SA',
@@ -472,7 +472,7 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     startMTSA: 'MT-SA 시작',
     startMTSATooltipSupported: '병렬 멀티스레드 SA 실행',
     startMTSATooltipUnsupported:
-      'WASM pthreads 미포함 빌드 (-DENABLE_WASM_THREADS=ON으로 재빌드 필요)',
+      'MT-SA는 현재 브라우저 환경에서 사용할 수 없는 교차 출처 격리(SharedArrayBuffer)가 필요합니다',
     undoOptimization: '최적화 되돌리기',
     resetPositions: '위치 초기화',
     abortParallelSA: '병렬 SA 중단',
@@ -678,7 +678,7 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     startMTSA: 'MT-SA 開始',
     startMTSATooltipSupported: 'マルチスレッド並列 SA を実行',
     startMTSATooltipUnsupported:
-      'WASM pthreads 無効ビルド (-DENABLE_WASM_THREADS=ON で再ビルドが必要)',
+      'MT-SA には現在のブラウザー環境で利用できないクロスオリジン分離 (SharedArrayBuffer) が必要です',
     undoOptimization: '最適化を元に戻す',
     resetPositions: '配置をリセット',
     abortParallelSA: '並列 SA を中止',
@@ -884,7 +884,7 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     startMTSA: '启动 MT-SA',
     startMTSATooltipSupported: '运行多线程并行 SA',
     startMTSATooltipUnsupported:
-      '当前构建未启用 WASM pthreads（需使用 -DENABLE_WASM_THREADS=ON 重新编译）',
+      'MT-SA 需要跨源隔离（SharedArrayBuffer），当前浏览器上下文不可用',
     undoOptimization: '撤销优化',
     resetPositions: '重置位置',
     abortParallelSA: '中止并行 SA',
@@ -1090,7 +1090,7 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     startMTSA: '啟動 MT-SA',
     startMTSATooltipSupported: '執行多執行緒並行 SA',
     startMTSATooltipUnsupported:
-      '目前建置未啟用 WASM pthreads（需使用 -DENABLE_WASM_THREADS=ON 重新編譯）',
+      'MT-SA 需要跨來源隔離（SharedArrayBuffer），目前瀏覽器環境無法使用',
     undoOptimization: '復原優化',
     resetPositions: '重設位置',
     abortParallelSA: '中止並行 SA',

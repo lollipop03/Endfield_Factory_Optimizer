@@ -29,6 +29,7 @@ export interface SidebarProps {
   isStale: boolean;
   stepsPerBatch: number;
   threadCount: number;
+  maxThreads: number;
   statusNote: string | null;
   onStartFacilityDrag: (typeId: string) => void;
   onEndFacilityDrag: () => void;
@@ -153,6 +154,7 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar(pr
             isStale={props.isStale}
             stepsPerBatch={props.stepsPerBatch}
             threadCount={props.threadCount}
+            maxThreads={props.maxThreads}
             statusNote={props.statusNote}
             onImportJson={props.onImportJson}
             onExportJson={props.onExportJson}

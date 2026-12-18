@@ -9,7 +9,7 @@ import type {
 } from '@/domain';
 
 export interface WorkerCommandMap {
-  init: { payload: undefined; result: { catalog: Catalog; state: SessionState } };
+  init: { payload: { wasmBaseUrl?: string } | undefined; result: { catalog: Catalog; state: SessionState } };
   initEmpty: { payload: { width: number; height: number }; result: SessionState };
   loadLayoutJson: { payload: { jsonText: string }; result: { ok: boolean; state: SessionState } };
   exportLayoutJson: { payload: undefined; result: string };
