@@ -190,6 +190,9 @@ static constexpr const char* GAS_PUMP_1_ID = "ITEM_PORT_GAS_PUMP_1";
 }
 
 [[nodiscard]] inline bool allowsDirectIOAttachment(const std::string& aTypeId, const std::string& bTypeId) {
+    if (isExternalFluidExtractorType(aTypeId) || isExternalFluidExtractorType(bTypeId)) {
+        return true;
+    }
     if ((isLoaderOrUnloaderType(aTypeId) && isBeltLogisticsJunctionType(bTypeId)) ||
         (isLoaderOrUnloaderType(bTypeId) && isBeltLogisticsJunctionType(aTypeId))) {
         return true;

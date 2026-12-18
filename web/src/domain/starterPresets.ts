@@ -113,7 +113,7 @@ export const STARTER_PRESETS: readonly StarterPreset[] = [
     layout: {
       nodes: [
         { id: 0, typeId: 'ITEM_PORT_PUMP_1', baseW: 3, baseH: 3, x: -3, y: 8, rotation: 0, recipeId: '', connectedNodeIds: [1] },
-        { id: 1, typeId: 'ITEM_PORT_UDPIPE_LOADER_1', baseW: 3, baseH: 3, x: 1, y: 8, rotation: 0, recipeId: '', connectedNodeIds: [0, 2] },
+        { id: 1, typeId: 'ITEM_PORT_UDPIPE_LOADER_1', baseW: 3, baseH: 3, x: 0, y: 8, rotation: 0, recipeId: '', connectedNodeIds: [0, 2] },
         { id: 2, typeId: 'ITEM_PORT_UDPIPE_UNLOADER_2', baseW: 3, baseH: 5, x: 6, y: 7, rotation: 0, recipeId: '', connectedNodeIds: [1, 6, 7] },
         { id: 3, typeId: 'ITEM_PORT_LOG_HONGS_BUS_SOURCE', baseW: 4, baseH: 4, x: 14, y: 1, rotation: 0, recipeId: '', connectedNodeIds: [] },
         { id: 4, typeId: 'ITEM_PORT_UNLOADER_1', baseW: 3, baseH: 1, x: 15, y: 5, rotation: 0, recipeId: '', connectedNodeIds: [5] },
@@ -148,7 +148,7 @@ export const STARTER_PRESETS: readonly StarterPreset[] = [
     region: 'valley_iv',
     layout: {
       nodes: [
-        { id: 0, typeId: 'ITEM_PORT_SP_HUB_1', baseW: 9, baseH: 9, x: 9, y: 8, rotation: 0, recipeId: '', connectedNodeIds: [4, 11, 17], pinned: true },
+        { id: 0, typeId: 'ITEM_PORT_SP_HUB_1', baseW: 9, baseH: 9, x: 9, y: 8, rotation: 0, recipeId: '', connectedNodeIds: [4, 11, 17] },
         { id: 1, typeId: 'ITEM_PORT_UNLOADER_1', baseW: 3, baseH: 1, x: 2, y: 0, rotation: 0, recipeId: '', connectedNodeIds: [3] },
         { id: 2, typeId: 'ITEM_PORT_LOADER_1', baseW: 3, baseH: 1, x: 23, y: 0, rotation: 180, recipeId: '', connectedNodeIds: [14] },
         { id: 3, typeId: 'ITEM_PORT_GRINDER_1', baseW: 3, baseH: 3, x: 2, y: 3, rotation: 0, recipeId: 'GRINDER_ORIGINIUM_POWDER_1', connectedNodeIds: [1, 5] },
@@ -315,7 +315,7 @@ export const STARTER_PRESETS: readonly StarterPreset[] = [
     region: 'wolong',
     layout: {
       nodes: [
-        { id: 0, typeId: 'ITEM_PORT_SP_SUB_HUB_1', baseW: 9, baseH: 9, x: 21, y: 14, rotation: 0, recipeId: '', connectedNodeIds: [27, 29, 43, 41], pinned: true },
+        { id: 0, typeId: 'ITEM_PORT_SP_SUB_HUB_1', baseW: 9, baseH: 9, x: 21, y: 14, rotation: 0, recipeId: '', connectedNodeIds: [27, 29, 43, 41] },
         { id: 1, typeId: 'ITEM_PORT_LOG_HONGS_BUS_SOURCE', baseW: 4, baseH: 4, x: 48, y: 8, rotation: 0, recipeId: '', connectedNodeIds: [] },
         { id: 2, typeId: 'ITEM_PORT_LOG_HONGS_BUS', baseW: 4, baseH: 8, x: 48, y: 12, rotation: 0, recipeId: '', connectedNodeIds: [] },
         { id: 3, typeId: 'ITEM_PORT_UNLOADER_1', baseW: 3, baseH: 1, x: 47, y: 12, rotation: 90, recipeId: '', connectedNodeIds: [27] },
@@ -323,7 +323,7 @@ export const STARTER_PRESETS: readonly StarterPreset[] = [
         { id: 5, typeId: 'ITEM_PORT_LOADER_1', baseW: 3, baseH: 1, x: 52, y: 12, rotation: 90, recipeId: '', connectedNodeIds: [43] },
         { id: 6, typeId: 'ITEM_PORT_LOADER_1', baseW: 3, baseH: 1, x: 52, y: 16, rotation: 90, recipeId: '', connectedNodeIds: [41] },
         { id: 7, typeId: 'ITEM_PORT_PUMP_1', baseW: 3, baseH: 3, x: -3, y: 15, rotation: 0, recipeId: '', connectedNodeIds: [8] },
-        { id: 8, typeId: 'ITEM_PORT_UDPIPE_LOADER_1', baseW: 3, baseH: 3, x: 1, y: 15, rotation: 0, recipeId: '', connectedNodeIds: [7, 9] },
+        { id: 8, typeId: 'ITEM_PORT_UDPIPE_LOADER_1', baseW: 3, baseH: 3, x: 0, y: 15, rotation: 0, recipeId: '', connectedNodeIds: [7, 9] },
         { id: 9, typeId: 'ITEM_PORT_UDPIPE_UNLOADER_2', baseW: 3, baseH: 5, x: 5, y: 14, rotation: 0, recipeId: '', connectedNodeIds: [8, 10, 11] },
         { id: 10, typeId: 'ITEM_LOG_PIPE_SPLITTER', baseW: 1, baseH: 1, x: 10, y: 11, rotation: 0, recipeId: '', connectedNodeIds: [9, 12, 17, 31] },
         { id: 11, typeId: 'ITEM_LOG_PIPE_SPLITTER', baseW: 1, baseH: 1, x: 10, y: 20, rotation: 0, recipeId: '', connectedNodeIds: [9, 35, 39] },
