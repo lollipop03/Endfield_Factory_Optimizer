@@ -196,6 +196,17 @@ std::vector<ActivePortExit> extractActivePortExits(const std::vector<FacilityNod
             const auto& dstIns = nodes[dstIdx].getWorldInputs();
             const int srcPortIdx = (r.srcPortIdx >= 0) ? r.srcPortIdx : net.srcPortIdx;
             const int dstPortIdx = (r.dstPortIdx >= 0) ? r.dstPortIdx : net.dstPortIdx;
+            if (isExternalFluidExtractorType(nodes[srcIdx].typeId) &&
+                srcPortIdx >= 0 && srcPortIdx < static_cast<int>(srcOuts.size()) &&
+                dstPortIdx >= 0 && dstPortIdx < static_cast<int>(dstIns.size())) {
+                const Port& po = srcOuts[srcPortIdx];
+                const Port& pi = dstIns[dstPortIdx];
+                const bool opposing = (po.dx == -pi.dx && po.dy == -pi.dy);
+                const bool aligned = (po.dx != 0 && po.y == pi.y) || (po.dy != 0 && po.x == pi.x);
+                if (opposing && aligned) {
+                    continue;
+                }
+            }
             if (srcPortIdx >= 0 && srcPortIdx < static_cast<int>(srcOuts.size())) {
                 addExit(srcIdx, srcOuts[srcPortIdx]);
             }

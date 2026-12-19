@@ -42,6 +42,28 @@ json portsToJson(const std::vector<Port>& ports) {
     return arr;
 }
 
+json routedNetsToJson(const std::vector<RoutedNet>& routes) {
+    json routedJson = json::array();
+    for (const auto& r : routes) {
+        json pathArr = json::array();
+        for (const auto& pt : r.path) {
+            pathArr.push_back({pt.x, pt.y});
+        }
+        routedJson.push_back({
+            {"netIdx", r.netIdx},
+            {"success", r.success},
+            {"length", r.length},
+            {"bends", r.bends},
+            {"intersections", r.intersections},
+            {"srcPortIdx", r.srcPortIdx},
+            {"dstPortIdx", r.dstPortIdx},
+            {"transport", transportKindToString(r.transport)},
+            {"path", std::move(pathArr)}
+        });
+    }
+    return routedJson;
+}
+
 json statsToJson(const CompactorSA::StatsSnapshot& snap,
                  const OptimizerSession& session,
                  const std::vector<FacilityNode>& nodesForBreakdown) {
@@ -157,7 +179,7 @@ public:
                 {"guiMaxGridSize", Defaults::GUI_MAX_GRID_SIZE},
                 {"initialTemp", Defaults::INITIAL_TEMP},
                 {"minInitialTemp", Defaults::MIN_INITIAL_TEMP},
-                {"maxInitialTemp", Defaults::MAX_INITIAL_TEMP},
+                {"maxInitialTemp", Defaults::GUI_MAX_INITIAL_TEMP},
                 {"coolingRate", Defaults::COOLING_RATE},
                 {"minCoolingRate", Defaults::MIN_COOLING_RATE},
                 {"maxCoolingRate", Defaults::MAX_COOLING_RATE},
@@ -217,26 +239,7 @@ public:
             });
         }
 
-        json routedJson = json::array();
-        if (includeRouting) {
-            for (const auto& r : session_.routedNets) {
-                json pathArr = json::array();
-                for (const auto& pt : r.path) {
-                    pathArr.push_back({pt.x, pt.y});
-                }
-                routedJson.push_back({
-                    {"netIdx", r.netIdx},
-                    {"success", r.success},
-                    {"length", r.length},
-                    {"bends", r.bends},
-                    {"intersections", r.intersections},
-                    {"srcPortIdx", r.srcPortIdx},
-                    {"dstPortIdx", r.dstPortIdx},
-                    {"transport", transportKindToString(r.transport)},
-                    {"path", std::move(pathArr)}
-                });
-            }
-        }
+        json routedJson = includeRouting ? routedNetsToJson(session_.routedNets) : json::array();
 
         const auto snap = session_.sa.getStatsSnapshot();
         const auto diag = OptimizerGeometry::analyzeLayoutDiagnostics(
@@ -280,10 +283,10 @@ public:
     }
 
     /**
-     * @brief Compact live-frame snapshot for active SA animation without routing payload overhead.
+     * @brief Live-frame snapshot for active SA animation including current routed/failed nets.
      */
     std::string getLiveFrameJson() {
-        session_.sa.getLatestNodes(liveNodesBuf_);
+        session_.sa.getLatestState(liveNodesBuf_, liveRoutesBuf_);
         const auto snap = session_.sa.getStatsSnapshot();
         const int activeW = snap.gridW > 0 ? snap.gridW : session_.grid.width;
         const int activeH = snap.gridH > 0 ? snap.gridH : session_.grid.height;
@@ -296,6 +299,7 @@ public:
         json out = {
             {"grid", {{"width", activeW}, {"height", activeH}}},
             {"poses", std::move(poses)},
+            {"routedNets", routedNetsToJson(liveRoutesBuf_)},
             {"stats", statsToJson(snap, session_, liveNodesBuf_)}
         };
         return out.dump();
@@ -497,6 +501,7 @@ private:
     OptimizerSession session_;
     CompactorSA::SAConfig saConfig_;
     std::vector<FacilityNode> liveNodesBuf_;
+    std::vector<RoutedNet> liveRoutesBuf_;
 };
 
 } // namespace

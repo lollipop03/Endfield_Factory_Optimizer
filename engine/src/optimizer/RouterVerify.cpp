@@ -139,9 +139,7 @@ RouteVerificationResult Router::verifyRouting(const std::vector<FacilityNode>& n
         }
 
         if (r.path.size() == 2) {
-            const bool adj = (po.x + po.dx == pi.x && po.y + po.dy == pi.y) ||
-                             (pi.x + pi.dx == po.x && pi.y + pi.dy == po.y);
-            if (!adj || !allowsDirectIOAttachment(src->typeId, dst->typeId)) {
+            if (!portsDirectlyAttached(*src, po, *dst, pi)) {
                 return fail("Illegal direct IO attachment at net " + std::to_string(i));
             }
             if (r.bends != 0 || r.intersections != 0) {

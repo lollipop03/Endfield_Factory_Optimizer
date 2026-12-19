@@ -188,6 +188,20 @@ inline int computePathBends(const std::vector<Port>& path) noexcept {
     return bends;
 }
 
+inline bool portsDirectlyAttached(const FacilityNode& src,
+                                  const Port& po,
+                                  const FacilityNode& dst,
+                                  const Port& pi) noexcept {
+    if (!allowsDirectIOAttachment(src.typeId, dst.typeId)) return false;
+    const bool srcToDst = (po.x + po.dx == pi.x && po.y + po.dy == pi.y);
+    const bool dstToSrc = (pi.x + pi.dx == po.x && pi.y + pi.dy == po.y);
+    if ((isExternalFluidExtractorType(src.typeId) && !isPipeLogisticsJunctionType(dst.typeId)) ||
+        (isExternalFluidExtractorType(dst.typeId) && !isPipeLogisticsJunctionType(src.typeId))) {
+        return srcToDst && dstToSrc;
+    }
+    return srcToDst || dstToSrc;
+}
+
 template <typename PortT>
 inline bool tryDirectAttachment(const std::vector<PortT>& srcs,
                                 const std::vector<PortT>& dsts,
@@ -203,9 +217,7 @@ inline bool tryDirectAttachment(const std::vector<PortT>& srcs,
         const auto& s = srcs[i];
         for (size_t j = 0; j < dsts.size(); ++j) {
             const auto& d = dsts[j];
-            const bool adj = (s.exitX == d.port.x && s.exitY == d.port.y) ||
-                             (d.exitX == s.port.x && d.exitY == s.port.y);
-            if (!adj) continue;
+            if (!portsDirectlyAttached(src, s.port, dst, d.port)) continue;
             const int pref = (s.preferred ? 1 : 0) + (d.preferred ? 1 : 0);
             if (pref > bestPref) {
                 bestPref = pref;

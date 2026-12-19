@@ -54,6 +54,9 @@ describe('domain/starterPresets', () => {
         if (preset.region === 'valley_iv') {
           expect(Boolean(fac!.wolongOnly)).toBe(false);
         }
+        if (n.typeId === 'ITEM_PORT_SP_HUB_1' || n.typeId === 'ITEM_PORT_SP_SUB_HUB_1') {
+          expect(Boolean(n.pinned)).toBe(false);
+        }
 
         if (n.recipeId) {
           recipeNodeCount++;

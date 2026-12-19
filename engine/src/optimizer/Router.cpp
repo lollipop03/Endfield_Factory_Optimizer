@@ -25,7 +25,7 @@ bool isCachedPathSafe(const std::vector<CellState>& gridMap,
         return false;
     }
     if (path.size() == 2) {
-        return allowsDirectIOAttachment(src.typeId, dst.typeId);
+        return portsDirectlyAttached(src, bestSrc, dst, bestDst);
     }
     for (size_t pathIdx = 1; pathIdx + 1 < path.size(); ++pathIdx) {
         const auto& point = path[pathIdx];
@@ -494,7 +494,7 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                     const auto& path = cachedResult.value().path;
                     if (path.size() < 2 || !(path.front() == bestSrc) || !(path.back() == bestDst)) {
                         pathSafe = false;
-                    } else if (path.size() == 2 && !allowsDirectIOAttachment(src->typeId, dst->typeId)) {
+                    } else if (path.size() == 2 && !portsDirectlyAttached(*src, bestSrc, *dst, bestDst)) {
                         pathSafe = false;
                     }
                     for (size_t pathIdx = 1; pathSafe && pathIdx + 1 < path.size(); ++pathIdx) {
@@ -558,23 +558,13 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                 reserveSelectedPorts();
             };
 
-            if (bestSrc.x + bestSrc.dx == bestDst.x && bestSrc.y + bestSrc.dy == bestDst.y) {
-                if (allowsDirectIOAttachment(src->typeId, dst->typeId)) {
-                    commitDirectAttachmentRoute(results[netIdx]);
-                    if (cache != nullptr) cache->put(key, results[netIdx]);
-                    routed = true;
-                    break;
-                }
-                continue;
-            }
-
             int startX = bestSrc.x + bestSrc.dx;
             int startY = bestSrc.y + bestSrc.dy;
             int endX = bestDst.x + bestDst.dx;
             int endY = bestDst.y + bestDst.dy;
 
             if ((startX == bestDst.x && startY == bestDst.y) || (endX == bestSrc.x && endY == bestSrc.y)) {
-                if (allowsDirectIOAttachment(src->typeId, dst->typeId)) {
+                if (portsDirectlyAttached(*src, bestSrc, *dst, bestDst)) {
                     commitDirectAttachmentRoute(results[netIdx]);
                     if (cache != nullptr) cache->put(key, results[netIdx]);
                     routed = true;

@@ -998,6 +998,69 @@ void testIncrementalSAMetricsDifferential() {
     std::cout << "[PASS] testIncrementalSAMetricsDifferential\n";
 }
 
+void testWolongZeroGapExteriorWaterAttachment() {
+    IOLineConfig io;
+    io.enabled = true;
+    io.region = RegionMode::Wolong;
+    io.waterSides = {false, false, false, true}; // West water edge
+
+    // Exterior 3x3 pump at (-3, 8) facing East directly into 3x3 boundary facility at (0, 8) facing West.
+    std::vector<FacilityNode> nodes = {
+        makeNode(0, "ITEM_PORT_PUMP_1", -3, 8, 0),
+        makeNode(1, "ITEM_PORT_UDPIPE_LOADER_1", 0, 8, 0),
+    };
+    std::vector<LogicNet> nets = {
+        {0, 1, "ITEM_LIQUID_WATER", 0, 0, TransportKind::Pipe},
+    };
+
+    RouterOptions mstOpts;
+    mstOpts.bendWeight = 10.0f;
+    mstOpts.enableDynamicPorts = true;
+    mstOpts.portSearchMode = PortSearchMode::MultiSourceTarget;
+    auto mstRoutes = Router::routeAll(nodes, nets, 16, 16, mstOpts);
+    CHECK(mstRoutes.size() == 1 && mstRoutes[0].success);
+    CHECK(mstRoutes[0].path.size() == 2 && mstRoutes[0].bends == 0);
+    CHECK(Router::verifyRouting(nodes, nets, mstRoutes, 16, 16, true).valid);
+
+    RouterOptions pwOpts = mstOpts;
+    pwOpts.portSearchMode = PortSearchMode::PairwiseBounded;
+    auto pwRoutes = Router::routeAll(nodes, nets, 16, 16, pwOpts);
+    CHECK(pwRoutes.size() == 1 && pwRoutes[0].success);
+    CHECK(pwRoutes[0].path.size() == 2 && pwRoutes[0].bends == 0);
+    CHECK(Router::verifyRouting(nodes, nets, pwRoutes, 16, 16, true).valid);
+
+    // Incremental transition from 1-cell gap (x=1) to 0-gap direct boundary attachment (x=0).
+    nodes[1].x = 1;
+    nodes[1].invalidatePortCache();
+    auto gapRoutes = Router::routeAll(nodes, nets, 16, 16, mstOpts);
+    CHECK(gapRoutes.size() == 1 && gapRoutes[0].success && gapRoutes[0].path.size() == 3);
+
+    IncrementalRoutingState inc;
+    RouterWorkspace ws;
+    inc.syncFromRoutes(nodes, nets, gapRoutes, 16, 16, mstOpts);
+    FacilityNode oldInlet = nodes[1];
+    nodes[1].x = 0;
+    nodes[1].invalidatePortCache();
+    int ci[1] = {1};
+    auto res = inc.evaluateMove(nodes, nets, ci, &oldInlet, 1, false, ws);
+    CHECK(res.unrouted == 0 && res.bends == 0);
+    inc.commitPendingMove();
+    CHECK(inc.routes().size() == 1 && inc.routes()[0].success && inc.routes()[0].path.size() == 2);
+    CHECK(Router::verifyRouting(nodes, nets, inc.routes(), 16, 16, true).valid);
+
+    // Sideways (non-facing) boundary port must NOT allow 2-point direct attachment.
+    nodes[1].rotation = 90;
+    nodes[1].invalidatePortCache();
+    auto sidewaysRoutes = Router::routeAll(nodes, nets, 16, 16, mstOpts);
+    CHECK(sidewaysRoutes.size() == 1 && (!sidewaysRoutes[0].success || sidewaysRoutes[0].path.size() != 2));
+
+    RoutedNet forged = mstRoutes[0];
+    forged.path = {nodes[0].getWorldOutputs()[0], nodes[1].getWorldInputs()[0]};
+    CHECK(!Router::verifyRouting(nodes, nets, {forged}, 16, 16, true).valid);
+
+    std::cout << "[PASS] testWolongZeroGapExteriorWaterAttachment\n";
+}
+
 } // namespace
 
 int main() {
@@ -1017,6 +1080,7 @@ int main() {
     testPatternRouterMatchesExactAStar();
     testIncrementalFailureCutAndOnlineCap();
     testIncrementalSAMetricsDifferential();
+    testWolongZeroGapExteriorWaterAttachment();
     std::cout << "All RouterTests passed.\n";
     return 0;
 }

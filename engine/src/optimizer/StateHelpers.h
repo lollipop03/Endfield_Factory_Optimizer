@@ -33,11 +33,12 @@ namespace Defaults {
     inline constexpr int LP_IN_PROGRESS_COOLDOWN = 200;
 
     // Simulated Annealing hyperparameters (GUI source of truth)
-    inline constexpr float INITIAL_TEMP = 50.0f;
+    inline constexpr float INITIAL_TEMP = 5.0f;
     inline constexpr float MIN_INITIAL_TEMP = 1.0f;
     inline constexpr float MAX_INITIAL_TEMP = 100.0f;
+    inline constexpr float GUI_MAX_INITIAL_TEMP = 10.0f;
 
-    inline constexpr float COOLING_RATE = 0.9998f;
+    inline constexpr float COOLING_RATE = 0.9995f;
     inline constexpr float MIN_COOLING_RATE = 0.9990f;
     inline constexpr float MAX_COOLING_RATE = 0.99999f;
 
