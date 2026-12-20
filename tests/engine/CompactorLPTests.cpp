@@ -1324,6 +1324,154 @@ void testWolongLoaderSpanningMultipleBusNodes() {
     std::cout << "[PASS] testWolongLoaderSpanningMultipleBusNodes (" << res.gridW << "x" << res.gridH << ")\n";
 }
 
+void testWolongDepotBusPortMobilityAndClusterTranslation() {
+    IOLineConfig io;
+    io.enabled = true;
+    io.region = RegionMode::Wolong;
+    io.maxBusPorts = 1;
+    io.maxBusSections = 12;
+
+    // 1. collectWolongBusPortMoveCandidates & collectWolongBusCluster geometry checks.
+    {
+        std::vector<FacilityNode> nodes = {
+            makeFacilityNode(0, DEPOT_BUS_PORT_ID, 20, 4, 0),
+            makeFacilityNode(1, DEPOT_BUS_SECTION_ID, 20, 8, 0),
+            makeFacilityNode(2, UNLOADER_ID, 19, 9, 90),     // left of Bus Section, port facing West
+            makeFacilityNode(3, LOADER_ID, 24, 9, 90),       // right of Bus Section, port facing East
+            makeFacilityNode(4, "ITEM_PORT_FURNANCE_1", 2, 8, 0),
+            makeFacilityNode(5, DEPOT_BUS_SECTION_ID, 2, 16, 90), // disconnected bus section
+        };
+        const auto cluster = OptimizerGeometry::collectWolongBusCluster(0, nodes);
+        CHECK_EQ(cluster.size(), 4u);
+        CHECK(cluster[0] == 0 && cluster[1] == 1 && cluster[2] == 2 && cluster[3] == 3);
+
+        const auto portCands = OptimizerGeometry::collectWolongBusPortMoveCandidates(nodes[0], nodes, 30, 22);
+        CHECK(!portCands.empty());
+        for (const auto& c : portCands) {
+            CHECK(c.x >= 0 && c.x + 4 <= 30 && c.y >= 0 && c.y + 4 <= 22);
+        }
+
+        // Standalone Bus Port + Unloader (no Bus Sections): candidates should include back-of-unloader poses.
+        std::vector<FacilityNode> noSecNodes = {
+            makeFacilityNode(0, DEPOT_BUS_PORT_ID, 10, 1, 0),
+            makeFacilityNode(1, UNLOADER_ID, 11, 5, 0), // port faces South -> back edge is North (y=1..4)
+        };
+        const auto loaderAligned = OptimizerGeometry::collectWolongBusPortMoveCandidates(noSecNodes[0], noSecNodes, 20, 16);
+        bool foundBackPose = false;
+        for (const auto& c : loaderAligned) {
+            if (c.x == 10 && c.y == 1) {
+                foundBackPose = true;
+                break;
+            }
+        }
+        CHECK(foundBackPose);
+    }
+
+    // 2. SA rigid cluster translation & individual Bus Port mobility relocate the Wolong Depot Bus assembly
+    //    closer to pinned left-side production facilities while keeping busPenalty == 0 and valid routing.
+    {
+        OptimizerHelpers::OptimizerSession session;
+        session.initEmpty(28, 18);
+        session.setRegionMode(RegionMode::Wolong);
+        session.autoShrink = false;
+        session.enableLP = false;
+
+        const int portId = session.addFacility(DEPOT_BUS_PORT_ID, 22, 2);
+        const int secId = session.addFacility(DEPOT_BUS_SECTION_ID, 22, 6);
+        const int unloaderId = session.addFacility(UNLOADER_ID, 21, 7);
+        const int loaderId = session.addFacility(LOADER_ID, 21, 11);
+        const int furnId = session.addFacility("ITEM_PORT_FURNANCE_1", 2, 7);
+        const int pylonId = session.addFacility(XIRANITE_PYLON_ID, 6, 7);
+        (void)secId;
+
+        // Orient Unloader (port facing West: rot=90) and Loader (port facing West: rot=270) on West face of Bus Section.
+        CHECK(session.rotateFacility(unloaderId)); // 90 -> port faces West (-1, 0)
+        CHECK(session.rotateFacility(loaderId));   // 90
+        CHECK(session.rotateFacility(loaderId));   // 180
+        CHECK(session.rotateFacility(loaderId));   // 270 -> port faces West (-1, 0)
+
+        CHECK(session.addConnection(unloaderId, 0, furnId, 0));
+        CHECK(session.addConnection(furnId, 0, loaderId, 0));
+        CHECK(session.setFacilityPinned(furnId, true));
+        CHECK(session.setFacilityPinned(pylonId, true));
+
+        session.updateRoutes(true);
+        CHECK(session.sa.currentState.isValid());
+        CHECK(session.sa.currentState.validateState(session.sa));
+        const int64_t initialEnergy = session.sa.currentState.energy;
+
+        CompactorSA::SAConfig cfg = session.sa.config;
+        cfg.initialTemp = 5.0f;
+        cfg.coolingRate = 0.997f;
+        session.maxIterations = 1500;
+        session.startSingleThread(cfg);
+        while (session.isSingleThreadRunning()) {
+            session.stepOptimization(150, /*syncDisplayState=*/true);
+        }
+        (void)session.finishOptimization();
+
+        CHECK(session.sa.currentState.isValid());
+        CHECK(session.sa.currentState.validateState(session.sa));
+        CHECK(session.sa.currentState.energy < initialEnergy);
+        int finalPortX = -1;
+        for (const auto& nd : session.nodes) {
+            if (nd.id == portId) finalPortX = nd.x;
+        }
+        CHECK(finalPortX >= 0 && finalPortX < 22);
+        verifyLayoutValid(session.nodes, session.nets, session.grid.width, session.grid.height, &session.ioLineConfig);
+
+        // Undo must restore both original positions and original nets cleanly.
+        session.undo();
+        int undoPortX = -1;
+        for (const auto& nd : session.nodes) {
+            if (nd.id == portId) undoPortX = nd.x;
+        }
+        CHECK_EQ(undoPortX, 22);
+    }
+
+    // 3. Pinned Bus Section prevents rigid cluster translation from moving the pinned node.
+    {
+        OptimizerHelpers::OptimizerSession session;
+        session.initEmpty(26, 18);
+        session.setRegionMode(RegionMode::Wolong);
+        session.autoShrink = false;
+        session.enableLP = false;
+
+        session.addFacility(DEPOT_BUS_PORT_ID, 18, 2);
+        const int pinnedSecId = session.addFacility(DEPOT_BUS_SECTION_ID, 18, 6);
+        const int unloaderId = session.addFacility(UNLOADER_ID, 17, 7);
+        const int furnId = session.addFacility("ITEM_PORT_FURNANCE_1", 2, 7);
+        session.addFacility(XIRANITE_PYLON_ID, 6, 7);
+        CHECK(session.rotateFacility(unloaderId)); // 90 -> West
+        CHECK(session.addConnection(unloaderId, 0, furnId, 0));
+        CHECK(session.setFacilityPinned(pinnedSecId, true));
+
+        CompactorSA::SAConfig cfg = session.sa.config;
+        cfg.initialTemp = 5.0f;
+        cfg.coolingRate = 0.996f;
+        session.startParallel(cfg, 2, 600);
+        while (session.isOptimizing()) {
+            session.stepOptimization(0, /*syncDisplayState=*/false);
+        }
+        (void)session.finishOptimization();
+
+        bool foundPinnedSec = false;
+        for (const auto& nd : session.nodes) {
+            if (nd.id == pinnedSecId) {
+                foundPinnedSec = true;
+                CHECK(nd.pinned);
+                CHECK_EQ(nd.x, 18);
+                CHECK_EQ(nd.y, 6);
+                CHECK_EQ(nd.rotation, 0);
+            }
+        }
+        CHECK(foundPinnedSec);
+        CHECK(session.sa.currentState.validateState(session.sa));
+    }
+
+    std::cout << "[PASS] testWolongDepotBusPortMobilityAndClusterTranslation\n";
+}
+
 } // namespace
 
 int main() {
@@ -1355,6 +1503,7 @@ int main() {
     testValleyIVBlocksWolongAndFluidFacilities();
     testPinnedFacilityPreservation();
     testAutoPylonManagement();
+    testWolongDepotBusPortMobilityAndClusterTranslation();
 
     std::cout << "All CompactorLP unit tests PASSED!\n";
     return 0;

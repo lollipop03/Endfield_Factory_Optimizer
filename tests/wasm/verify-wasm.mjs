@@ -222,6 +222,8 @@ async function main() {
       if (!sawLiveFrame && step.isOptimizing) {
         const frame = JSON.parse(opt.getLiveFrameJson());
         assert.equal(frame.poses.length, 3, 'Live frame should include 3 compact poses');
+        assert.ok(Array.isArray(frame.nets), 'ST-SA live frame should include nets array');
+        assert.equal(frame.nets.length, 1, 'ST-SA live frame should include 1 net entry');
         assert.ok(Array.isArray(frame.routedNets), 'ST-SA live frame should include routedNets array');
         assert.equal(frame.routedNets.length, 1, 'ST-SA live frame should include 1 routedNet entry');
         sawLiveFrame = true;
@@ -435,6 +437,46 @@ async function main() {
     );
     assertRoutedPathsPhysicallyValid(epFinalState);
 
+    // 6. Unified Depot IO pool symmetry (Unloader <-> PAC reassignment + live nets + undo + round-trip)
+    opt.initEmpty(28, 22);
+    opt.setIOLineConfig(28, 22);
+    const dPac = opt.addFacility('ITEM_PORT_SP_HUB_1', 16, 10);
+    const dUnl = opt.addFacility('ITEM_PORT_UNLOADER_1', 0, 0);
+    const dFurn = opt.addFacility('ITEM_PORT_FURNANCE_1', 11, 13);
+    const dPylon = opt.addFacility('ITEM_PORT_POWER_DIFFUSER_1', 12, 9);
+    assert.equal(opt.addConnection(dUnl, 0, dFurn, 0), true);
+    for (const id of [dPac, dUnl, dFurn, dPylon]) {
+      assert.equal(opt.setFacilityPinned(id, true), true);
+    }
+    assert.equal(
+      opt.setOptionsJson(
+        JSON.stringify({
+          initialTemp: 5,
+          coolingRate: 0.995,
+          maxIterations: 400,
+          autoShrink: false,
+          enableLP: false,
+          enableDynamicPorts: true,
+          autoManagePylons: false,
+        }),
+      ),
+      true,
+    );
+    opt.startSingleThread();
+    let dFinished = false;
+    while (!dFinished) {
+      const step = JSON.parse(opt.stepOptimization(100, false));
+      dFinished = step.finished || !step.isOptimizing;
+    }
+    const depotFinal = JSON.parse(opt.getStateJson(true));
+    assert.equal(depotFinal.stats.isValid, true, 'Depot IO symmetry layout must be valid');
+    assert.equal(depotFinal.nets[0].srcId, dPac, 'SA should reassign far Unloader net onto adjacent PAC');
+    assertRoutedPathsPhysicallyValid(depotFinal);
+    const depotExport = opt.exportLayoutJson();
+    assert.equal(opt.loadLayoutJson(depotExport), true);
+    const depotReload = JSON.parse(opt.getStateJson(true));
+    assert.equal(depotReload.nets[0].srcId, dPac, 'Reassigned Depot IO net must survive JSON round-trip');
+
     console.log(
       `WASM smoke test PASSED: valid=${finalState.stats.isValid}, grid=${finalState.grid.width}x${finalState.grid.height}, energy=${finalState.stats.energy}, wolongGrid=${multiState.grid.width}x${multiState.grid.height}`,
     );
@@ -493,6 +535,8 @@ async function verifyThreadedWasm(requireThreads) {
       if (!sawLiveFrame && step.isOptimizing) {
         const frame = JSON.parse(opt.getLiveFrameJson());
         assert.equal(frame.poses.length, 3, 'MT-SA live frame should include 3 poses');
+        assert.ok(Array.isArray(frame.nets), 'MT-SA live frame should include nets array');
+        assert.equal(frame.nets.length, 1, 'MT-SA live frame should include 1 net entry');
         assert.ok(Array.isArray(frame.routedNets), 'MT-SA live frame should include routedNets array');
         assert.equal(frame.routedNets.length, 1, 'MT-SA live frame should include 1 routedNet entry');
         sawLiveFrame = true;
