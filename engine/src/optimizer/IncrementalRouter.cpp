@@ -14,6 +14,55 @@ using namespace RouterDetail;
 // IncrementalRoutingState (3-stage dependency-based incremental SA router)
 // ============================================================================
 
+int IncrementalRoutingState::findNodeIdx(int nodeId) const noexcept {
+    if (nodeId >= 0 && nodeId < static_cast<int>(idToNodeIdx_.size())) {
+        return idToNodeIdx_[nodeId];
+    }
+    if (hasFallbackIds_) {
+        auto it = fallbackIdToIdx_.find(nodeId);
+        if (it != fallbackIdToIdx_.end()) return it->second;
+    }
+    return -1;
+}
+
+void IncrementalRoutingState::refreshNodePortItems(int nodeIdx, const std::vector<LogicNet>& nets) {
+    if (nodeIdx < 0 || nodeIdx >= static_cast<int>(nodeIdxToNets_.size())) return;
+    const size_t base = static_cast<size_t>(nodeIdx) * 32;
+    for (size_t p = 0; p < 32; ++p) {
+        srcPortItems_[base + p].clear();
+        dstPortItems_[base + p].clear();
+    }
+    for (int nIdx : nodeIdxToNets_[nodeIdx]) {
+        if (nIdx < 0 || nIdx >= static_cast<int>(nets.size())) continue;
+        const auto& n = nets[nIdx];
+        const auto [sIdx, dIdx] = netNodeIndices_[nIdx];
+        if (sIdx == nodeIdx && n.srcPortIdx >= 0 && n.srcPortIdx < 32) {
+            srcPortItems_[base + n.srcPortIdx] = n.itemId;
+        }
+        if (dIdx == nodeIdx && n.dstPortIdx >= 0 && n.dstPortIdx < 32) {
+            dstPortItems_[base + n.dstPortIdx] = n.itemId;
+        }
+    }
+}
+
+void IncrementalRoutingState::removeNetFromNodeList(int nodeIdx, int netIdx) {
+    if (nodeIdx < 0 || nodeIdx >= static_cast<int>(nodeIdxToNets_.size())) return;
+    auto& list = nodeIdxToNets_[nodeIdx];
+    auto it = std::find(list.begin(), list.end(), netIdx);
+    if (it != list.end()) {
+        *it = list.back();
+        list.pop_back();
+    }
+}
+
+void IncrementalRoutingState::addNetToNodeList(int nodeIdx, int netIdx) {
+    if (nodeIdx < 0 || nodeIdx >= static_cast<int>(nodeIdxToNets_.size())) return;
+    auto& list = nodeIdxToNets_[nodeIdx];
+    if (std::find(list.begin(), list.end(), netIdx) == list.end()) {
+        list.push_back(netIdx);
+    }
+}
+
 void IncrementalRoutingState::initTopology(const std::vector<FacilityNode>& nodes,
                                            const std::vector<LogicNet>& nets,
                                            int gridW, int gridH,
@@ -25,7 +74,9 @@ void IncrementalRoutingState::initTopology(const std::vector<FacilityNode>& node
     options_ = options;
     pendingActive_ = false;
     pendingUsedFullFallback_ = false;
-    pendingNodeCount_ = 0;
+    pendingNodes_.clear();
+    pendingNetChanges_.clear();
+    touchedPortItemNodes_.clear();
 
     int maxDenseId = -1;
     hasFallbackIds_ = false;
@@ -45,17 +96,6 @@ void IncrementalRoutingState::initTopology(const std::vector<FacilityNode>& node
             fallbackIdToIdx_[nodes[idx].id] = static_cast<int>(idx);
         }
     }
-
-    auto findNodeIdx = [&](int nodeId) noexcept -> int {
-        if (nodeId >= 0 && nodeId < static_cast<int>(idToNodeIdx_.size())) {
-            return idToNodeIdx_[nodeId];
-        }
-        if (hasFallbackIds_) {
-            auto it = fallbackIdToIdx_.find(nodeId);
-            if (it != fallbackIdToIdx_.end()) return it->second;
-        }
-        return -1;
-    };
 
     netNodeIndices_.resize(nets.size());
     nodeIdxToNets_.assign(nodes.size(), {});
@@ -382,13 +422,18 @@ bool IncrementalRoutingState::routeSingleNet(int netIdx,
     validSrcs.clear();
     validDsts.clear();
 
+    const bool ignoreSrcItemLock = options_.enableDynamicPorts && isDepotOutputProviderType(src.typeId);
+    const bool ignoreDstItemLock = options_.enableDynamicPorts && isDepotInputSinkType(dst.typeId);
+
     for (size_t i = 0; i < srcOuts.size(); ++i) {
         const auto& po = srcOuts[i];
         if (po.kind != netKind) continue;
         if (!options_.enableDynamicPorts && net.srcPortIdx != -1 && net.srcPortIdx != (int)i) continue;
         if (i < 32) {
-            const auto& item = srcPortItems_[static_cast<size_t>(srcNodeIdx) * 32 + i];
-            if (!item.empty() && item != net.itemId) continue;
+            if (!ignoreSrcItemLock) {
+                const auto& item = srcPortItems_[static_cast<size_t>(srcNodeIdx) * 32 + i];
+                if (!item.empty() && item != net.itemId) continue;
+            }
             if ((usedOutMask_[srcNodeIdx] & (1u << i)) != 0u) continue;
         }
         if (!isSourcePortInBounds(src, po, gridW_, gridH_)) continue;
@@ -400,8 +445,10 @@ bool IncrementalRoutingState::routeSingleNet(int netIdx,
         if (pi.kind != netKind) continue;
         if (!options_.enableDynamicPorts && net.dstPortIdx != -1 && net.dstPortIdx != (int)j) continue;
         if (j < 32) {
-            const auto& item = dstPortItems_[static_cast<size_t>(dstNodeIdx) * 32 + j];
-            if (!item.empty() && item != net.itemId) continue;
+            if (!ignoreDstItemLock) {
+                const auto& item = dstPortItems_[static_cast<size_t>(dstNodeIdx) * 32 + j];
+                if (!item.empty() && item != net.itemId) continue;
+            }
             if ((usedInMask_[dstNodeIdx] & (1u << j)) != 0u) continue;
         }
         if (pi.x < 0 || pi.y < 0 || pi.x >= gridW_ || pi.y >= gridH_) continue;
@@ -604,20 +651,23 @@ IncrementalMoveResult IncrementalRoutingState::evaluateMove(const std::vector<Fa
 
     pendingActive_ = true;
     pendingUsedFullFallback_ = false;
-    pendingNodeCount_ = std::min(changedCount, 2);
+    pendingNodes_.clear();
+    pendingNetChanges_.clear();
+    touchedPortItemNodes_.clear();
+    pendingNodes_.reserve(static_cast<size_t>(changedCount));
     vacatedCells_.clear();
     newlyBlockedCells_.clear();
     affectedNets_.clear();
     undoSavedNets_.clear();
 
     // Update building occupancy refcounts for moved/rotated/swapped nodes.
-    for (int k = 0; k < pendingNodeCount_; ++k) {
+    for (int k = 0; k < changedCount; ++k) {
         const int idx = changedNodeIndices[k];
-        pendingNodes_[k] = {idx, oldNodes[k], nodes[idx]};
+        pendingNodes_.push_back({idx, oldNodes[k], nodes[idx]});
         applyBuildingDelta(oldNodes[k], -1, &vacatedCells_, nullptr);
     }
-    for (int k = 0; k < pendingNodeCount_; ++k) {
-        applyBuildingDelta(pendingNodes_[k].newNode, +1, nullptr, &newlyBlockedCells_);
+    for (const auto& change : pendingNodes_) {
+        applyBuildingDelta(change.newNode, +1, nullptr, &newlyBlockedCells_);
     }
 
     if (++affectedGen_ == 0) {
@@ -648,8 +698,8 @@ IncrementalMoveResult IncrementalRoutingState::evaluateMove(const std::vector<Fa
     };
 
     // Stage 1a: Directly connected endpoint nets.
-    for (int k = 0; k < pendingNodeCount_; ++k) {
-        const int idx = pendingNodes_[k].nodeIdx;
+    for (const auto& change : pendingNodes_) {
+        const int idx = change.nodeIdx;
         if (idx >= 0 && idx < static_cast<int>(nodeIdxToNets_.size())) {
             for (int netIdx : nodeIdxToNets_[idx]) {
                 markAffected(netIdx);
@@ -839,12 +889,248 @@ IncrementalMoveResult IncrementalRoutingState::evaluateMove(const std::vector<Fa
             else fullUnrouted++;
         }
         if (fullUnrouted < unroutedCount_ || (fullUnrouted == unroutedCount_ && fullBends < totalBends_)) {
-            const PendingNodeChange savedChanges[2] = {pendingNodes_[0], pendingNodes_[1]};
-            const int savedCount = pendingNodeCount_;
+            std::vector<PendingNodeChange> savedChanges = std::move(pendingNodes_);
             syncFromRoutes(nodes, nets, fullRoutes, gridW_, gridH_, options_);
-            pendingNodes_[0] = savedChanges[0];
-            pendingNodes_[1] = savedChanges[1];
-            pendingNodeCount_ = savedCount;
+            pendingNodes_ = std::move(savedChanges);
+            pendingActive_ = true;
+            pendingUsedFullFallback_ = true;
+            totalFullFallbacks_++;
+            res.usedFullFallback = true;
+        } else {
+            fallbackBackupRoutes_.clear();
+        }
+    }
+
+    res.unrouted = unroutedCount_;
+    res.bends = totalBends_;
+    res.affectedNetCount = static_cast<int>(affectedNets_.size());
+    return res;
+}
+
+IncrementalMoveResult IncrementalRoutingState::evaluateNetEndpointMove(
+    const std::vector<FacilityNode>& nodes,
+    const std::vector<LogicNet>& nets,
+    const int* changedNetIndices,
+    int changedCount,
+    bool allowFullFallbackIfBlocked,
+    RouterWorkspace& workspace,
+    int64_t maxAcceptableRoutingEnergy,
+    int unroutedPenaltyWeight,
+    int bendPenaltyWeight,
+    bool allowOnlineAStarCap) {
+    IncrementalMoveResult res;
+    if (!initialized_ || changedCount <= 0) {
+        res.unrouted = unroutedCount_;
+        res.bends = totalBends_;
+        return res;
+    }
+
+    pendingActive_ = true;
+    pendingUsedFullFallback_ = false;
+    pendingNodes_.clear();
+    pendingNetChanges_.clear();
+    touchedPortItemNodes_.clear();
+    affectedNets_.clear();
+    undoSavedNets_.clear();
+    uncommittedBBoxes_.clear();
+
+    if (++affectedGen_ == 0) {
+        std::fill(netAffectedStamp_.begin(), netAffectedStamp_.end(), 0);
+        std::fill(nodeTouchedStamp_.begin(), nodeTouchedStamp_.end(), 0);
+        affectedGen_ = 1;
+    }
+    const uint32_t gen = affectedGen_;
+
+    auto markAffected = [&](int netIdx) {
+        if (netIdx >= 0 && netIdx < static_cast<int>(netCount_) && netAffectedStamp_[netIdx] != gen) {
+            netAffectedStamp_[netIdx] = gen;
+            affectedNets_.push_back(netIdx);
+            if (routes_[netIdx].success) {
+                const auto [sIdx, dIdx] = netNodeIndices_[netIdx];
+                if (sIdx >= 0 && sIdx < static_cast<int>(nodeTouchedStamp_.size())) {
+                    nodeTouchedStamp_[sIdx] = gen;
+                }
+                if (dIdx >= 0 && dIdx < static_cast<int>(nodeTouchedStamp_.size())) {
+                    nodeTouchedStamp_[dIdx] = gen;
+                }
+                if (netMeta_[netIdx].maxX >= netMeta_[netIdx].minX) {
+                    uncommittedBBoxes_.push_back(netMeta_[netIdx]);
+                }
+            }
+        }
+    };
+
+    // Stage 1a: Directly mutated nets (recorded while netNodeIndices_ still holds old endpoints).
+    for (int k = 0; k < changedCount; ++k) {
+        const int netIdx = changedNetIndices[k];
+        markAffected(netIdx);
+        if (netIdx >= 0 && netIdx < static_cast<int>(netCount_)) {
+            const auto [oldS, oldD] = netNodeIndices_[netIdx];
+            if (oldS >= 0 && oldS < static_cast<int>(nodeTouchedStamp_.size())) nodeTouchedStamp_[oldS] = gen;
+            if (oldD >= 0 && oldD < static_cast<int>(nodeTouchedStamp_.size())) nodeTouchedStamp_[oldD] = gen;
+        }
+    }
+
+    // Stage 1c: Previously failed nets whose endpoints or cut bboxes may now be unblocked.
+    if (unroutedCount_ > 0) {
+        for (size_t i = 0; i < netCount_; ++i) {
+            if (routes_[i].success || netAffectedStamp_[i] == gen) continue;
+            const auto& meta = netMeta_[i];
+            if (meta.failKind == NetMeta::FailKind::Unknown ||
+                meta.failKind == NetMeta::FailKind::None) {
+                markAffected(static_cast<int>(i));
+                continue;
+            }
+            if (meta.failKind == NetMeta::FailKind::CappedByBudget && allowFullFallbackIfBlocked) {
+                markAffected(static_cast<int>(i));
+                continue;
+            }
+            const auto [sIdx, dIdx] = netNodeIndices_[i];
+            const bool endpointTouched =
+                (sIdx >= 0 && sIdx < static_cast<int>(nodeTouchedStamp_.size()) && nodeTouchedStamp_[sIdx] == gen) ||
+                (dIdx >= 0 && dIdx < static_cast<int>(nodeTouchedStamp_.size()) && nodeTouchedStamp_[dIdx] == gen);
+            if (endpointTouched) {
+                markAffected(static_cast<int>(i));
+                continue;
+            }
+            if (meta.failKind == NetMeta::FailKind::PortsInvalid) continue;
+            if (meta.failMaxX < meta.failMinX) {
+                markAffected(static_cast<int>(i));
+                continue;
+            }
+            for (const auto& ub : uncommittedBBoxes_) {
+                if (ub.maxX >= meta.failMinX && ub.minX <= meta.failMaxX &&
+                    ub.maxY >= meta.failMinY && ub.minY <= meta.failMaxY) {
+                    markAffected(static_cast<int>(i));
+                    break;
+                }
+            }
+        }
+    }
+
+    // Save & uncommit affected nets BEFORE updating netNodeIndices_ so old port masks clear accurately.
+    const int preMoveUnrouted = unroutedCount_;
+    undoSavedNets_.reserve(affectedNets_.size());
+    for (int netIdx : affectedNets_) {
+        const bool wasSuccess = routes_[netIdx].success;
+        const NetMeta savedMeta = netMeta_[netIdx];
+        uncommitRouteFromGrid(netIdx);
+        routes_[netIdx].success = wasSuccess;
+        undoSavedNets_.push_back({netIdx, std::move(routes_[netIdx]), savedMeta});
+        routes_[netIdx].success = false;
+        netMeta_[netIdx] = NetMeta{};
+        netMeta_[netIdx].failKind = NetMeta::FailKind::Unknown;
+    }
+
+    // Apply net-endpoint topology changes and refresh port-item tables on touched nodes.
+    auto addTouchedNode = [&](int nodeIdx) {
+        if (nodeIdx >= 0 &&
+            std::find(touchedPortItemNodes_.begin(), touchedPortItemNodes_.end(), nodeIdx) ==
+                touchedPortItemNodes_.end()) {
+            touchedPortItemNodes_.push_back(nodeIdx);
+        }
+    };
+    pendingNetChanges_.reserve(static_cast<size_t>(changedCount));
+    for (int k = 0; k < changedCount; ++k) {
+        const int netIdx = changedNetIndices[k];
+        if (netIdx < 0 || netIdx >= static_cast<int>(netCount_)) continue;
+        const auto [oldS, oldD] = netNodeIndices_[netIdx];
+        const int newS = findNodeIdx(nets[netIdx].srcId);
+        const int newD = findNodeIdx(nets[netIdx].dstId);
+        pendingNetChanges_.push_back({netIdx, oldS, oldD, newS, newD});
+
+        removeNetFromNodeList(oldS, netIdx);
+        if (oldD != oldS) removeNetFromNodeList(oldD, netIdx);
+        netNodeIndices_[netIdx] = {newS, newD};
+        addNetToNodeList(newS, netIdx);
+        if (newD != newS) addNetToNodeList(newD, netIdx);
+
+        addTouchedNode(oldS);
+        addTouchedNode(oldD);
+        addTouchedNode(newS);
+        addTouchedNode(newD);
+    }
+    for (int nodeIdx : touchedPortItemNodes_) {
+        refreshNodePortItems(nodeIdx, nets);
+    }
+
+    // Order affected nets shortest-first using updated endpoints.
+    std::sort(affectedNets_.begin(), affectedNets_.end(), [&](int a, int b) {
+        const auto [aS, aD] = netNodeIndices_[a];
+        const auto [bS, bD] = netNodeIndices_[b];
+        const float distA = (aS >= 0 && aD >= 0)
+            ? std::abs(nodes[aS].centerX() - nodes[aD].centerX()) + std::abs(nodes[aS].centerY() - nodes[aD].centerY())
+            : 0.0f;
+        const float distB = (bS >= 0 && bD >= 0)
+            ? std::abs(nodes[bS].centerX() - nodes[bD].centerX()) + std::abs(nodes[bS].centerY() - nodes[bD].centerY())
+            : 0.0f;
+        if (distA == distB) return a < b;
+        return distA < distB;
+    });
+
+    const bool trackRoutingBudget =
+        maxAcceptableRoutingEnergy < std::numeric_limits<int64_t>::max() &&
+        (unroutedPenaltyWeight > 0 || bendPenaltyWeight > 0);
+    const int unaffectedFailed = unroutedCount_ - static_cast<int>(affectedNets_.size());
+    const int unaffectedBends = totalBends_;
+    int failedInLoop = 0;
+    int guaranteedFailedInLoop = 0;
+    int bendsInLoop = 0;
+    bool budgetAborted = false;
+    bool anyBlockedByRoute = false;
+
+    for (int netIdx : affectedNets_) {
+        if (trackRoutingBudget) {
+            const int minUnr = unaffectedFailed +
+                (allowFullFallbackIfBlocked ? guaranteedFailedInLoop : failedInLoop);
+            const int minBends = allowFullFallbackIfBlocked ? 0 : (unaffectedBends + bendsInLoop);
+            const int64_t routingLB =
+                static_cast<int64_t>(unroutedPenaltyWeight) * minUnr +
+                static_cast<int64_t>(bendPenaltyWeight) * minBends;
+            if (routingLB > maxAcceptableRoutingEnergy) {
+                budgetAborted = true;
+                break;
+            }
+        }
+        bool blockedByRoute = false;
+        if (routeSingleNet(netIdx, nodes, nets, workspace, &blockedByRoute, allowOnlineAStarCap)) {
+            bendsInLoop += routes_[netIdx].bends;
+        } else {
+            ++failedInLoop;
+            if (blockedByRoute) {
+                anyBlockedByRoute = true;
+            } else {
+                ++guaranteedFailedInLoop;
+            }
+        }
+    }
+
+    totalIncrementalSteps_++;
+    totalAffectedNetsRerouted_ += affectedNets_.size();
+
+    const bool hasUnaffectedRouted = (affectedNets_.size() < netCount_) &&
+                                     ((static_cast<int>(netCount_) - unroutedCount_) > 0);
+    const int64_t minStage3Energy =
+        static_cast<int64_t>(unroutedPenaltyWeight) * (unaffectedFailed + guaranteedFailedInLoop);
+    if (!budgetAborted && allowFullFallbackIfBlocked && unroutedCount_ > 0 && anyBlockedByRoute &&
+        hasUnaffectedRouted && (unroutedCount_ >= preMoveUnrouted) &&
+        maxAcceptableRoutingEnergy >= 0 &&
+        (!trackRoutingBudget || minStage3Energy <= maxAcceptableRoutingEnergy)) {
+        fallbackBackupRoutes_ = routes_;
+        for (const auto& saved : undoSavedNets_) {
+            fallbackBackupRoutes_[saved.netIdx] = saved.route;
+        }
+        RouterOptions fallbackOpts = options_;
+        fallbackOpts.netOrderingMode = NetOrderingMode::ConstrainedFirst;
+        auto fullRoutes = Router::routeAll(nodes, nets, gridW_, gridH_, fallbackOpts, nullptr, &workspace);
+        int fullUnrouted = 0;
+        int fullBends = 0;
+        for (const auto& r : fullRoutes) {
+            if (r.success) fullBends += r.bends;
+            else fullUnrouted++;
+        }
+        if (fullUnrouted < unroutedCount_ || (fullUnrouted == unroutedCount_ && fullBends < totalBends_)) {
+            syncFromRoutes(nodes, nets, fullRoutes, gridW_, gridH_, options_);
             pendingActive_ = true;
             pendingUsedFullFallback_ = true;
             totalFullFallbacks_++;
@@ -864,9 +1150,11 @@ void IncrementalRoutingState::commitPendingMove() {
     if (!pendingActive_) return;
     undoSavedNets_.clear();
     fallbackBackupRoutes_.clear();
+    pendingNodes_.clear();
+    pendingNetChanges_.clear();
+    touchedPortItemNodes_.clear();
     pendingActive_ = false;
     pendingUsedFullFallback_ = false;
-    pendingNodeCount_ = 0;
 }
 
 void IncrementalRoutingState::rollbackPendingMove(const std::vector<FacilityNode>& restoredNodes,
@@ -878,24 +1166,40 @@ void IncrementalRoutingState::rollbackPendingMove(const std::vector<FacilityNode
         fallbackBackupRoutes_.clear();
         pendingActive_ = false;
         pendingUsedFullFallback_ = false;
-        pendingNodeCount_ = 0;
+        pendingNodes_.clear();
+        pendingNetChanges_.clear();
+        touchedPortItemNodes_.clear();
         return;
     }
 
-    // 1. Uncommit newly routed affected nets.
+    // 1. Uncommit newly routed affected nets (while new netNodeIndices_ are still active).
     for (int netIdx : affectedNets_) {
         uncommitRouteFromGrid(netIdx);
     }
 
-    // 2. Reverse building occupancy changes.
-    for (int k = 0; k < pendingNodeCount_; ++k) {
-        applyBuildingDelta(pendingNodes_[k].newNode, -1, nullptr, nullptr);
+    // 2. Reverse building occupancy changes (if any).
+    for (const auto& change : pendingNodes_) {
+        applyBuildingDelta(change.newNode, -1, nullptr, nullptr);
     }
-    for (int k = 0; k < pendingNodeCount_; ++k) {
-        applyBuildingDelta(pendingNodes_[k].oldNode, +1, nullptr, nullptr);
+    for (const auto& change : pendingNodes_) {
+        applyBuildingDelta(change.oldNode, +1, nullptr, nullptr);
     }
 
-    // 3. Re-commit exact original routes for the affected subset via move (0 copies, 0 A* calls!).
+    // 3. Reverse net endpoint topology changes (if any).
+    if (!pendingNetChanges_.empty()) {
+        for (auto it = pendingNetChanges_.rbegin(); it != pendingNetChanges_.rend(); ++it) {
+            removeNetFromNodeList(it->newSrcIdx, it->netIdx);
+            if (it->newDstIdx != it->newSrcIdx) removeNetFromNodeList(it->newDstIdx, it->netIdx);
+            netNodeIndices_[it->netIdx] = {it->oldSrcIdx, it->oldDstIdx};
+            addNetToNodeList(it->oldSrcIdx, it->netIdx);
+            if (it->oldDstIdx != it->oldSrcIdx) addNetToNodeList(it->oldDstIdx, it->netIdx);
+        }
+        for (int nodeIdx : touchedPortItemNodes_) {
+            refreshNodePortItems(nodeIdx, nets);
+        }
+    }
+
+    // 4. Re-commit exact original routes for the affected subset via move (0 copies, 0 A* calls!).
     for (auto& saved : undoSavedNets_) {
         routes_[saved.netIdx] = std::move(saved.route);
         if (routes_[saved.netIdx].success) {
@@ -906,6 +1210,8 @@ void IncrementalRoutingState::rollbackPendingMove(const std::vector<FacilityNode
     }
 
     undoSavedNets_.clear();
+    pendingNodes_.clear();
+    pendingNetChanges_.clear();
+    touchedPortItemNodes_.clear();
     pendingActive_ = false;
-    pendingNodeCount_ = 0;
 }

@@ -112,13 +112,19 @@ RouteVerificationResult Router::verifyRouting(const std::vector<FacilityNode>& n
         if (po.kind != net.transport || pi.kind != net.transport) {
             return fail("Port transport kind mismatch at net " + std::to_string(i));
         }
-        auto itSrcItem = srcPortItem.find({net.srcId, r.srcPortIdx});
-        if (itSrcItem != srcPortItem.end() && itSrcItem->second != net.itemId) {
-            return fail("Source port item mismatch at net " + std::to_string(i));
+        const bool ignoreSrcItemLock = enableDynamicPorts && isDepotOutputProviderType(src->typeId);
+        const bool ignoreDstItemLock = enableDynamicPorts && isDepotInputSinkType(dst->typeId);
+        if (!ignoreSrcItemLock) {
+            auto itSrcItem = srcPortItem.find({net.srcId, r.srcPortIdx});
+            if (itSrcItem != srcPortItem.end() && itSrcItem->second != net.itemId) {
+                return fail("Source port item mismatch at net " + std::to_string(i));
+            }
         }
-        auto itDstItem = dstPortItem.find({net.dstId, r.dstPortIdx});
-        if (itDstItem != dstPortItem.end() && itDstItem->second != net.itemId) {
-            return fail("Destination port item mismatch at net " + std::to_string(i));
+        if (!ignoreDstItemLock) {
+            auto itDstItem = dstPortItem.find({net.dstId, r.dstPortIdx});
+            if (itDstItem != dstPortItem.end() && itDstItem->second != net.itemId) {
+                return fail("Destination port item mismatch at net " + std::to_string(i));
+            }
         }
         if (!usedPorts.insert(PortUseKey{net.srcId, r.srcPortIdx, true}).second) {
             return fail("Duplicate source port usage at net " + std::to_string(i));

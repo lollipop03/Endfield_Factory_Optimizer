@@ -98,6 +98,8 @@ static constexpr const char* LOG_PIPE_CONDITIONER_ID = "ITEM_LOG_PIPE_CONDITIONE
 /// IO facility IDs
 static constexpr const char* LOADER_ID = "ITEM_PORT_LOADER_1";
 static constexpr const char* UNLOADER_ID = "ITEM_PORT_UNLOADER_1";
+static constexpr const char* SP_HUB_ID = "ITEM_PORT_SP_HUB_1";
+static constexpr const char* SP_SUB_HUB_ID = "ITEM_PORT_SP_SUB_HUB_1";
 static constexpr const char* DEPOT_BUS_PORT_ID = "ITEM_PORT_LOG_HONGS_BUS_SOURCE";
 static constexpr const char* DEPOT_BUS_SECTION_ID = "ITEM_PORT_LOG_HONGS_BUS";
 
@@ -151,6 +153,18 @@ static constexpr const char* GAS_PUMP_1_ID = "ITEM_PORT_GAS_PUMP_1";
 
 [[nodiscard]] inline bool isLoaderOrUnloaderType(const std::string& typeId) {
     return typeId == LOADER_ID || typeId == UNLOADER_ID;
+}
+
+[[nodiscard]] inline bool isAICCoreType(const std::string& typeId) {
+    return typeId == SP_HUB_ID || typeId == SP_SUB_HUB_ID;
+}
+
+[[nodiscard]] inline bool isDepotOutputProviderType(const std::string& typeId) {
+    return typeId == UNLOADER_ID || isAICCoreType(typeId);
+}
+
+[[nodiscard]] inline bool isDepotInputSinkType(const std::string& typeId) {
+    return typeId == LOADER_ID || isAICCoreType(typeId);
 }
 
 [[nodiscard]] inline bool isConduitInletType(const std::string& typeId) {
