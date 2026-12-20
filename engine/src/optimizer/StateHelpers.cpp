@@ -10,6 +10,7 @@
 #include "core/Debug.h"
 #include "core/GameData.h"
 #include <algorithm>
+#include <unordered_map>
 
 namespace {
 
@@ -23,7 +24,8 @@ int sumRouteIntersections(const std::vector<RoutedNet>& routes) {
 }
 
 bool samePlacementAndGrid(const CompactorSA::LayoutState& a, const CompactorSA::LayoutState& b) {
-    if (a.gridW != b.gridW || a.gridH != b.gridH || a.nodes.size() != b.nodes.size()) {
+    if (a.gridW != b.gridW || a.gridH != b.gridH ||
+        a.nodes.size() != b.nodes.size() || a.nets.size() != b.nets.size()) {
         return false;
     }
     for (size_t i = 0; i < a.nodes.size(); ++i) {
@@ -34,7 +36,39 @@ bool samePlacementAndGrid(const CompactorSA::LayoutState& a, const CompactorSA::
             return false;
         }
     }
+    for (size_t i = 0; i < a.nets.size(); ++i) {
+        if (a.nets[i].srcId != b.nets[i].srcId ||
+            a.nets[i].dstId != b.nets[i].dstId ||
+            a.nets[i].srcPortIdx != b.nets[i].srcPortIdx ||
+            a.nets[i].dstPortIdx != b.nets[i].dstPortIdx ||
+            a.nets[i].transport != b.nets[i].transport) {
+            return false;
+        }
+    }
     return true;
+}
+
+void rebuildConnectedNodeIdsFromNets(std::vector<FacilityNode>& nodes,
+                                     const std::vector<LogicNet>& nets) {
+    std::unordered_map<int, size_t> idToIdx;
+    idToIdx.reserve(nodes.size() * 2 + 1);
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        nodes[i].connectedNodeIds.clear();
+        idToIdx[nodes[i].id] = i;
+    }
+    for (const auto& net : nets) {
+        auto itS = idToIdx.find(net.srcId);
+        auto itD = idToIdx.find(net.dstId);
+        if (itS == idToIdx.end() || itD == idToIdx.end()) continue;
+        auto& sConn = nodes[itS->second].connectedNodeIds;
+        if (std::find(sConn.begin(), sConn.end(), net.dstId) == sConn.end()) {
+            sConn.push_back(net.dstId);
+        }
+        auto& dConn = nodes[itD->second].connectedNodeIds;
+        if (std::find(dConn.begin(), dConn.end(), net.srcId) == dConn.end()) {
+            dConn.push_back(net.srcId);
+        }
+    }
 }
 
 void refreshRoutesPreservingValid(OptimizerHelpers::OptimizerSession& session,
@@ -69,7 +103,7 @@ void refreshRoutesPreservingValid(OptimizerHelpers::OptimizerSession& session,
                 session.nets[rNet.netIdx].dstPortIdx = rNet.dstPortIdx;
             }
         }
-        session.sa.syncState(session.nodes, session.routedNets);
+        session.sa.syncState(session.nodes, session.routedNets, &session.nets);
         session.routingDirty = false;
         return true;
     };
@@ -135,6 +169,7 @@ BlueprintParser::OptimizerStateMetadata makeOptimizerStateMetadata(const Compact
         meta.hasBestValidState = true;
         meta.bestValidState = makeStatsFromState(sa.bestValidState);
         meta.bestValidNodes = sa.bestValidState.nodes;
+        meta.bestValidNets = sa.bestValidState.nets;
         meta.bestValidRouting = sa.bestValidState.routing;
         meta.bestValidGridWidth = sa.bestValidState.gridW;
         meta.bestValidGridHeight = sa.bestValidState.gridH;
@@ -152,7 +187,7 @@ BlueprintParser::OptimizerStateMetadata makeOptimizerStateMetadata(const Compact
 bool applyBestValidState(CompactorSA& sa,
                          FixedOutlineGrid& grid,
                          std::vector<FacilityNode>& nodes,
-                         const std::vector<LogicNet>& nets,
+                         std::vector<LogicNet>& nets,
                          bool recalculateRouting,
                          bool enableDynamicPorts) {
     if (!sa.hasBestValidState()) {
@@ -166,7 +201,13 @@ bool applyBestValidState(CompactorSA& sa,
               << "," << (sa.bestValidState.nodes.empty() ? -1 : sa.bestValidState.nodes[0].y) << ")");
     
     nodes = sa.bestValidState.nodes;
+    if (!sa.bestValidState.nets.empty()) {
+        nets = sa.bestValidState.nets;
+    }
     sa.currentState = sa.bestValidState;
+    if (sa.currentState.nets.empty()) {
+        sa.currentState.nets = nets;
+    }
     sa.rebuildNetIndices();
     
     if (sa.bestValidState.gridW > 0 && sa.bestValidState.gridH > 0) {
@@ -177,7 +218,7 @@ bool applyBestValidState(CompactorSA& sa,
     if (recalculateRouting) {
         auto routedNets = Router::routeAll(nodes, nets, grid.width, grid.height,
                                            static_cast<float>(sa.config.zeta), enableDynamicPorts);
-        sa.syncState(nodes, routedNets);
+        sa.syncState(nodes, routedNets, &nets);
     }
     
     DEBUG_LOG("ApplyBest", "AFTER: grid=" << grid.width << "x" << grid.height 
@@ -195,6 +236,9 @@ bool restoreBestStateFromMetadata(CompactorSA& sa,
     }
     
     sa.bestValidState.nodes = savedState.bestValidNodes;
+    sa.bestValidState.nets = !savedState.bestValidNets.empty()
+        ? savedState.bestValidNets
+        : sa.activeNetsFor(sa.currentState);
     sa.bestValidState.routing = savedState.bestValidRouting;
     sa.bestValidState.energy = savedState.bestValidState.energy;
     sa.bestValidState.curWireLen = savedState.bestValidState.wireLength;
@@ -209,15 +253,15 @@ bool restoreBestStateFromMetadata(CompactorSA& sa,
     
     // VALIDATION check when metadata claimed zero unrouted nets without storing routes
     if (sa.bestValidState.curUnrouted == 0 && sa.bestValidState.routing.empty() && 
-        sa.grid && sa.nets && !sa.bestValidState.nodes.empty()) {
+        sa.grid && !sa.bestValidState.nets.empty() && !sa.bestValidState.nodes.empty()) {
         
         const int gridW = sa.bestValidState.gridW > 0 ? sa.bestValidState.gridW : sa.grid->width;
         const int gridH = sa.bestValidState.gridH > 0 ? sa.bestValidState.gridH : sa.grid->height;
         
-        auto routes = Router::routeAll(sa.bestValidState.nodes, *sa.nets, gridW, gridH,
+        auto routes = Router::routeAll(sa.bestValidState.nodes, sa.bestValidState.nets, gridW, gridH,
                                        static_cast<float>(sa.config.zeta),
                                        sa.config.enableDynamicPorts);
-        int actualUnrouted = static_cast<int>(sa.nets->size());
+        int actualUnrouted = static_cast<int>(sa.bestValidState.nets.size());
         int actualBends = 0;
 
         for (const auto& r : routes) {
@@ -328,7 +372,7 @@ void OptimizerSession::applyLoadedLayout(BlueprintParser::Layout&& layout,
 
     if (savedGridMatches && !layout.optimizerState.currentRouting.empty()) {
         routedNets = layout.optimizerState.currentRouting;
-        sa.syncState(nodes, routedNets);
+        sa.syncState(nodes, routedNets, &nets);
         routingDirty = false;
     } else {
         routingDirty = true;
@@ -372,6 +416,7 @@ bool OptimizerSession::loadLayoutFromJson(const std::string& jsonText,
 
 BlueprintParser::Layout OptimizerSession::buildExportLayout() {
     refreshRoutesPreservingValid(*this);
+    rebuildConnectedNodeIdsFromNets(nodes, nets);
     updateBestStatesFromCurrent(/*syncSamePlacement=*/true);
 
     BlueprintParser::Layout outLayout;
@@ -398,7 +443,7 @@ void OptimizerSession::preparePylonsBeforeStart() {
     const int added = PylonManager::bootstrapForStarvation(nodes, grid, &ioLineConfig);
     if (added > 0) {
         runPylonsAdded_ = added;
-        sa.setPendingSnapshot(preOptNodes);
+        sa.setPendingSnapshot(preOptNodes, &nets);
         routingDirty = true;
         updateRoutes(true);
     }
@@ -466,7 +511,7 @@ bool OptimizerSession::stepOptimization(int batchSteps, bool syncDisplayState) {
         }
 
         if (syncDisplayState) {
-            sa.getLatestState(nodes, routedNets);
+            sa.getLatestState(nodes, routedNets, &nets);
             routingDirty = false;
         }
 
@@ -478,13 +523,13 @@ bool OptimizerSession::stepOptimization(int batchSteps, bool syncDisplayState) {
                                                 Defaults::LP_IN_PROGRESS_COOLDOWN);
             }
             if (shrunk && syncDisplayState) {
-                sa.getLatestState(nodes, routedNets);
+                sa.getLatestState(nodes, routedNets, &nets);
                 routingDirty = false;
             }
         }
     } else if (isParallelRunning()) {
         if (syncDisplayState) {
-            sa.getLatestState(nodes, routedNets);
+            sa.getLatestState(nodes, routedNets, &nets);
             routingDirty = false;
         }
 
@@ -496,7 +541,7 @@ bool OptimizerSession::stepOptimization(int batchSteps, bool syncDisplayState) {
                                                 Defaults::LP_IN_PROGRESS_COOLDOWN);
             }
             if (shrunk && syncDisplayState) {
-                sa.getLatestState(nodes, routedNets);
+                sa.getLatestState(nodes, routedNets, &nets);
                 routingDirty = false;
             }
         }
@@ -530,7 +575,7 @@ FinishSummary OptimizerSession::finishOptimization() {
         summary.appliedBestValid = applyBestValidState(
             sa, grid, nodes, nets, /*recalculateRouting=*/false, sa.config.enableDynamicPorts);
     } else {
-        sa.getLatestState(nodes, routedNets);
+        sa.getLatestState(nodes, routedNets, &nets);
         if (sa.currentState.gridW > 0 && sa.currentState.gridH > 0) {
             grid.width = sa.currentState.gridW;
             grid.height = sa.currentState.gridH;
@@ -542,6 +587,9 @@ FinishSummary OptimizerSession::finishOptimization() {
         while (tryAutoShrinkStep(sa, grid)) {
         }
         nodes = sa.currentState.nodes;
+        if (!sa.currentState.nets.empty()) {
+            nets = sa.currentState.nets;
+        }
     }
 
     applyLPAndFinalize(summary);
@@ -734,7 +782,7 @@ void OptimizerSession::stopOptimization() {
         }
     }
 
-    sa.getLatestState(nodes, routedNets);
+    sa.getLatestState(nodes, routedNets, &nets);
     if (sa.currentState.gridW > 0 && sa.currentState.gridH > 0) {
         grid.width = sa.currentState.gridW;
         grid.height = sa.currentState.gridH;
@@ -758,7 +806,7 @@ bool OptimizerSession::applyBestValid() {
 void OptimizerSession::reset() {
     stopAndJoin();
     sa.reset();
-    sa.getLatestState(nodes, routedNets);
+    sa.getLatestState(nodes, routedNets, &nets);
     routingDirty = true;
     updateRoutes(true);
 }
@@ -766,7 +814,7 @@ void OptimizerSession::reset() {
 void OptimizerSession::undo() {
     stopAndJoin();
     sa.restoreSnapshot();
-    sa.getLatestState(nodes, routedNets);
+    sa.getLatestState(nodes, routedNets, &nets);
     routingDirty = true;
     updateRoutes(true);
 }

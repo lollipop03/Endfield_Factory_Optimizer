@@ -42,6 +42,21 @@ json portsToJson(const std::vector<Port>& ports) {
     return arr;
 }
 
+json netsToJson(const std::vector<LogicNet>& nets) {
+    json netsJson = json::array();
+    for (const auto& net : nets) {
+        netsJson.push_back({
+            {"srcId", net.srcId},
+            {"dstId", net.dstId},
+            {"itemId", net.itemId},
+            {"srcPortIdx", net.srcPortIdx},
+            {"dstPortIdx", net.dstPortIdx},
+            {"transport", transportKindToString(net.transport)}
+        });
+    }
+    return netsJson;
+}
+
 json routedNetsToJson(const std::vector<RoutedNet>& routes) {
     json routedJson = json::array();
     for (const auto& r : routes) {
@@ -66,13 +81,14 @@ json routedNetsToJson(const std::vector<RoutedNet>& routes) {
 
 json statsToJson(const CompactorSA::StatsSnapshot& snap,
                  const OptimizerSession& session,
-                 const std::vector<FacilityNode>& nodesForBreakdown) {
+                 const std::vector<FacilityNode>& nodesForBreakdown,
+                 const std::vector<LogicNet>& netsForBreakdown) {
     const int activeW = snap.gridW > 0 ? snap.gridW : session.grid.width;
     const int activeH = snap.gridH > 0 ? snap.gridH : session.grid.height;
     const int regionPenalty = OptimizerGeometry::calcRegionFacilityPenalty(nodesForBreakdown, &session.ioLineConfig);
     const int busPenalty = OptimizerGeometry::calcWolongBusPenalty(nodesForBreakdown, &session.ioLineConfig);
     const int waterPenalty = OptimizerGeometry::calcWaterEntryPenalty(nodesForBreakdown, activeW, activeH, &session.ioLineConfig);
-    const int conduitPenalty = OptimizerGeometry::calcConduitPenalty(nodesForBreakdown, &session.nets, &session.ioLineConfig);
+    const int conduitPenalty = OptimizerGeometry::calcConduitPenalty(nodesForBreakdown, &netsForBreakdown, &session.ioLineConfig);
     return json{
         {"temperature", snap.temperature},
         {"iteration", session.sa.iterationCount.load()},
@@ -227,17 +243,7 @@ public:
             });
         }
 
-        json netsJson = json::array();
-        for (const auto& net : session_.nets) {
-            netsJson.push_back({
-                {"srcId", net.srcId},
-                {"dstId", net.dstId},
-                {"itemId", net.itemId},
-                {"srcPortIdx", net.srcPortIdx},
-                {"dstPortIdx", net.dstPortIdx},
-                {"transport", transportKindToString(net.transport)}
-            });
-        }
+        json netsJson = netsToJson(session_.nets);
 
         json routedJson = includeRouting ? routedNetsToJson(session_.routedNets) : json::array();
 
@@ -266,7 +272,7 @@ public:
                 {"autoManagePylons", session_.autoManagePylons},
                 {"maxIterations", session_.maxIterations}
             }},
-            {"stats", statsToJson(snap, session_, session_.nodes)},
+            {"stats", statsToJson(snap, session_, session_.nodes, session_.nets)},
             {"diagnostics", {
                 {"overlappingNodeIds", diag.overlappingNodeIds},
                 {"oobNodeIds", diag.oobNodeIds},
@@ -283,10 +289,10 @@ public:
     }
 
     /**
-     * @brief Live-frame snapshot for active SA animation including current routed/failed nets.
+     * @brief Live-frame snapshot for active SA animation including current nets and routed/failed paths.
      */
     std::string getLiveFrameJson() {
-        session_.sa.getLatestState(liveNodesBuf_, liveRoutesBuf_);
+        session_.sa.getLatestState(liveNodesBuf_, liveRoutesBuf_, &liveNetsBuf_);
         const auto snap = session_.sa.getStatsSnapshot();
         const int activeW = snap.gridW > 0 ? snap.gridW : session_.grid.width;
         const int activeH = snap.gridH > 0 ? snap.gridH : session_.grid.height;
@@ -299,8 +305,9 @@ public:
         json out = {
             {"grid", {{"width", activeW}, {"height", activeH}}},
             {"poses", std::move(poses)},
+            {"nets", netsToJson(liveNetsBuf_)},
             {"routedNets", routedNetsToJson(liveRoutesBuf_)},
-            {"stats", statsToJson(snap, session_, liveNodesBuf_)}
+            {"stats", statsToJson(snap, session_, liveNodesBuf_, liveNetsBuf_)}
         };
         return out.dump();
     }
@@ -501,6 +508,7 @@ private:
     OptimizerSession session_;
     CompactorSA::SAConfig saConfig_;
     std::vector<FacilityNode> liveNodesBuf_;
+    std::vector<LogicNet> liveNetsBuf_;
     std::vector<RoutedNet> liveRoutesBuf_;
 };
 

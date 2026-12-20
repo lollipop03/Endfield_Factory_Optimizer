@@ -292,7 +292,7 @@ void OptimizerSession::updateRoutes(bool force) {
     routeOpts.netOrderingMode = NetOrderingMode::AdaptiveFailFirst;
     routeOpts.maxFailFirstRetries = 2;
     routedNets = Router::routeAll(nodes, nets, grid.width, grid.height, routeOpts);
-    sa.syncState(nodes, routedNets);
+    sa.syncState(nodes, routedNets, &nets);
     routingDirty = false;
 }
 
@@ -345,7 +345,7 @@ void OptimizerSession::setGridDimensions(int width, int height, bool reheatIfRun
     const bool running = isOptimizing();
     sa.setGridDimensionsThreadSafe(clampedW, clampedH, reheatIfRunning && running);
     if (!running) {
-        sa.syncState(nodes, routedNets);
+        sa.syncState(nodes, routedNets, &nets);
     }
     routingDirty = true;
 }

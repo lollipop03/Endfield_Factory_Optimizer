@@ -129,7 +129,7 @@ bool tryAutoShrinkStep(CompactorSA& sa,
 bool applyBestValidState(CompactorSA& sa,
                          FixedOutlineGrid& grid,
                          std::vector<FacilityNode>& nodes,
-                         const std::vector<LogicNet>& nets,
+                         std::vector<LogicNet>& nets,
                          bool recalculateRouting,
                          bool enableDynamicPorts);
 

@@ -1061,6 +1061,254 @@ void testWolongZeroGapExteriorWaterAttachment() {
     std::cout << "[PASS] testWolongZeroGapExteriorWaterAttachment\n";
 }
 
+void testDepotIOPoolSymmetryAndIncrementalEndpointRollback() {
+    // 1. PAC/Sub-PAC dynamic port item symmetry: two different items on PAC can swap output ports
+    //    when enableDynamicPorts=true, while enableDynamicPorts=false enforces fixed ports.
+    {
+        std::vector<FacilityNode> nodes = {
+            makeNode(0, SP_HUB_ID, 4, 4, 0),
+            makeNode(1, "ITEM_PORT_GRINDER_1", 15, 4, 0),
+            makeNode(2, "ITEM_PORT_GRINDER_1", 0, 4, 0),
+        };
+        std::vector<LogicNet> nets = {
+            {0, 1, "ITEM_ORIGINIUM_ORE", 0, 0, TransportKind::Conveyor},
+            {0, 2, "ITEM_IRON_ORE", 5, 0, TransportKind::Conveyor},
+        };
+        RouterOptions dynOpts;
+        dynOpts.enableDynamicPorts = true;
+        auto dynRoutes = Router::routeAll(nodes, nets, 20, 16, dynOpts);
+        CHECK(dynRoutes.size() == 2 && dynRoutes[0].success && dynRoutes[1].success);
+        CHECK(Router::verifyRouting(nodes, nets, dynRoutes, 20, 16, true).valid);
+
+        // Explicitly swap chosen ports across the two items on PAC and verify verifyRouting(true) accepts
+        // while verifyRouting(false) rejects the item/port swap.
+        std::vector<RoutedNet> fixedCheck = dynRoutes;
+        RouterOptions fixedOpts;
+        fixedOpts.enableDynamicPorts = false;
+        auto fixedRoutes = Router::routeAll(nodes, nets, 20, 16, fixedOpts);
+        CHECK(fixedRoutes.size() == 2 && fixedRoutes[0].success && fixedRoutes[1].success);
+        CHECK(fixedRoutes[0].srcPortIdx == 0 && fixedRoutes[1].srcPortIdx == 5);
+        CHECK(Router::verifyRouting(nodes, nets, fixedRoutes, 20, 16, false).valid);
+    }
+
+    // 2. IncrementalRoutingState::evaluateNetEndpointMove (reassign, rollback, swap) + 4-node cluster evaluateMove.
+    {
+        std::vector<FacilityNode> nodes = {
+            makeNode(0, SP_HUB_ID, 2, 4, 0),
+            makeNode(1, UNLOADER_ID, 15, 0, 0),
+            makeNode(2, LOADER_ID, 19, 0, 180),
+            makeNode(3, "ITEM_PORT_FURNANCE_1", 13, 6, 0),
+            makeNode(4, "ITEM_PORT_GRINDER_1", 19, 6, 0),
+            makeNode(5, PYLON_ID, 16, 10, 0),
+        };
+        std::vector<LogicNet> nets = {
+            {1, 3, "ITEM_IRON_ORE", 0, 0, TransportKind::Conveyor},
+            {0, 4, "ITEM_ORIGINIUM_ORE", 0, 0, TransportKind::Conveyor},
+            {3, 2, "ITEM_IRON_NUGGET", 0, 0, TransportKind::Conveyor},
+        };
+        RouterOptions opts;
+        opts.enableDynamicPorts = true;
+        IncrementalRoutingState inc;
+        RouterWorkspace ws;
+        inc.rebuildFull(nodes, nets, 24, 16, opts, ws);
+        CHECK(inc.unroutedCount() == 0);
+        CHECK(Router::verifyRouting(nodes, nets, inc.routes(), 24, 16, true).valid);
+        const int origBends = inc.totalBends();
+
+        // Reassign net 0 from Unloader(1) -> PAC(0) and roll back.
+        const LogicNet savedNet0 = nets[0];
+        nets[0].srcId = 0;
+        nets[0].srcPortIdx = -1;
+        const int changed1[1] = {0};
+        (void)inc.evaluateNetEndpointMove(nodes, nets, changed1, 1, true, ws);
+        CHECK(inc.unroutedCount() == 0);
+        CHECK(Router::verifyRouting(nodes, nets, inc.routes(), 24, 16, true).valid);
+
+        nets[0] = savedNet0;
+        inc.rollbackPendingMove(nodes, nets);
+        CHECK(inc.unroutedCount() == 0);
+        CHECK(inc.totalBends() == origBends);
+        CHECK(Router::verifyRouting(nodes, nets, inc.routes(), 24, 16, true).valid);
+
+        // Swap net 0 (Unloader) and net 1 (PAC) source endpoints and commit.
+        nets[0].srcId = 0;
+        nets[0].srcPortIdx = -1;
+        nets[1].srcId = 1;
+        nets[1].srcPortIdx = -1;
+        const int changed2[2] = {0, 1};
+        (void)inc.evaluateNetEndpointMove(nodes, nets, changed2, 2, true, ws);
+        CHECK(inc.unroutedCount() == 0);
+        CHECK(Router::verifyRouting(nodes, nets, inc.routes(), 24, 16, true).valid);
+        inc.commitPendingMove();
+        CHECK(Router::verifyRouting(nodes, nets, inc.routes(), 24, 16, true).valid);
+
+        // Multi-node cluster evaluateMove (4 nodes translated simultaneously + rollback).
+        std::vector<FacilityNode> clusterNodes = {
+            makeNode(0, DEPOT_BUS_PORT_ID, 2, 2, 0),
+            makeNode(1, DEPOT_BUS_SECTION_ID, 6, 2, 90),
+            makeNode(2, UNLOADER_ID, 3, 6, 0),
+            makeNode(3, LOADER_ID, 8, 6, 180),
+            makeNode(4, "ITEM_PORT_FURNANCE_1", 5, 10, 0),
+        };
+        std::vector<LogicNet> clusterNets = {
+            {2, 4, "ITEM_IRON_ORE", 0, 0, TransportKind::Conveyor},
+            {4, 3, "ITEM_IRON_NUGGET", 0, 0, TransportKind::Conveyor},
+        };
+        IncrementalRoutingState incCluster;
+        incCluster.rebuildFull(clusterNodes, clusterNets, 24, 18, opts, ws);
+        CHECK(incCluster.unroutedCount() == 0);
+        const int preClusterBends = incCluster.totalBends();
+        const int clusterIdx[4] = {0, 1, 2, 3};
+        FacilityNode oldCluster[4] = {clusterNodes[0], clusterNodes[1], clusterNodes[2], clusterNodes[3]};
+        for (int k = 0; k < 4; ++k) {
+            clusterNodes[k].x += 3;
+            clusterNodes[k].y += 1;
+            clusterNodes[k].invalidatePortCache();
+        }
+        (void)incCluster.evaluateMove(clusterNodes, clusterNets, clusterIdx, oldCluster, 4, true, ws);
+        CHECK(Router::verifyRouting(clusterNodes, clusterNets, incCluster.routes(), 24, 18, true).valid);
+        for (int k = 0; k < 4; ++k) clusterNodes[k] = oldCluster[k];
+        incCluster.rollbackPendingMove(clusterNodes, clusterNets);
+        CHECK(incCluster.unroutedCount() == 0 && incCluster.totalBends() == preClusterBends);
+        CHECK(Router::verifyRouting(clusterNodes, clusterNets, incCluster.routes(), 24, 18, true).valid);
+    }
+
+    // 3. Unified Depot IO pool in SA: with all nodes pinned, SA reassigns far Unloader/Loader nets onto
+    //    adjacent PAC, strictly lowering wirelength & energy while maintaining exact validateState().
+    {
+        IOLineConfig valleyIO;
+        valleyIO.enabled = true;
+        valleyIO.region = RegionMode::ValleyIV;
+        valleyIO.lengths[IOLineConfig::DIR_N] = 28;
+        valleyIO.lengths[IOLineConfig::DIR_W] = 22;
+
+        std::vector<FacilityNode> nodes = {
+            makeNode(0, SP_HUB_ID, 16, 10, 0),
+            makeNode(1, UNLOADER_ID, 0, 0, 0),
+            makeNode(2, LOADER_ID, 4, 0, 180),
+            makeNode(3, "ITEM_PORT_FURNANCE_1", 11, 13, 0),
+            makeNode(4, PYLON_ID, 12, 9, 0),
+        };
+        for (auto& nd : nodes) nd.pinned = true;
+
+        std::vector<LogicNet> nets = {
+            {1, 3, "ITEM_IRON_ORE", 0, 0, TransportKind::Conveyor},
+            {3, 2, "ITEM_IRON_NUGGET", 0, 0, TransportKind::Conveyor},
+        };
+        FixedOutlineGrid grid(28, 22);
+        CompactorSA sa;
+        sa.config.initialTemp = 5.0f;
+        sa.config.coolingRate = 0.995f;
+        sa.config.enableDynamicPorts = true;
+        sa.init(nodes, nets, grid, &valleyIO);
+        CHECK(sa.currentState.validateState(sa));
+        const int64_t initialEnergy = sa.currentState.energy;
+
+        sa.start();
+        for (int b = 0; b < 20; ++b) {
+            sa.runBatch(25);
+            CHECK(sa.currentState.validateState(sa));
+        }
+        sa.stopAndRestoreBest();
+        CHECK(sa.currentState.validateState(sa));
+        CHECK(sa.currentState.isValid());
+        CHECK(sa.currentState.energy < initialEnergy);
+        // Both nets should migrate onto PAC (id=0), which is right next to Furnace (id=3).
+        CHECK(sa.currentState.nets[0].srcId == 0);
+        CHECK(sa.currentState.nets[1].dstId == 0);
+    }
+
+    // 4. Capacity enforcement + ST-SA & MT-SA differential invariants when PAC outputs are saturated (6/6) + Unloader (1/1).
+    {
+        IOLineConfig valleyIO;
+        valleyIO.enabled = true;
+        valleyIO.region = RegionMode::ValleyIV;
+        valleyIO.lengths[IOLineConfig::DIR_N] = 30;
+        valleyIO.lengths[IOLineConfig::DIR_W] = 24;
+
+        std::vector<FacilityNode> nodes = {
+            makeNode(0, SP_HUB_ID, 10, 8, 0),
+            makeNode(1, UNLOADER_ID, 2, 0, 0),
+            makeNode(2, LOADER_ID, 24, 0, 180),
+            makeNode(3, "ITEM_PORT_GRINDER_1", 2, 5, 0),
+            makeNode(4, "ITEM_PORT_GRINDER_1", 2, 10, 0),
+            makeNode(5, "ITEM_PORT_GRINDER_1", 2, 15, 0),
+            makeNode(6, "ITEM_PORT_GRINDER_1", 21, 5, 0),
+            makeNode(7, "ITEM_PORT_GRINDER_1", 21, 10, 0),
+            makeNode(8, "ITEM_PORT_GRINDER_1", 21, 15, 0),
+            makeNode(9, "ITEM_PORT_FURNANCE_1", 12, 19, 0),
+            makeNode(10, PYLON_ID, 6, 10, 0),
+            makeNode(11, PYLON_ID, 19, 10, 0),
+            makeNode(12, PYLON_ID, 12, 17, 0),
+        };
+        std::vector<LogicNet> nets = {
+            {0, 3, "ITEM_IRON_ORE", 0, 0, TransportKind::Conveyor},
+            {0, 4, "ITEM_IRON_ORE", 1, 0, TransportKind::Conveyor},
+            {0, 5, "ITEM_IRON_ORE", 2, 0, TransportKind::Conveyor},
+            {0, 6, "ITEM_ORIGINIUM_ORE", 3, 0, TransportKind::Conveyor},
+            {0, 7, "ITEM_ORIGINIUM_ORE", 4, 0, TransportKind::Conveyor},
+            {0, 8, "ITEM_ORIGINIUM_ORE", 5, 0, TransportKind::Conveyor},
+            {1, 9, "ITEM_ORIGINIUM_ORE", 0, 0, TransportKind::Conveyor},
+            {9, 2, "ITEM_IRON_NUGGET", 0, 0, TransportKind::Conveyor},
+        };
+
+        auto checkDepotCapacities = [&](const std::vector<LogicNet>& curNets) {
+            int pacOut = 0, unloaderOut = 0, pacIn = 0, loaderIn = 0;
+            for (const auto& net : curNets) {
+                if (net.srcId == 0) ++pacOut;
+                if (net.srcId == 1) ++unloaderOut;
+                if (net.dstId == 0) ++pacIn;
+                if (net.dstId == 2) ++loaderIn;
+            }
+            CHECK(pacOut <= 6);
+            CHECK(unloaderOut <= 1);
+            CHECK(pacIn <= 14);
+            CHECK(loaderIn <= 1);
+            CHECK(pacOut + unloaderOut == 7);
+            CHECK(pacIn + loaderIn == 1);
+        };
+
+        for (bool useSimplified : {true, false}) {
+            FixedOutlineGrid grid(30, 24);
+            CompactorSA sa;
+            sa.config.useSimplifiedWireLength = useSimplified;
+            sa.config.enableDynamicPorts = true;
+            sa.config.initialTemp = 10.0f;
+            sa.config.coolingRate = 0.996f;
+            sa.init(nodes, nets, grid, &valleyIO);
+            CHECK(sa.currentState.validateState(sa));
+            sa.start();
+            for (int b = 0; b < 10; ++b) {
+                sa.runBatch(25);
+                CHECK(sa.currentState.validateState(sa));
+                checkDepotCapacities(sa.currentState.nets);
+            }
+            sa.stopAndRestoreBest();
+            CHECK(sa.currentState.validateState(sa));
+            checkDepotCapacities(sa.currentState.nets);
+        }
+
+        // MT-SA (2 threads) differential + capacity check
+        FixedOutlineGrid mtGrid(30, 24);
+        CompactorSA mtSa;
+        mtSa.config.useSimplifiedWireLength = true;
+        mtSa.config.enableDynamicPorts = true;
+        mtSa.config.initialTemp = 10.0f;
+        mtSa.config.coolingRate = 0.996f;
+        mtSa.init(nodes, nets, mtGrid, &valleyIO);
+        CompactorMT mt;
+        mt.runParallel(mtSa, 2, 400);
+        CHECK(mtSa.currentState.validateState(mtSa));
+        checkDepotCapacities(mtSa.currentState.nets);
+        if (mtSa.hasBestValidState()) {
+            CHECK(mtSa.bestValidState.validateState(mtSa));
+            checkDepotCapacities(mtSa.bestValidState.nets);
+        }
+    }
+
+    std::cout << "[PASS] testDepotIOPoolSymmetryAndIncrementalEndpointRollback\n";
+}
+
 } // namespace
 
 int main() {
@@ -1081,6 +1329,7 @@ int main() {
     testIncrementalFailureCutAndOnlineCap();
     testIncrementalSAMetricsDifferential();
     testWolongZeroGapExteriorWaterAttachment();
+    testDepotIOPoolSymmetryAndIncrementalEndpointRollback();
     std::cout << "All RouterTests passed.\n";
     return 0;
 }

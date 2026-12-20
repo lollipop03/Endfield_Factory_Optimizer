@@ -89,12 +89,31 @@ describe('domain/stateTransforms', () => {
     // Input state is not mutated
     expect(prev.nodes[1].x).toBe(8);
     expect(prev.grid.width).toBe(24);
-    // Omitted frame.routedNets preserves previous routedNets reference
+    // Omitted frame.routedNets and frame.nets preserve previous references
     expect(next.routedNets).toBe(prev.routedNets);
+    expect(next.nets).toBe(prev.nets);
   });
 
-  it('applies live routed and failed nets from LiveFrame when present', () => {
+  it('applies live nets, routed, and failed nets from LiveFrame when present', () => {
     const prev = makeSessionState();
+    const liveNets = [
+      {
+        srcId: 0,
+        dstId: 1,
+        itemId: 'ITEM_IRON_ORE',
+        srcPortIdx: -1,
+        dstPortIdx: 0,
+        transport: 'conveyor' as const,
+      },
+      {
+        srcId: 1,
+        dstId: 2,
+        itemId: 'ITEM_LIQUID_WATER',
+        srcPortIdx: 0,
+        dstPortIdx: 0,
+        transport: 'pipe' as const,
+      },
+    ];
     const liveRoutes = [
       {
         netIdx: 0,
@@ -126,11 +145,13 @@ describe('domain/stateTransforms', () => {
     const frame: LiveFrame = {
       grid: { width: 24, height: 24 },
       poses: [],
+      nets: liveNets,
       routedNets: liveRoutes,
       stats: makeStats({ unrouted: 1, isParallelRunning: true, isSingleThreadRunning: false }),
     };
 
     const next = applyLiveFrameToState(prev, frame);
+    expect(next.nets).toEqual(liveNets);
     expect(next.routedNets).toEqual(liveRoutes);
     expect(next.routedNets[1].success).toBe(false);
   });

@@ -17,13 +17,20 @@
 
 using CompactorSADetail::computeRouteMetrics;
 
+const std::vector<LogicNet>& CompactorSA::activeNetsFor(const LayoutState& state) const noexcept {
+    if (!state.nets.empty()) return state.nets;
+    if (!currentState.nets.empty()) return currentState.nets;
+    return nets ? *nets : emptyNets_;
+}
+
 void CompactorSA::rebuildNetIndicesUnlocked() {
     mappedNetIndices_.clear();
     mappedNetTransports_.clear();
     nodeIdxToNets_.assign(currentState.nodes.size(), {});
-    if (nets != nullptr) {
-        for (size_t netIdx = 0; netIdx < nets->size(); ++netIdx) {
-            const auto& net = (*nets)[netIdx];
+    const auto& activeNets = activeNetsFor(currentState);
+    if (!activeNets.empty()) {
+        for (size_t netIdx = 0; netIdx < activeNets.size(); ++netIdx) {
+            const auto& net = activeNets[netIdx];
             int s = -1, d = -1;
             for (size_t i = 0; i < currentState.nodes.size(); ++i) {
                 if (currentState.nodes[i].id == net.srcId) s = static_cast<int>(i);
@@ -57,6 +64,11 @@ void CompactorSA::rebuildStaticNodeMetaUnlocked() {
     nodeConsumesPower_.assign(nCount, 0);
     nodeIsLoaderOrUnloader_.assign(nCount, 0);
     nodeIsWolongIOMember_.assign(nCount, 0);
+    depotOutputProviderIndices_.clear();
+    depotInputSinkIndices_.clear();
+    nodeDepotOutCap_.assign(nCount, 0);
+    nodeDepotInCap_.assign(nCount, 0);
+    depotBusPortIndices_.clear();
 
     const auto& gd = GameData::instance();
     const bool isWolong = (ioLineConfig != nullptr && ioLineConfig->isWolong());
@@ -84,19 +96,42 @@ void CompactorSA::rebuildStaticNodeMetaUnlocked() {
             (isDepotBusType(n.typeId) || isLoader || isExternalFluidExtractorType(n.typeId))) {
             nodeIsWolongIOMember_[i] = 1;
         }
+        if (isWolong && !n.pinned && isDepotBusPortType(n.typeId)) {
+            depotBusPortIndices_.push_back(static_cast<int>(i));
+        }
+
+        int convOutCap = 0;
+        int convInCap = 0;
+        if (const auto* ft = gd.getFacilityType(n.typeId)) {
+            convOutCap = static_cast<int>(ft->conveyorOutputPorts.size());
+            convInCap = static_cast<int>(ft->conveyorInputPorts.size());
+        } else {
+            for (const auto& p : n.getLocalOutputs()) {
+                if (p.kind == TransportKind::Conveyor) ++convOutCap;
+            }
+            for (const auto& p : n.getLocalInputs()) {
+                if (p.kind == TransportKind::Conveyor) ++convInCap;
+            }
+        }
+        if (isDepotOutputProviderType(n.typeId) && convOutCap > 0) {
+            nodeDepotOutCap_[i] = convOutCap;
+            depotOutputProviderIndices_.push_back(static_cast<int>(i));
+        }
+        if (isDepotInputSinkType(n.typeId) && convInCap > 0) {
+            nodeDepotInCap_[i] = convInCap;
+            depotInputSinkIndices_.push_back(static_cast<int>(i));
+        }
     }
 
     hasConduitNets_ = false;
-    if (nets != nullptr) {
-        for (size_t netIdx = 0; netIdx < mappedNetTransports_.size(); ++netIdx) {
-            if (mappedNetTransports_[netIdx] != TransportKind::UndergroundConduit) continue;
-            hasConduitNets_ = true;
-            if (netIdx < mappedNetIndices_.size()) {
-                const int sIdx = mappedNetIndices_[netIdx].first;
-                const int dIdx = mappedNetIndices_[netIdx].second;
-                if (sIdx >= 0 && sIdx < static_cast<int>(nCount)) nodeIsWolongIOMember_[sIdx] = 1;
-                if (dIdx >= 0 && dIdx < static_cast<int>(nCount)) nodeIsWolongIOMember_[dIdx] = 1;
-            }
+    for (size_t netIdx = 0; netIdx < mappedNetTransports_.size(); ++netIdx) {
+        if (mappedNetTransports_[netIdx] != TransportKind::UndergroundConduit) continue;
+        hasConduitNets_ = true;
+        if (netIdx < mappedNetIndices_.size()) {
+            const int sIdx = mappedNetIndices_[netIdx].first;
+            const int dIdx = mappedNetIndices_[netIdx].second;
+            if (sIdx >= 0 && sIdx < static_cast<int>(nCount)) nodeIsWolongIOMember_[sIdx] = 1;
+            if (dIdx >= 0 && dIdx < static_cast<int>(nCount)) nodeIsWolongIOMember_[dIdx] = 1;
         }
     }
 
@@ -108,9 +143,11 @@ void CompactorSA::rebuildNetIndices() {
     rebuildNetIndicesUnlocked();
 }
 
-void CompactorSA::setPendingSnapshot(const std::vector<FacilityNode>& snap) {
+void CompactorSA::setPendingSnapshot(const std::vector<FacilityNode>& snap,
+                                     const std::vector<LogicNet>* snapNets) {
     std::unique_lock<std::shared_mutex> lock(stateMutex_);
     pendingSnapshot_ = snap;
+    pendingSnapshotNets_ = snapNets ? *snapNets : currentState.nets;
 }
 
 void CompactorSA::init(const std::vector<FacilityNode>& nodes,
@@ -121,6 +158,7 @@ void CompactorSA::init(const std::vector<FacilityNode>& nodes,
     DEBUG_LOG("SA", "Grid dimensions: " << grid.width << "x" << grid.height);
 
     currentState.nodes = nodes;
+    currentState.nets = nets;
     this->nets = &nets;
     this->grid = &grid;
     ioLineConfig = ioCfg;
@@ -128,7 +166,10 @@ void CompactorSA::init(const std::vector<FacilityNode>& nodes,
     rebuildNetIndicesUnlocked();
 
     initialState_ = currentState.nodes;
+    initialNets_ = currentState.nets;
+    snapshotNets_.clear();
     pendingSnapshot_.clear();
+    pendingSnapshotNets_.clear();
     refreshState();
 
     DEBUG_LOG("SA", "Initial state energy: " << currentState.energy);
@@ -150,10 +191,15 @@ void CompactorSA::getLatestNodes(std::vector<FacilityNode>& outNodes) const {
     outNodes = currentState.nodes;
 }
 
-void CompactorSA::getLatestState(std::vector<FacilityNode>& outNodes, std::vector<RoutedNet>& outRouting) const {
+void CompactorSA::getLatestState(std::vector<FacilityNode>& outNodes,
+                                 std::vector<RoutedNet>& outRouting,
+                                 std::vector<LogicNet>* outNets) const {
     std::shared_lock<std::shared_mutex> lock(stateMutex_);
     outNodes = currentState.nodes;
     outRouting = currentState.routing;
+    if (outNets) {
+        *outNets = currentState.nets;
+    }
 }
 
 CompactorSA::StatsSnapshot CompactorSA::getStatsSnapshot() const {
@@ -188,9 +234,12 @@ void CompactorSA::prepareParallelRun() {
     refreshStateUnlocked();
     if (!pendingSnapshot_.empty()) {
         snapshotState = std::move(pendingSnapshot_);
+        snapshotNets_ = std::move(pendingSnapshotNets_);
         pendingSnapshot_.clear();
+        pendingSnapshotNets_.clear();
     } else {
         snapshotState = currentState.nodes;
+        snapshotNets_ = currentState.nets;
     }
     updateBestStatesUnlocked(currentState);
 }
@@ -233,9 +282,12 @@ void CompactorSA::start() {
 
     if (!pendingSnapshot_.empty()) {
         snapshotState = std::move(pendingSnapshot_);
+        snapshotNets_ = std::move(pendingSnapshotNets_);
         pendingSnapshot_.clear();
+        pendingSnapshotNets_.clear();
     } else {
         snapshotState = currentState.nodes;
+        snapshotNets_ = currentState.nets;
     }
 }
 
@@ -247,7 +299,9 @@ void CompactorSA::reset() {
     std::unique_lock<std::shared_mutex> lock(stateMutex_);
     isRunning = false;
     currentState.nodes = initialState_;
+    currentState.nets = initialNets_;
     pendingSnapshot_.clear();
+    pendingSnapshotNets_.clear();
     temperature = config.initialTemp;
     iterationCount = 0;
     lastLPAttemptIter_ = -1000000;
@@ -258,6 +312,7 @@ void CompactorSA::reset() {
     bestState.clear();
     bestValidState.clear();
     snapshotState.clear();
+    snapshotNets_.clear();
 }
 
 void CompactorSA::restoreSnapshot() {
@@ -265,6 +320,9 @@ void CompactorSA::restoreSnapshot() {
     isRunning = false;
     if (!snapshotState.empty()) {
         currentState.nodes = snapshotState;
+        if (!snapshotNets_.empty() || initialNets_.empty()) {
+            currentState.nets = snapshotNets_;
+        }
         rebuildNetIndicesUnlocked();
         
         refreshStateUnlocked();
@@ -277,7 +335,9 @@ bool CompactorSA::hasBestValidState() const {
     return !bestValidState.nodes.empty() && bestValidState.isValid();
 }
 
-void CompactorSA::syncState(const std::vector<FacilityNode>& externalNodes, const std::vector<RoutedNet>& routedNets) {
+void CompactorSA::syncState(const std::vector<FacilityNode>& externalNodes,
+                            const std::vector<RoutedNet>& routedNets,
+                            const std::vector<LogicNet>* externalNets) {
     std::unique_lock<std::shared_mutex> lock(stateMutex_);
     bool topologyChanged = (externalNodes.size() != currentState.nodes.size());
     bool pinnedChanged = false;
@@ -293,6 +353,23 @@ void CompactorSA::syncState(const std::vector<FacilityNode>& externalNodes, cons
             }
         }
     }
+    if (externalNets != nullptr) {
+        if (!topologyChanged) {
+            if (externalNets->size() != currentState.nets.size()) {
+                topologyChanged = true;
+            } else {
+                for (size_t i = 0; i < externalNets->size(); ++i) {
+                    if ((*externalNets)[i].srcId != currentState.nets[i].srcId ||
+                        (*externalNets)[i].dstId != currentState.nets[i].dstId ||
+                        (*externalNets)[i].transport != currentState.nets[i].transport) {
+                        topologyChanged = true;
+                        break;
+                    }
+                }
+            }
+        }
+        currentState.nets = *externalNets;
+    }
     currentState.nodes = externalNodes;
     currentState.routing = routedNets;
     if (topologyChanged) {
@@ -301,20 +378,23 @@ void CompactorSA::syncState(const std::vector<FacilityNode>& externalNodes, cons
         rebuildStaticNodeMetaUnlocked();
     }
     
+    const auto& activeNets = activeNetsFor(currentState);
     // Basic stats from nodes - all return int now
     portCache_.clear();
-    currentState.curWireLen = calcActiveWireLength(currentState.nodes);
+    currentState.curWireLen = calcActiveWireLength(currentState.nodes, activeNets);
     currentState.curOverlap = calcOverlapArea();
     currentState.curOOB = grid ? grid->calcOutOfBoundsPenalty(currentState.nodes, ioLineConfig) : 0;
     currentState.curPowerPenalty = calcPowerPenalty();
-    currentState.curIOLinePenalty = calcIOLinePenalty();
+    currentState.curIOLinePenalty = calcIOLinePenalty(currentState.nodes, activeNets,
+                                                      grid ? grid->width : -1,
+                                                      grid ? grid->height : -1);
     currentState.gridW = grid ? grid->width : -1;
     currentState.gridH = grid ? grid->height : -1;
 
     // Routing stats
     if (!routedNets.empty()) {
         computeRouteMetrics(routedNets,
-                            static_cast<int>(nets->size()),
+                            static_cast<int>(activeNets.size()),
                             currentState.curUnrouted,
                             currentState.curBends);
     } else {
@@ -385,6 +465,7 @@ bool CompactorSA::tryAutoShrinkStepLocked(int minGridSize, int alternationPeriod
     auto tryAxis = [&](bool shrinkWidth) {
         if ((shrinkWidth && !canShrinkW) || (!shrinkWidth && !canShrinkH)) return false;
         currentState.nodes = originalState.nodes;
+        currentState.nets = originalState.nets;
         grid->width = shrinkWidth ? (originalW - 1) : originalW;
         grid->height = shrinkWidth ? originalH : (originalH - 1);
         currentState.gridW = grid->width;
@@ -422,18 +503,18 @@ bool CompactorSA::tryAutoShrinkStepLocked(int minGridSize, int alternationPeriod
 
 bool CompactorSA::tryLPCompactionStep(bool allowShrinkGrid, int minGridSize, int cooldownIterations) {
     std::vector<FacilityNode> snapNodes;
+    std::vector<LogicNet> snapNets;
     std::vector<RoutedNet> snapRoutes;
     int snapGridW = -1;
     int snapGridH = -1;
     int curIter = 0;
     uint64_t sig = 0;
     const IOLineConfig* snapIO = nullptr;
-    const std::vector<LogicNet>* snapNets = nullptr;
     SAConfig snapCfg;
 
     {
         std::shared_lock<std::shared_mutex> lock(stateMutex_);
-        if (!grid || !nets || currentState.nodes.empty() || !currentState.isValid()) {
+        if (!grid || currentState.nodes.empty() || !currentState.isValid()) {
             return false;
         }
         curIter = std::max(0, iterationCount.load(std::memory_order_relaxed));
@@ -442,7 +523,8 @@ bool CompactorSA::tryLPCompactionStep(bool allowShrinkGrid, int minGridSize, int
             return false;
         }
 
-        // FNV-1a signature over grid + poses skips identical stalled layouts with zero LP work.
+        const auto& activeNets = activeNetsFor(currentState);
+        // FNV-1a signature over grid + poses + net endpoints skips identical stalled layouts with zero LP work.
         sig = 14695981039346656037ull;
         auto mix = [&](uint64_t v) {
             sig ^= v;
@@ -456,16 +538,20 @@ bool CompactorSA::tryLPCompactionStep(bool allowShrinkGrid, int minGridSize, int
             mix(static_cast<uint64_t>(static_cast<uint32_t>(n.rotation)));
             mix(static_cast<uint64_t>(n.pinned ? 1u : 0u));
         }
+        for (const auto& net : activeNets) {
+            mix(static_cast<uint64_t>(static_cast<uint32_t>(net.srcId)));
+            mix(static_cast<uint64_t>(static_cast<uint32_t>(net.dstId)));
+        }
         if (sig == lastLPAttemptSignature_) {
             return false;
         }
 
         snapNodes = currentState.nodes;
+        snapNets = activeNets;
         snapRoutes = currentState.routing;
         snapGridW = grid->width;
         snapGridH = grid->height;
         snapIO = ioLineConfig;
-        snapNets = nets;
         snapCfg = config;
     }
 
@@ -489,25 +575,32 @@ bool CompactorSA::tryLPCompactionStep(bool allowShrinkGrid, int minGridSize, int
     opts.startWithX = ((curIter / std::max(1, cooldownIterations)) % 2) == 0;
     opts.mode = CompactorLP::Mode::FastInProgress;
 
-    const auto lpRes = CompactorLP::compact(snapNodes, *snapNets, opts);
+    const auto lpRes = CompactorLP::compact(snapNodes, snapNets, opts);
     if (!lpRes.improved || !lpRes.valid) {
         return false;
     }
 
     std::unique_lock<std::shared_mutex> lock(stateMutex_);
-    if (!grid || !nets || currentState.nodes.size() != snapNodes.size()) {
+    if (!grid || currentState.nodes.size() != snapNodes.size() ||
+        currentState.nets.size() != snapNets.size()) {
         return false;
+    }
+    for (size_t i = 0; i < snapNets.size(); ++i) {
+        if (currentState.nets[i].srcId != snapNets[i].srcId ||
+            currentState.nets[i].dstId != snapNets[i].dstId) {
+            return false; // Depot IO endpoints changed while LP ran; discard stale result.
+        }
     }
 
     int newUnrouted = 0;
     int newBends = 0;
-    computeRouteMetrics(lpRes.routes, static_cast<int>(nets->size()), newUnrouted, newBends);
+    computeRouteMetrics(lpRes.routes, static_cast<int>(snapNets.size()), newUnrouted, newBends);
     if (newUnrouted != 0) {
         return false;
     }
 
     portCache_.clear();
-    const int newWireLen = calcActiveWireLength(snapNodes);
+    const int newWireLen = calcActiveWireLength(snapNodes, snapNets);
     const int64_t newEnergy = static_cast<int64_t>(config.alpha) * newWireLen +
                               static_cast<int64_t>(config.zeta) * newBends;
 
@@ -538,7 +631,6 @@ bool CompactorSA::tryLPCompactionStep(bool allowShrinkGrid, int minGridSize, int
         std::lock_guard<std::mutex> cacheLock(routeCacheMutex_);
         routeCache_.clear();
     }
-
     updateBestStatesUnlocked(currentState);
     stWorkerSynced_ = false;
     return true;
@@ -547,23 +639,26 @@ bool CompactorSA::tryLPCompactionStep(bool allowShrinkGrid, int minGridSize, int
 void CompactorSA::refreshStateUnlocked() {
     stWorkerSynced_ = false;
     portCache_.clear();
-    currentState.curWireLen = calcActiveWireLength(currentState.nodes);
+    const auto& activeNets = activeNetsFor(currentState);
+    currentState.curWireLen = calcActiveWireLength(currentState.nodes, activeNets);
     currentState.curOverlap = calcOverlapArea();
     currentState.curOOB = grid ? grid->calcOutOfBoundsPenalty(currentState.nodes, ioLineConfig) : 0;
     currentState.curPowerPenalty = calcPowerPenalty();
-    currentState.curIOLinePenalty = calcIOLinePenalty();
+    currentState.curIOLinePenalty = calcIOLinePenalty(currentState.nodes, activeNets,
+                                                      grid ? grid->width : -1,
+                                                      grid ? grid->height : -1);
     currentState.gridW = grid ? grid->width : -1;
     currentState.gridH = grid ? grid->height : -1;
     
-    if (grid && nets && config.epsilon > 0) {
-        currentState.routing = evaluateRoutes(currentState.nodes);
+    if (grid && !activeNets.empty() && config.epsilon > 0) {
+        currentState.routing = evaluateRoutes(currentState.nodes, activeNets);
         computeRouteMetrics(currentState.routing,
-                            static_cast<int>(nets->size()),
+                            static_cast<int>(activeNets.size()),
                             currentState.curUnrouted,
                             currentState.curBends);
     } else {
         currentState.routing.clear();
-        currentState.curUnrouted = nets ? (int)nets->size() : 0;
+        currentState.curUnrouted = static_cast<int>(activeNets.size());
         currentState.curBends = 0;
     }
     
@@ -642,7 +737,8 @@ void CompactorSA::syncPush(const ThreadState& local, int completedSteps) {
 }
 
 bool CompactorSA::LayoutState::validateState(const CompactorSA& optimizer) const {
-    const int expectedWireLen = optimizer.calcActiveWireLength(nodes, nullptr, /*bypassPortCache=*/true);
+    const auto& activeNets = optimizer.activeNetsFor(*this);
+    const int expectedWireLen = optimizer.calcActiveWireLength(nodes, activeNets, nullptr, /*bypassPortCache=*/true);
     const int expectedOverlap = OptimizerGeometry::calcOverlapArea(nodes);
     const int activeW = (gridW > 0) ? gridW : (optimizer.grid ? optimizer.grid->width : -1);
     const int activeH = (gridH > 0) ? gridH : (optimizer.grid ? optimizer.grid->height : -1);
@@ -650,17 +746,17 @@ bool CompactorSA::LayoutState::validateState(const CompactorSA& optimizer) const
         ? FixedOutlineGrid(activeW, activeH).calcOutOfBoundsPenalty(nodes, optimizer.ioLineConfig)
         : 0;
     const int expectedPower = optimizer.calcPowerPenalty(nodes);
-    const int expectedIO = optimizer.calcIOLinePenalty(nodes, activeW, activeH);
+    const int expectedIO = optimizer.calcIOLinePenalty(nodes, activeNets, activeW, activeH);
 
-    int expectedUnrouted = optimizer.nets ? static_cast<int>(optimizer.nets->size()) : 0;
+    int expectedUnrouted = static_cast<int>(activeNets.size());
     int expectedBends = 0;
-    if (optimizer.nets && activeW > 0 && activeH > 0 && optimizer.config.epsilon > 0) {
-        const auto ver = Router::verifyRouting(nodes, *optimizer.nets, routing, activeW, activeH,
+    if (!activeNets.empty() && activeW > 0 && activeH > 0 && optimizer.config.epsilon > 0) {
+        const auto ver = Router::verifyRouting(nodes, activeNets, routing, activeW, activeH,
                                                optimizer.config.enableDynamicPorts);
         if (!ver.valid) {
             return false;
         }
-        computeRouteMetrics(routing, static_cast<int>(optimizer.nets->size()),
+        computeRouteMetrics(routing, static_cast<int>(activeNets.size()),
                             expectedUnrouted, expectedBends);
     }
 

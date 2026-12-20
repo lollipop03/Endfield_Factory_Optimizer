@@ -164,6 +164,24 @@ struct WolongAttachmentAnalysis {
     int gridH);
 
 /**
+ * @brief Collects guided (x, y, rotation) candidates for a Depot Bus Port touching
+ *        existing Depot Bus Sections or aligned behind Depot Loaders/Unloaders.
+ */
+[[nodiscard]] std::vector<PoseCandidate> collectWolongBusPortMoveCandidates(
+    const FacilityNode& port,
+    const std::vector<FacilityNode>& nodes,
+    int gridW,
+    int gridH);
+
+/**
+ * @brief Collects the connected Wolong Depot Bus cluster rooted at `portIdx`:
+ *        the Depot Bus Port, transitively connected Bus Sections, and attached Loaders/Unloaders.
+ */
+[[nodiscard]] std::vector<int> collectWolongBusCluster(
+    int portIdx,
+    const std::vector<FacilityNode>& nodes);
+
+/**
  * @brief Runs multi-hop BFS from all Depot Bus Ports over orthogonal edge-touching Depot Bus Sections.
  *        Standalone Depot Bus Ports are valid; every Depot Bus Section must be transitively reachable from a Port.
  */

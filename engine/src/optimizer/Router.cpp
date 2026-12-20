@@ -295,6 +295,9 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
             continue;
         }
 
+        const bool ignoreSrcItemLock = enableDynamicPorts && isDepotOutputProviderType(src->typeId);
+        const bool ignoreDstItemLock = enableDynamicPorts && isDepotInputSinkType(dst->typeId);
+
         if (options.portSearchMode == PortSearchMode::MultiSourceTarget) {
             validSrcs.clear();
             validDsts.clear();
@@ -302,8 +305,10 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                 const auto& po = srcOuts[i];
                 if (po.kind != netKind) continue;
                 if (!enableDynamicPorts && net.srcPortIdx != -1 && net.srcPortIdx != (int)i) continue;
-                auto itSrc = srcPortItem.find({net.srcId, (int)i});
-                if (itSrc != srcPortItem.end() && itSrc->second != net.itemId) continue;
+                if (!ignoreSrcItemLock) {
+                    auto itSrc = srcPortItem.find({net.srcId, (int)i});
+                    if (itSrc != srcPortItem.end() && itSrc->second != net.itemId) continue;
+                }
                 if (isPortUsed(srcNodeIdx, net.srcId, (int)i, true)) continue;
                 if (!isSourcePortInBounds(*src, po, maxW, maxH)) continue;
                 validSrcs.push_back({po, (int)i, po.x + po.dx, po.y + po.dy,
@@ -313,8 +318,10 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                 const auto& pi = dstIns[j];
                 if (pi.kind != netKind) continue;
                 if (!enableDynamicPorts && net.dstPortIdx != -1 && net.dstPortIdx != (int)j) continue;
-                auto itDst = dstPortItem.find({net.dstId, (int)j});
-                if (itDst != dstPortItem.end() && itDst->second != net.itemId) continue;
+                if (!ignoreDstItemLock) {
+                    auto itDst = dstPortItem.find({net.dstId, (int)j});
+                    if (itDst != dstPortItem.end() && itDst->second != net.itemId) continue;
+                }
                 if (isPortUsed(dstNodeIdx, net.dstId, (int)j, false)) continue;
                 if (pi.x < 0 || pi.y < 0 || pi.x >= maxW || pi.y >= maxH) continue;
                 validDsts.push_back({pi, (int)j, pi.x + pi.dx, pi.y + pi.dy,
@@ -419,16 +426,20 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
             const auto& po = srcOuts[i];
             if (po.kind != netKind) continue;
             if (!enableDynamicPorts && net.srcPortIdx != -1 && net.srcPortIdx != (int)i) continue;
-            auto itSrc = srcPortItem.find({net.srcId, (int)i});
-            if (itSrc != srcPortItem.end() && itSrc->second != net.itemId) continue;
+            if (!ignoreSrcItemLock) {
+                auto itSrc = srcPortItem.find({net.srcId, (int)i});
+                if (itSrc != srcPortItem.end() && itSrc->second != net.itemId) continue;
+            }
             if (isPortUsed(srcNodeIdx, net.srcId, (int)i, true)) continue;
 
             for (size_t j = 0; j < dstIns.size(); j++) {
                 const auto& pi = dstIns[j];
                 if (pi.kind != netKind) continue;
                 if (!enableDynamicPorts && net.dstPortIdx != -1 && net.dstPortIdx != (int)j) continue;
-                auto itDst = dstPortItem.find({net.dstId, (int)j});
-                if (itDst != dstPortItem.end() && itDst->second != net.itemId) continue;
+                if (!ignoreDstItemLock) {
+                    auto itDst = dstPortItem.find({net.dstId, (int)j});
+                    if (itDst != dstPortItem.end() && itDst->second != net.itemId) continue;
+                }
                 if (isPortUsed(dstNodeIdx, net.dstId, (int)j, false)) continue;
 
                 float score = static_cast<float>(std::abs(po.x - pi.x) + std::abs(po.y - pi.y));

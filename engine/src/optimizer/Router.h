@@ -369,7 +369,7 @@ public:
                      RouterWorkspace& workspace);
 
     /**
-     * @brief Evaluates moving/rotating/swapping 1-2 nodes incrementally.
+     * @brief Evaluates moving/rotating/swapping 1..K nodes incrementally.
      *        Caller MUST follow with either commitPendingMove() or rollbackPendingMove().
      */
     [[nodiscard]] IncrementalMoveResult evaluateMove(const std::vector<FacilityNode>& nodes,
@@ -383,6 +383,22 @@ public:
                                                      int unroutedPenaltyWeight = 0,
                                                      int bendPenaltyWeight = 0,
                                                      bool allowOnlineAStarCap = false);
+
+    /**
+     * @brief Evaluates reassigning or swapping endpoints on 1..K nets incrementally (no building movement).
+     *        `nets` must already contain the updated endpoints.
+     *        Caller MUST follow with either commitPendingMove() or rollbackPendingMove().
+     */
+    [[nodiscard]] IncrementalMoveResult evaluateNetEndpointMove(const std::vector<FacilityNode>& nodes,
+                                                                const std::vector<LogicNet>& nets,
+                                                                const int* changedNetIndices,
+                                                                int changedCount,
+                                                                bool allowFullFallbackIfBlocked,
+                                                                RouterWorkspace& workspace,
+                                                                int64_t maxAcceptableRoutingEnergy = std::numeric_limits<int64_t>::max(),
+                                                                int unroutedPenaltyWeight = 0,
+                                                                int bendPenaltyWeight = 0,
+                                                                bool allowOnlineAStarCap = false);
 
     void commitPendingMove();
     void rollbackPendingMove(const std::vector<FacilityNode>& restoredNodes,
@@ -421,7 +437,18 @@ private:
         FacilityNode oldNode;
         FacilityNode newNode;
     };
+    struct PendingNetChange {
+        int netIdx = -1;
+        int oldSrcIdx = -1;
+        int oldDstIdx = -1;
+        int newSrcIdx = -1;
+        int newDstIdx = -1;
+    };
 
+    [[nodiscard]] int findNodeIdx(int nodeId) const noexcept;
+    void refreshNodePortItems(int nodeIdx, const std::vector<LogicNet>& nets);
+    void removeNetFromNodeList(int nodeIdx, int netIdx);
+    void addNetToNodeList(int nodeIdx, int netIdx);
     void initTopology(const std::vector<FacilityNode>& nodes,
                       const std::vector<LogicNet>& nets,
                       int gridW, int gridH,
@@ -483,8 +510,9 @@ private:
     std::vector<int> vacatedCells_;
     std::vector<int> newlyBlockedCells_;
     std::vector<SavedNetRecord> undoSavedNets_;
-    PendingNodeChange pendingNodes_[2];
-    int pendingNodeCount_ = 0;
+    std::vector<PendingNodeChange> pendingNodes_;
+    std::vector<PendingNetChange> pendingNetChanges_;
+    std::vector<int> touchedPortItemNodes_;
     bool pendingActive_ = false;
     bool pendingUsedFullFallback_ = false;
     std::vector<RoutedNet> fallbackBackupRoutes_;
