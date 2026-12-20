@@ -300,6 +300,112 @@ std::vector<PoseCandidate> collectWolongBusSectionMoveCandidates(
     return candidates;
 }
 
+std::vector<PoseCandidate> collectWolongBusPortMoveCandidates(
+    const FacilityNode& port,
+    const std::vector<FacilityNode>& nodes,
+    int gridW,
+    int gridH) {
+    std::vector<PoseCandidate> candidates;
+    std::unordered_set<int64_t> seen;
+    seen.reserve(nodes.size() * 24);
+
+    const int rot = port.rotation;
+    const int pw = port.getW();
+    const int ph = port.getH();
+
+    auto addCandidate = [&](int x, int y) {
+        if (gridW > 0 && (x < 0 || x + pw > gridW)) return;
+        if (gridH > 0 && (y < 0 || y + ph > gridH)) return;
+        const int64_t key = ((static_cast<int64_t>(x) & 0xFFFF) << 32) ^
+                            ((static_cast<int64_t>(y) & 0xFFFF) << 16) ^
+                            (static_cast<int64_t>(rot) & 0xFFFF);
+        if (seen.insert(key).second) {
+            candidates.push_back({x, y, rot});
+        }
+    };
+
+    for (const auto& target : nodes) {
+        if (target.id == port.id) continue;
+        if (isDepotBusType(target.typeId)) {
+            const int tw = target.getW();
+            const int th = target.getH();
+            for (int x = target.x - pw + 1; x <= target.x + tw - 1; ++x) {
+                addCandidate(x, target.y - ph);
+                addCandidate(x, target.y + th);
+            }
+            for (int y = target.y - ph + 1; y <= target.y + th - 1; ++y) {
+                addCandidate(target.x - pw, y);
+                addCandidate(target.x + tw, y);
+            }
+        } else if (isLoaderOrUnloaderType(target.typeId)) {
+            const int lw = target.getW();
+            const int lh = target.getH();
+            if (lw >= lh) {
+                const int minX = std::min(target.x, target.x + lw - pw);
+                const int maxX = std::max(target.x, target.x + lw - pw);
+                if (isLoaderPortFacingDir(target, 0, 1)) {
+                    for (int x = minX; x <= maxX; ++x) addCandidate(x, target.y - ph);
+                } else if (isLoaderPortFacingDir(target, 0, -1)) {
+                    for (int x = minX; x <= maxX; ++x) addCandidate(x, target.y + lh);
+                }
+            } else {
+                const int minY = std::min(target.y, target.y + lh - ph);
+                const int maxY = std::max(target.y, target.y + lh - ph);
+                if (isLoaderPortFacingDir(target, 1, 0)) {
+                    for (int y = minY; y <= maxY; ++y) addCandidate(target.x - pw, y);
+                } else if (isLoaderPortFacingDir(target, -1, 0)) {
+                    for (int y = minY; y <= maxY; ++y) addCandidate(target.x + lw, y);
+                }
+            }
+        }
+    }
+    return candidates;
+}
+
+std::vector<int> collectWolongBusCluster(
+    int portIdx,
+    const std::vector<FacilityNode>& nodes) {
+    std::vector<int> cluster;
+    if (portIdx < 0 || portIdx >= static_cast<int>(nodes.size()) ||
+        !isDepotBusPortType(nodes[portIdx].typeId)) {
+        return cluster;
+    }
+
+    std::vector<uint8_t> visited(nodes.size(), 0);
+    std::queue<int> bfs;
+    std::vector<const FacilityNode*> clusterBusPtrs;
+
+    visited[portIdx] = 1;
+    bfs.push(portIdx);
+    cluster.push_back(portIdx);
+    clusterBusPtrs.push_back(&nodes[portIdx]);
+
+    while (!bfs.empty()) {
+        const int curIdx = bfs.front();
+        bfs.pop();
+        for (size_t i = 0; i < nodes.size(); ++i) {
+            if (visited[i] || !isDepotBusType(nodes[i].typeId)) continue;
+            if (areBusNodesConnected(nodes[curIdx], nodes[i])) {
+                visited[i] = 1;
+                bfs.push(static_cast<int>(i));
+                cluster.push_back(static_cast<int>(i));
+                clusterBusPtrs.push_back(&nodes[i]);
+            }
+        }
+    }
+
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        if (visited[i] || !isLoaderOrUnloaderType(nodes[i].typeId)) continue;
+        if (isLoaderAttachedToBus(nodes[i], clusterBusPtrs)) {
+            visited[i] = 1;
+            cluster.push_back(static_cast<int>(i));
+        }
+    }
+
+    std::sort(cluster.begin(), cluster.end());
+    return cluster;
+}
+
 WolongAttachmentAnalysis analyzeWolongAttachments(
     const std::vector<FacilityNode>& nodes,
     const IOLineConfig* ioCfg) {

@@ -42,6 +42,7 @@ public:
         bool hasBestValidState = false;
         LayoutStats bestValidState;
         std::vector<FacilityNode> bestValidNodes;
+        std::vector<LogicNet> bestValidNets;
         std::vector<RoutedNet> bestValidRouting;
         int bestValidGridWidth = -1;
         int bestValidGridHeight = -1;

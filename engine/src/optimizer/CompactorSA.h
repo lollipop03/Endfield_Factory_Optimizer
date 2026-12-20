@@ -63,6 +63,7 @@ public:
 
     struct LayoutState {
         std::vector<FacilityNode> nodes;
+        std::vector<LogicNet> nets;      // Per-state net topology (tracks Depot IO pool reassignments)
         std::vector<RoutedNet> routing;  // INVARIANT: routing.size() == nets.size(), indices must match
         int64_t energy = std::numeric_limits<int64_t>::max();
         int curWireLen = std::numeric_limits<int>::max();
@@ -83,12 +84,14 @@ public:
 
         void clear() {
             nodes.clear();
+            nets.clear();
             routing.clear();
             energy = std::numeric_limits<int64_t>::max();
         }
 
         void copyFrom(const LayoutState& other) {
             nodes = other.nodes;
+            nets = other.nets;
             routing = other.routing;
             energy = other.energy;
             curWireLen = other.curWireLen;
@@ -113,9 +116,18 @@ public:
         RouterWorkspace routerWorkspace;     // Thread-local reusable A* workspace
         IncrementalRoutingState incRouter;   // Thread-local 3-stage incremental SA router
 
+        // Thread-local net topology tables mirroring this->nets (race-free under MT-SA Depot IO moves)
+        std::vector<std::pair<int, int>> mappedNetIndices;
+        std::vector<TransportKind> mappedNetTransports;
+        std::vector<std::vector<int>> nodeIdxToNets;
+        std::vector<int> depotOutUsed;
+        std::vector<int> depotInUsed;
+        bool topologyCacheValid = false;
+
         void copyFrom(const LayoutState& other) {
             LayoutState::copyFrom(other);
             incRouter.reset();
+            topologyCacheValid = false;
             // Don't copy portCache or routerWorkspace - each thread maintains its own
         }
     };
@@ -166,8 +178,10 @@ public:
 
     /** @brief Thread-safe read of current node positions for display/GUI. */
     void getLatestNodes(std::vector<FacilityNode>& outNodes) const;
-    /** @brief Thread-safe atomic read of both nodes and routing for consistent GUI display. */
-    void getLatestState(std::vector<FacilityNode>& outNodes, std::vector<RoutedNet>& outRouting) const;
+    /** @brief Thread-safe atomic read of nodes, routing, and optional net topology for consistent display. */
+    void getLatestState(std::vector<FacilityNode>& outNodes,
+                        std::vector<RoutedNet>& outRouting,
+                        std::vector<LogicNet>* outNets = nullptr) const;
     /** @brief Thread-safe snapshot of scalar stats and grid dimensions. */
     [[nodiscard]] StatsSnapshot getStatsSnapshot() const;
     /** @brief Thread-safe initialization of state/snapshot/best before MT-SA workers start. */
@@ -183,12 +197,15 @@ public:
     /** @brief Checks if a valid bestValidState exists. */
     [[nodiscard]] bool hasBestValidState() const;
 
-    /** @brief Synchronizes the internal state with external nodes and routing results. */
-    void syncState(const std::vector<FacilityNode>& externalNodes, const std::vector<RoutedNet>& routedNets = {});
+    /** @brief Synchronizes the internal state with external nodes, routing, and optional updated nets. */
+    void syncState(const std::vector<FacilityNode>& externalNodes,
+                   const std::vector<RoutedNet>& routedNets = {},
+                   const std::vector<LogicNet>* externalNets = nullptr);
     /** @brief Rebuilds internal node-index to net lookup tables after node count or ID changes. */
     void rebuildNetIndices();
     /** @brief Sets the snapshot captured for Undo on the next start()/prepareParallelRun() call. */
-    void setPendingSnapshot(const std::vector<FacilityNode>& snap);
+    void setPendingSnapshot(const std::vector<FacilityNode>& snap,
+                            const std::vector<LogicNet>* snapNets = nullptr);
     /** @brief Updates grid dimensions under optimizer state lock (safe with MT-SA readers). */
     void setGridDimensionsThreadSafe(int width, int height, bool reheatIfValid = false);
     /** @brief Atomically attempts a single safe auto-shrink step under optimizer state lock. */
@@ -226,11 +243,20 @@ public:
     // --- Energy Components ---
     /** @brief Recomputes all energy components fully and refreshes tracked state. */
     void refreshState();
+    /** @return Active net vector associated with a LayoutState (falls back to currentState/initial nets if empty). */
+    [[nodiscard]] const std::vector<LogicNet>& activeNetsFor(const LayoutState& state) const noexcept;
     /** @return Total estimated wirelength across all nets (with port matching and caching). */
     [[nodiscard]] int calcWireLength() const;
     [[nodiscard]] int calcWireLength(const std::vector<FacilityNode>& nodes, PortPairCache* cacheOverride = nullptr) const;
+    [[nodiscard]] int calcWireLength(const std::vector<FacilityNode>& nodes,
+                                     const std::vector<LogicNet>& activeNets,
+                                     PortPairCache* cacheOverride = nullptr) const;
     /** @return Wirelength using the active SAConfig mode (simplified vs port-based). */
     [[nodiscard]] int calcActiveWireLength(const std::vector<FacilityNode>& nodes,
+                                           PortPairCache* cacheOverride = nullptr,
+                                           bool bypassPortCache = false) const;
+    [[nodiscard]] int calcActiveWireLength(const std::vector<FacilityNode>& nodes,
+                                           const std::vector<LogicNet>& activeNets,
                                            PortPairCache* cacheOverride = nullptr,
                                            bool bypassPortCache = false) const;
     /** @return Total area of all building overlaps. */
@@ -242,16 +268,54 @@ public:
     [[nodiscard]] int calcIOLinePenalty() const;
     [[nodiscard]] int calcIOLinePenalty(const std::vector<FacilityNode>& nodes) const;
     [[nodiscard]] int calcIOLinePenalty(const std::vector<FacilityNode>& nodes, int gridW, int gridH) const;
+    [[nodiscard]] int calcIOLinePenalty(const std::vector<FacilityNode>& nodes,
+                                        const std::vector<LogicNet>& activeNets,
+                                        int gridW, int gridH) const;
 
 private:
+    [[nodiscard]] int calcWireLengthMapped(const std::vector<FacilityNode>& nodes,
+                                           const std::vector<std::pair<int, int>>& netPairs,
+                                           const std::vector<TransportKind>& netKinds,
+                                           PortPairCache* cacheOverride) const;
     [[nodiscard]] int calcSimplifiedWireLength(const std::vector<FacilityNode>& nodes) const;
+    [[nodiscard]] int calcSimplifiedWireLength(const std::vector<FacilityNode>& nodes,
+                                               const std::vector<LogicNet>& activeNets) const;
+    [[nodiscard]] int calcSimplifiedWireLengthMapped(const std::vector<FacilityNode>& nodes,
+                                                     const std::vector<std::pair<int, int>>& netPairs,
+                                                     const std::vector<TransportKind>& netKinds) const;
     void recalculateNetMetrics(int& outUnrouted, int& outBends) const;
     [[nodiscard]] std::vector<RoutedNet> evaluateRoutes(const std::vector<FacilityNode>& nodesToRoute,
+                                                        const std::vector<LogicNet>& activeNets,
                                                         RouterWorkspace* workspace = nullptr) const;
     [[nodiscard]] std::vector<RoutedNet> evaluateRoutesIncremental(const std::vector<FacilityNode>& nodesToRoute,
+                                                                   const std::vector<LogicNet>& activeNets,
                                                                    int gridW, int gridH,
                                                                    const std::vector<int>& changedNodeIndices,
+                                                                   const std::vector<std::vector<int>>& nodeToNets,
                                                                    RouterWorkspace* workspace = nullptr) const;
+
+    void rebuildThreadTopologyCache(ThreadState& state) const;
+    bool tryDepotIOPoolMove(ThreadState& state,
+                            const FixedOutlineGrid& localGrid,
+                            bool hasGrid,
+                            float T,
+                            std::mt19937& localRng,
+                            RouteCache* routeCacheOverride,
+                            bool syncRoutingOut,
+                            bool useIncRouter,
+                            const RouterOptions& routerOpts,
+                            bool& outAttempted);
+    bool tryWolongBusClusterMove(ThreadState& state,
+                                 const FixedOutlineGrid& localGrid,
+                                 bool hasGrid,
+                                 float T,
+                                 std::mt19937& localRng,
+                                 RouteCache* routeCacheOverride,
+                                 bool syncRoutingOut,
+                                 bool useIncRouter,
+                                 const RouterOptions& routerOpts,
+                                 bool& outAttempted,
+                                 int forcedPortIdx = -1);
 
     void rebuildNetIndicesUnlocked();
     void rebuildStaticNodeMetaUnlocked();
@@ -263,7 +327,11 @@ private:
     [[nodiscard]] int calcSingleValleyIOPenalty(const FacilityNode& node) const noexcept;
 
     std::vector<FacilityNode> initialState_;
+    std::vector<LogicNet> initialNets_;
+    std::vector<LogicNet> snapshotNets_;
     std::vector<FacilityNode> pendingSnapshot_;
+    std::vector<LogicNet> pendingSnapshotNets_;
+    std::vector<LogicNet> emptyNets_;
     std::mt19937 rng_;
     std::vector<std::pair<int, int>> mappedNetIndices_;
     std::vector<TransportKind> mappedNetTransports_;
@@ -276,6 +344,11 @@ private:
     std::vector<uint8_t> nodeConsumesPower_;
     std::vector<uint8_t> nodeIsLoaderOrUnloader_;
     std::vector<uint8_t> nodeIsWolongIOMember_;
+    std::vector<int> depotOutputProviderIndices_;
+    std::vector<int> depotInputSinkIndices_;
+    std::vector<int> nodeDepotOutCap_;
+    std::vector<int> nodeDepotInCap_;
+    std::vector<int> depotBusPortIndices_;
     int staticRegionPenalty_ = 0;
     bool hasConduitNets_ = false;
 

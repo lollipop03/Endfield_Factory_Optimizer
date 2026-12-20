@@ -31,7 +31,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(BlueprintParser::LayoutStats,
                                                 intersections, powerPenalty, ioLinePenalty, gridWidth, gridHeight, isValid)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(BlueprintParser::OptimizerStateMetadata,
                                                 hasState, currentState, currentRouting, autoBridgeNodes, hasBestValidState, bestValidState,
-                                                bestValidNodes, bestValidRouting, bestValidGridWidth, bestValidGridHeight,
+                                                bestValidNodes, bestValidNets, bestValidRouting, bestValidGridWidth, bestValidGridHeight,
                                                 bestValidStateIsStale, iteration, temperature, isRunning)
 
 namespace {
