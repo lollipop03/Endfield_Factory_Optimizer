@@ -39,11 +39,13 @@ export function applyLiveFrameToState(prev: SessionState, frame: LiveFrame): Ses
     }
     return { ...node, x: pose[0], y: pose[1], rotation: pose[2] };
   });
+  const nets = frame.nets ?? prev.nets;
   const routedNets: RoutedNet[] = frame.routedNets ?? prev.routedNets;
   return {
     ...prev,
     grid: frame.grid,
     nodes,
+    nets,
     routedNets,
     stats: frame.stats,
   };

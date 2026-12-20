@@ -221,10 +221,11 @@ export interface SessionState {
   diagnostics?: LayoutDiagnostics;
 }
 
-/** Live-frame update emitted at ~25 Hz during active SA with poses, routing, and stats. */
+/** Live-frame update emitted at ~25 Hz during active SA with poses, nets, routing, and stats. */
 export interface LiveFrame {
   grid: { width: number; height: number };
   poses: [number, number, number, number][]; // [id, x, y, rotation]
+  nets?: LogicNet[];
   routedNets?: RoutedNet[];
   stats: OptimizerStats;
 }
