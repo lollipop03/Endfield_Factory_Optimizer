@@ -374,9 +374,13 @@ std::vector<RoutedNet> CompactorSA::evaluateRoutes(const std::vector<FacilityNod
 
 void CompactorSA::recalculateNetMetrics(int& outUnrouted, int& outBends) const {
     const auto& activeNets = activeNetsFor(currentState);
-    outUnrouted = static_cast<int>(activeNets.size());
+    // Routing is unscored when epsilon <= 0 (no route term in the energy), so unrouted nets are
+    // not a violation in that mode. Counting them here used to make isValid() false for every
+    // state, which silently emptied the best-valid-state path.
+    outUnrouted = 0;
     outBends = 0;
     if (grid && !activeNets.empty() && config.epsilon > 0) {
+        outUnrouted = static_cast<int>(activeNets.size());
         auto routes = evaluateRoutes(currentState.nodes, activeNets);
         computeRouteMetrics(routes, static_cast<int>(activeNets.size()), outUnrouted, outBends);
     }

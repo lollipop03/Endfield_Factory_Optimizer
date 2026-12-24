@@ -667,7 +667,8 @@ void CompactorSA::refreshStateUnlocked() {
                             currentState.curBends);
     } else {
         currentState.routing.clear();
-        currentState.curUnrouted = static_cast<int>(activeNets.size());
+        // Routing is unscored when epsilon <= 0, so an empty route set is not a violation.
+        currentState.curUnrouted = 0;
         currentState.curBends = 0;
     }
     
