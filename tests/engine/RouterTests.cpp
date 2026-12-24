@@ -64,6 +64,73 @@ void testFacilityPortCacheIsolation() {
     std::cout << "[PASS] testFacilityPortCacheIsolation\n";
 }
 
+void testRouteFailureReasonTaxonomy() {
+    // 1. Missing endpoint -> PortsInvalid.
+    {
+        std::vector<FacilityNode> nodes = {
+            makeNode(0, "ITEM_PORT_FURNANCE_1", 1, 5, 270),
+            makeNode(1, "ITEM_PORT_GRINDER_1", 11, 5, 270),
+        };
+        std::vector<LogicNet> nets = {
+            {0, 99, "item_a", 0, 0, TransportKind::Conveyor},
+        };
+        auto routes = Router::routeAll(nodes, nets, 20, 16, 10.0f, false, nullptr);
+        CHECK_EQ(routes.size(), 1u);
+        CHECK(!routes[0].success);
+        CHECK(routes[0].failReason == RouteFailReason::PortsInvalid);
+    }
+
+    // 2. Valid ports with blocked exits on a fixed port -> ExitsBlocked.
+    {
+        std::vector<FacilityNode> nodes = {
+            makeNode(0, "ITEM_PORT_FURNANCE_1", 1, 5, 270),
+            makeNode(1, "ITEM_PORT_GRINDER_1", 11, 5, 270),
+        };
+        const auto outs = nodes[0].getWorldOutputs();
+        const auto ins = nodes[1].getWorldInputs();
+        CHECK(!outs.empty() && !ins.empty());
+        const Port& po = outs[0];
+        const Port& pi = ins[0];
+        nodes.push_back(makeNode(2, "ITEM_LOG_SPLITTER", po.x + po.dx, po.y + po.dy, 0));
+        nodes.push_back(makeNode(3, "ITEM_LOG_SPLITTER", pi.x + pi.dx, pi.y + pi.dy, 0));
+        std::vector<LogicNet> nets = {
+            {0, 1, "item_a", 0, 0, TransportKind::Conveyor},
+        };
+        RouterOptions opts;
+        opts.enableDynamicPorts = false;
+        opts.portSearchMode = PortSearchMode::MultiSourceTarget;
+        auto routes = Router::routeAll(nodes, nets, 20, 16, opts, nullptr);
+        CHECK(!routes[0].success);
+        CHECK(routes[0].failReason == RouteFailReason::ExitsBlocked);
+    }
+
+    // 3. Full wall between open exits -> MidGridBlocked.
+    {
+        std::vector<FacilityNode> nodes = {
+            makeNode(0, "ITEM_PORT_FURNANCE_1", 1, 5, 270),
+            makeNode(1, "ITEM_PORT_GRINDER_1", 15, 5, 270),
+            makeNode(2, "ITEM_PORT_STORAGER_1", 6, 0, 0),
+            makeNode(3, "ITEM_PORT_STORAGER_1", 6, 3, 0),
+            makeNode(4, "ITEM_PORT_STORAGER_1", 6, 6, 0),
+            makeNode(5, "ITEM_PORT_STORAGER_1", 6, 9, 0),
+            makeNode(6, "ITEM_PORT_STORAGER_1", 6, 12, 0),
+        };
+        std::vector<LogicNet> nets = {
+            {0, 1, "item_a", 1, 1, TransportKind::Conveyor},
+        };
+        RouterOptions opts;
+        opts.enableDynamicPorts = false;
+        opts.portSearchMode = PortSearchMode::MultiSourceTarget;
+        RouterWorkspace ws;
+        IncrementalRoutingState inc;
+        inc.rebuildFull(nodes, nets, 22, 15, opts, ws);
+        CHECK_EQ(inc.unroutedCount(), 1);
+        CHECK(inc.routes()[0].failReason == RouteFailReason::MidGridBlocked);
+    }
+
+    std::cout << "[PASS] testRouteFailureReasonTaxonomy\n";
+}
+
 void testVerifyRoutingAndCrossingRules() {
     // Orthogonal H+V belt crossing on the same cell must succeed and be counted as 1 intersection.
     std::vector<FacilityNode> nodes = {
@@ -847,6 +914,7 @@ void testIncrementalFailureCutAndOnlineCap() {
     IncrementalRoutingState inc;
     inc.rebuildFull(nodes, nets, 22, 15, opts, ws);
     CHECK_EQ(inc.unroutedCount(), 1);
+    CHECK(inc.routes()[0].failReason == RouteFailReason::MidGridBlocked);
 
     // Seed MidGridBlocked failure metadata from an initial committed move (syncFromRoutes starts Unknown).
     FacilityNode oldSeed = nodes[7];
@@ -911,6 +979,7 @@ void testIncrementalFailureCutAndOnlineCap() {
                                        std::numeric_limits<int64_t>::max(), 500, 10,
                                        /*allowOnlineAStarCap=*/true);
     CHECK_EQ(capRes.unrouted, 1);
+    CHECK(incMaze.routes()[0].failReason == RouteFailReason::CappedByBudget);
     mazeNodes[0] = oldSrc;
     incMaze.rollbackPendingMove(mazeNodes, nets);
     CHECK_EQ(incMaze.unroutedCount(), 0);
@@ -1313,6 +1382,7 @@ void testDepotIOPoolSymmetryAndIncrementalEndpointRollback() {
 
 int main() {
     testFacilityPortCacheIsolation();
+    testRouteFailureReasonTaxonomy();
     testVerifyRoutingAndCrossingRules();
     testFourDirStateOppositeArrival();
     testRouteCacheBendWeightAndInvalidation();

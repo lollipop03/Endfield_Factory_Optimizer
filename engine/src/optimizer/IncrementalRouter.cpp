@@ -398,10 +398,15 @@ bool IncrementalRoutingState::routeSingleNet(int netIdx,
     r.intersections = 0;
     r.srcPortIdx = -1;
     r.dstPortIdx = -1;
+    r.failReason = RouteFailReason::None;
+    auto fail = [&](RouteFailReason reason) {
+        meta.failKind = reason;
+        r.failReason = reason;
+        return false;
+    };
 
     if (srcNodeIdx < 0 || dstNodeIdx < 0 || gridW_ <= 0 || gridH_ <= 0) {
-        meta.failKind = NetMeta::FailKind::PortsInvalid;
-        return false;
+        return fail(RouteFailReason::PortsInvalid);
     }
     const FacilityNode& src = nodes[srcNodeIdx];
     const FacilityNode& dst = nodes[dstNodeIdx];
@@ -411,8 +416,7 @@ bool IncrementalRoutingState::routeSingleNet(int netIdx,
             commitRouteToGrid(netIdx);
             return true;
         }
-        meta.failKind = NetMeta::FailKind::PortsInvalid;
-        return false;
+        return fail(RouteFailReason::PortsInvalid);
     }
     const auto& srcOuts = src.getWorldOutputs();
     const auto& dstIns = dst.getWorldInputs();
@@ -456,8 +460,7 @@ bool IncrementalRoutingState::routeSingleNet(int netIdx,
                              dirFromDelta(-pi.dx, -pi.dy), net.dstPortIdx == (int)j});
     }
     if (validSrcs.empty() || validDsts.empty()) {
-        meta.failKind = NetMeta::FailKind::PortsInvalid;
-        return false;
+        return fail(RouteFailReason::PortsInvalid);
     }
 
     std::stable_partition(validSrcs.begin(), validSrcs.end(),
@@ -526,14 +529,13 @@ bool IncrementalRoutingState::routeSingleNet(int netIdx,
         }
         ExploredBBox exitBox;
         recordExitBBox(exitBox);
-        meta.failKind = NetMeta::FailKind::ExitsBlocked;
         if (exitBox.valid) {
             meta.failMinX = exitBox.minX;
             meta.failMinY = exitBox.minY;
             meta.failMaxX = exitBox.maxX;
             meta.failMaxY = exitBox.maxY;
         }
-        return false;
+        return fail(RouteFailReason::ExitsBlocked);
     }
 
     int minManhattan = std::numeric_limits<int>::max();
@@ -572,7 +574,8 @@ bool IncrementalRoutingState::routeSingleNet(int netIdx,
         return true;
     }
 
-    meta.failKind = hitCap ? NetMeta::FailKind::CappedByBudget : NetMeta::FailKind::MidGridBlocked;
+    meta.failKind = hitCap ? RouteFailReason::CappedByBudget : RouteFailReason::MidGridBlocked;
+    r.failReason = meta.failKind;
     if (exploredBox.valid) {
         exploredBox.minX = std::max(0, exploredBox.minX - 1);
         exploredBox.minY = std::max(0, exploredBox.minY - 1);
@@ -610,13 +613,17 @@ void IncrementalRoutingState::syncFromRoutes(const std::vector<FacilityNode>& no
             if (routes_[i].success) {
                 commitRouteToGrid(static_cast<int>(i));
             } else {
-                netMeta_[i].failKind = NetMeta::FailKind::Unknown;
+                netMeta_[i].failKind = RouteFailReason::Unknown;
+                if (routes_[i].failReason == RouteFailReason::None) {
+                    routes_[i].failReason = RouteFailReason::Unknown;
+                }
             }
         } else {
             routes_[i] = RoutedNet{};
             routes_[i].netIdx = static_cast<int>(i);
             routes_[i].transport = nets[i].transport;
-            netMeta_[i].failKind = NetMeta::FailKind::Unknown;
+            routes_[i].failReason = RouteFailReason::Unknown;
+            netMeta_[i].failKind = RouteFailReason::Unknown;
         }
     }
     initialized_ = true;
@@ -819,8 +826,9 @@ IncrementalMoveResult IncrementalRoutingState::evaluateMove(const std::vector<Fa
         routes_[netIdx].success = wasSuccess;
         undoSavedNets_.push_back({netIdx, std::move(routes_[netIdx]), savedMeta});
         routes_[netIdx].success = false;
+        routes_[netIdx].failReason = RouteFailReason::Unknown;
         netMeta_[netIdx] = NetMeta{};
-        netMeta_[netIdx].failKind = NetMeta::FailKind::Unknown;
+        netMeta_[netIdx].failKind = RouteFailReason::Unknown;
     }
 
     // Re-route only the affected subset (with budget-aware early abort on guaranteed-rejected moves).
@@ -1018,8 +1026,9 @@ IncrementalMoveResult IncrementalRoutingState::evaluateNetEndpointMove(
         routes_[netIdx].success = wasSuccess;
         undoSavedNets_.push_back({netIdx, std::move(routes_[netIdx]), savedMeta});
         routes_[netIdx].success = false;
+        routes_[netIdx].failReason = RouteFailReason::Unknown;
         netMeta_[netIdx] = NetMeta{};
-        netMeta_[netIdx].failKind = NetMeta::FailKind::Unknown;
+        netMeta_[netIdx].failKind = RouteFailReason::Unknown;
     }
 
     // Apply net-endpoint topology changes and refresh port-item tables on touched nodes.
