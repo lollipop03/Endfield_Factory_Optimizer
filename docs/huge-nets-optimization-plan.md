@@ -75,6 +75,31 @@ Interpretation and caveats:
   disabling auto-shrink slows the run to 8.50 s (+56%) and leaves area at 5,280. Routing cost and
   grid extent matter more than LP overhead.
 
+### 2.1b E1 coupled fixture + telemetry (done)
+
+- Added a recipe-validated single-component V≈100 fixture
+  (`tests/benchmarks/scale-cases-v100.json`, `wolong_coupled_v100`: 106 nodes / 110 nets,
+  two stacked `wolong_aic_wuling_53` modules linked by two cross-module conveyor nets; generated
+  by `tests/benchmarks/generate-v100-cases.mjs`; active net graph connected).
+- Added `--seed` (CLI + scale runner pass-through) and `RoutedNet::failReason`
+  (`PortsInvalid`, `ExitsBlocked`, `MidGridBlocked`, `CappedByBudget`, `Unknown`).
+- Added `endfield_scale_bench` (`tests/benchmarks/ScalingBenchmark.cpp`) for E1 telemetry.
+  On `wolong_coupled_v100` (55×96, 500 random moves, seed 12345): full `routeAll` 1.29 ms,
+  110/110 routed, 12,773 A* expansions; incremental 108 ms, ~4,623 moves/s, avg 5.38 affected
+  nets/110, 8 full-fallback steps, avg 2,515 expansions/move. Failure snapshots on non-overlap
+  moves: `ExitsBlocked=2258`, `MidGridBlocked=236`; on overlap moves: `ExitsBlocked=520`,
+  `MidGridBlocked=51`, `CappedByBudget=21`.
+- CLI diagnostic case passes (`ST 17.5 s / MT-4 3.9 s` single seeded run; valid, area 5,022 / 4,836;
+  existing required scale cases also pass). This confirms **ExitsBlocked/port-building contention**
+  dominates over mid-grid congestion in current random-move sampling; net ordering/port assignment
+  and exit geometry deserve priority over cell negotiation.
+- Implemented early P1 slice: failure-reason telemetry, deterministic seeds (ST and MT base),
+  temperature-adaptive local MOVE radius, connected-cluster rigid moves, opt-in adaptive
+  expansion escalation (Phase 1→2 on capped A* failures), GUI grid cap 100. Remaining P1/P2 work:
+  Stage-1c spatial index, route-policy benchmark (E3), joint port assignment / ordering,
+  ILS/reheat outer loop, H1/H2 multilevel hierarchy (gated by E4), and negotiated/targeted
+  rip-up-reroute at coarse cadence (gated by failure taxonomy/E5).
+
 ### 2.2 Topology reality (data + presets)
 
 - `data/recipes.json`: 320 recipes, 50 facilities, 210 items; only 19/50 facilities have recipes.
