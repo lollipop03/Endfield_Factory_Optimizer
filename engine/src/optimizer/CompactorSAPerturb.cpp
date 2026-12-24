@@ -927,8 +927,24 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
                     state.nodes[idxA].y = yDist(localRng);
                 }
             } else {
-                state.nodes[idxA].x = xDist(localRng);
-                state.nodes[idxA].y = yDist(localRng);
+                if (hasGrid && localGrid.width > 0 && localGrid.height > 0) {
+                    const float tFrac = std::clamp(T / std::max(config.initialTemp, 0.001f), 0.0f, 1.0f);
+                    const int span = std::max(localGrid.width, localGrid.height);
+                    const int radius = std::max(2, static_cast<int>(std::ceil(std::sqrt(tFrac) * span * 0.5f)));
+                    std::uniform_int_distribution<int> modeDist(0, 9);
+                    if (modeDist(localRng) == 0) {
+                        state.nodes[idxA].x = xDist(localRng);
+                        state.nodes[idxA].y = yDist(localRng);
+                    } else {
+                        std::uniform_int_distribution<int> moveDx(-radius, radius);
+                        std::uniform_int_distribution<int> moveDy(-radius, radius);
+                        state.nodes[idxA].x = std::clamp(state.nodes[idxA].x + moveDx(localRng), -2, localGrid.width + 4);
+                        state.nodes[idxA].y = std::clamp(state.nodes[idxA].y + moveDy(localRng), -2, localGrid.height + 4);
+                    }
+                } else {
+                    state.nodes[idxA].x = xDist(localRng);
+                    state.nodes[idxA].y = yDist(localRng);
+                }
             }
             state.nodes[idxA].invalidatePortCache();
             break;
