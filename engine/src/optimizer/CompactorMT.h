@@ -33,8 +33,9 @@ public:
      * @param sa Main simulated annealing instance (modified in-place)
      * @param nthreads Number of worker threads to spawn
      * @param totalSteps Total optimization steps to perform across all threads
+     * @param seed Base worker seed (-1 = random_device)
      */
-    void runParallel(CompactorSA& sa, int nthreads, int totalSteps);
+    void runParallel(CompactorSA& sa, int nthreads, int totalSteps, int seed = -1);
 
     /**
      * @brief Checks if parallel optimization is currently running.

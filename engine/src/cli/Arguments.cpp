@@ -6,6 +6,7 @@
 #include "cli/Arguments.h"
 #include <cctype>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <string>
 
@@ -108,6 +109,18 @@ Arguments parseArguments(int argc, char* argv[]) {
                 std::cerr << "WARNING: Invalid threads value, using default\n";
             }
         }
+        else if (arg == "--seed" && i + 1 < argc) {
+            try {
+                const long long parsed = std::stoll(argv[++i]);
+                if (parsed < 0 || parsed > std::numeric_limits<int>::max()) {
+                    std::cerr << "WARNING: Seed out of range, using random seed\n";
+                } else {
+                    args.seed = static_cast<int>(parsed);
+                }
+            } catch (const std::exception&) {
+                std::cerr << "WARNING: Invalid seed value, using random seed\n";
+            }
+        }
         else if (arg == "--north-io" && i + 1 < argc) {
             try {
                 args.northIO = std::stoi(argv[++i]);
@@ -191,6 +204,7 @@ void printHelp() {
     std::cout << "  --no-auto-pylons          Keep user pylon count fixed (default)\n";
     std::cout << "  --threads N               Use MT-SA with N threads (default: 0 = ST-SA in headless; GUI default: "
               << DEFAULT_GUI_THREADS << ")\n";
+    std::cout << "  --seed N                  Deterministic ST-SA seed / MT worker base seed (default: random)\n";
     std::cout << "  --north-io N              Set North IO line length [" << MIN_IO_LENGTH << ".." << MAX_IO_LENGTH
               << "] (overrides JSON)\n";
     std::cout << "  --west-io N               Set West IO line length [" << MIN_IO_LENGTH << ".." << MAX_IO_LENGTH

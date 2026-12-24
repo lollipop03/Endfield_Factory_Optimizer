@@ -168,6 +168,7 @@ public:
     bool autoManagePylons = Defaults::AUTO_MANAGE_PYLONS;
     int threadCount = Defaults::DEFAULT_GUI_THREADS;
     int maxIterations = Defaults::DEFAULT_ITERATIONS;
+    int randomSeed = -1;  // -1 = random; >=0 = deterministic ST seed / MT worker base seed
 
     OptimizerSession();
     ~OptimizerSession();

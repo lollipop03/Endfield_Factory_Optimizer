@@ -454,6 +454,7 @@ void OptimizerSession::startSingleThread(const CompactorSA::SAConfig& cfg) {
     sa.config = cfg;
     sa.temperature = cfg.initialTemp;
     preparePylonsBeforeStart();
+    if (randomSeed >= 0) sa.seedRng(static_cast<uint32_t>(randomSeed));
     sa.start();
     wasRunning_ = true;
 }
@@ -477,8 +478,9 @@ void OptimizerSession::startParallel(const CompactorSA::SAConfig& cfg, int threa
     mtLaunched_.store(true, std::memory_order_release);
     wasRunning_ = true;
 
-    mtRunnerThread_ = std::thread([this, threadsToRun = threadCount, effectiveSteps]() {
-        mt.runParallel(sa, threadsToRun, effectiveSteps);
+    const int seed = randomSeed;
+    mtRunnerThread_ = std::thread([this, threadsToRun = threadCount, effectiveSteps, seed]() {
+        mt.runParallel(sa, threadsToRun, effectiveSteps, seed);
         mtLaunched_.store(false, std::memory_order_release);
     });
 #endif

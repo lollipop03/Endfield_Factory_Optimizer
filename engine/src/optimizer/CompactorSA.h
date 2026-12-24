@@ -170,6 +170,9 @@ public:
 
     CompactorSA() : rng_(std::random_device{}()) {}
 
+    /** @brief Seeds the ST-SA random generator (0 = default; use seedRng for reproducibility). */
+    void seedRng(uint32_t seed) { rng_.seed(seed); }
+
     /** @brief Initializes the optimizer with layout and constraints. */
     void init(const std::vector<FacilityNode>& nodes,
               const std::vector<LogicNet>& nets,
