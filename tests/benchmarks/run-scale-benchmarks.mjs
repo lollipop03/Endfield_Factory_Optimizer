@@ -22,6 +22,7 @@ function parseArgs(argv) {
   let caseFilter = null;
   let threadsOverride = null;
   let trialsOverride = null;
+  let seedOverride = null;
   let timeScale = 1;
   let requiredOnly = false;
 
@@ -40,6 +41,9 @@ function parseArgs(argv) {
     } else if (argv[i] === '--trials' && argv[i + 1]) {
       const parsed = Number.parseInt(argv[++i], 10);
       if (!Number.isNaN(parsed) && parsed >= 1) trialsOverride = parsed;
+    } else if (argv[i] === '--seed' && argv[i + 1]) {
+      const parsed = Number.parseInt(argv[++i], 10);
+      if (!Number.isNaN(parsed) && parsed >= 0) seedOverride = parsed;
     } else if (argv[i] === '--time-scale' && argv[i + 1]) {
       const parsed = Number.parseFloat(argv[++i]);
       if (!Number.isNaN(parsed) && parsed > 0) timeScale = parsed;
@@ -47,10 +51,10 @@ function parseArgs(argv) {
       requiredOnly = true;
     }
   }
-  return { suitePath, cliPath, caseFilter, threadsOverride, trialsOverride, timeScale, requiredOnly };
+  return { suitePath, cliPath, caseFilter, threadsOverride, trialsOverride, seedOverride, timeScale, requiredOnly };
 }
 
-function runCliCase(cliPath, tc, threads, timeLimitMs) {
+function runCliCase(cliPath, tc, threads, timeLimitMs, seed) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `efo-scale-${tc.name}-t${threads}-`));
   const inFile = path.join(tmpDir, 'input.json');
   const outFile = path.join(tmpDir, 'output.json');
@@ -80,6 +84,7 @@ function runCliCase(cliPath, tc, threads, timeLimitMs) {
       tc.options.enableLP ? '--enable-lp' : '--disable-lp',
       tc.options.enableDynamicPorts ? '--enable-dynamic-ports' : '--disable-dynamic-ports',
     ];
+    if (seed >= 0) cliArgs.push('--seed', String(seed));
 
     const startMs = performance.now();
     execFileSync(cliPath, cliArgs, {
@@ -102,7 +107,7 @@ function runCliCase(cliPath, tc, threads, timeLimitMs) {
 }
 
 function main() {
-  const { suitePath, cliPath, caseFilter, threadsOverride, trialsOverride, timeScale, requiredOnly } =
+  const { suitePath, cliPath, caseFilter, threadsOverride, trialsOverride, seedOverride, timeScale, requiredOnly } =
     parseArgs(process.argv.slice(2));
   if (!fs.existsSync(cliPath)) {
     console.error(`Native CLI binary not found at: ${cliPath}`);
@@ -171,7 +176,8 @@ function main() {
       const trialRuns = [];
 
       for (let t = 0; t < trials; t++) {
-        const run = runCliCase(cliPath, tc, threads, thresholds.timeLimitMs);
+        const caseSeed = seedOverride ?? tc.options?.seed ?? -1;
+        const run = runCliCase(cliPath, tc, threads, thresholds.timeLimitMs, caseSeed);
         if (!run.ok) {
           trialRuns.push({
             ok: false,

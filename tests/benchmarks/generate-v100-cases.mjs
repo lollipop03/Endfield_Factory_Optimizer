@@ -170,7 +170,7 @@ function buildCase(base) {
         timeLimitMs: 120000,
         timeLimitMsByMode: { ST: 120000, 'MT-4': 60000 },
         maxMedianTimeMsByMode: { ST: 90000, 'MT-4': 45000 },
-        options: { ...base.options },
+        options: { ...base.options, seed: 12345 },
         benchmark: {
             maxArea: 6500,
             maxMedianArea: 6000,

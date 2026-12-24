@@ -29,7 +29,8 @@
         "autoShrink": true,
         "enableLP": true,
         "enableDynamicPorts": true,
-        "maxIterations": 22000
+        "maxIterations": 22000,
+        "seed": 12345
       },
       "benchmark": {
         "maxArea": 6500,
