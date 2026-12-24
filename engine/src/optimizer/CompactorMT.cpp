@@ -13,7 +13,7 @@
 #include <thread>
 #include <random>
 
-void CompactorMT::runParallel(CompactorSA& sa, int nthreads, int totalSteps) {
+void CompactorMT::runParallel(CompactorSA& sa, int nthreads, int totalSteps, int seed) {
     if (!sa.nets || !sa.grid) {
         return; // Invalid state, cannot run
     }
@@ -55,7 +55,7 @@ void CompactorMT::runParallel(CompactorSA& sa, int nthreads, int totalSteps) {
 
         if (!requestAbort_.load(std::memory_order_acquire)) {
             std::random_device rd;
-            const int baseSeed = static_cast<int>(rd());
+            const int baseSeed = (seed >= 0) ? seed : static_cast<int>(rd());
             worker0Seed = baseSeed;
             runWorker0 = true;
 

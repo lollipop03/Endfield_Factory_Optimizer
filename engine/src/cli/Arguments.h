@@ -49,6 +49,7 @@ struct Arguments {
     // MT-SA configuration
     int threads = 0;  // 0 = single-SA in headless mode, >0 = MT-SA with N threads
     bool threadsSpecified = false;
+    int seed = -1;    // -1 = random; >=0 = deterministic ST-SA seed / MT worker base seed
     
     // IO Line & Region configuration (overrides JSON)
     int northIO = -1;        // -1: use JSON, >=0: length [0..80]

@@ -279,7 +279,10 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         const TransportKind netKind = net.transport;
         const int srcNodeIdx = findNodeIdx(net.srcId);
         const int dstNodeIdx = findNodeIdx(net.dstId);
-        if (srcNodeIdx < 0 || dstNodeIdx < 0) continue;
+        if (srcNodeIdx < 0 || dstNodeIdx < 0) {
+            results[netIdx].failReason = RouteFailReason::PortsInvalid;
+            continue;
+        }
         const FacilityNode* src = &nodes[srcNodeIdx];
         const FacilityNode* dst = &nodes[dstNodeIdx];
 
@@ -289,9 +292,11 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
         auto& currentRoute = results[netIdx];
         currentRoute.success = false;
         currentRoute.transport = netKind;
+        currentRoute.failReason = RouteFailReason::None;
 
         if (netKind == TransportKind::UndergroundConduit) {
             evaluateUndergroundConduitNet(nets, netIdx, *src, *dst, currentRoute);
+            if (!currentRoute.success) currentRoute.failReason = RouteFailReason::Unknown;
             continue;
         }
 
@@ -327,7 +332,10 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                 validDsts.push_back({pi, (int)j, pi.x + pi.dx, pi.y + pi.dy,
                                      dirFromDelta(-pi.dx, -pi.dy), net.dstPortIdx == (int)j});
             }
-            if (validSrcs.empty() || validDsts.empty()) continue;
+            if (validSrcs.empty() || validDsts.empty()) {
+                currentRoute.failReason = RouteFailReason::PortsInvalid;
+                continue;
+            }
 
             // Preferred ports first for deterministic tie-breaking.
             std::stable_partition(validSrcs.begin(), validSrcs.end(), [](const ActivePort& p) { return p.preferred; });
@@ -402,6 +410,10 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                 routableDsts.push_back(d);
             }
 
+            if (routableSrcs.empty() || routableDsts.empty()) {
+                currentRoute.failReason = RouteFailReason::ExitsBlocked;
+                continue;
+            }
             if (runMultiSourceTargetAStar(ws, gridMap, maxW, maxH, netKind, bendWeight,
                                           routableSrcs, routableDsts, currentRoute)) {
                 currentRoute.intersections = commitPathToGrid(gridMap, maxW, currentRoute.path, netKind);
@@ -414,6 +426,8 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                                             static_cast<uint8_t>(netKind), bendWeightFixed};
                     cache->put(key, currentRoute);
                 }
+            } else {
+                currentRoute.failReason = RouteFailReason::MidGridBlocked;
             }
             continue;
         }
@@ -458,7 +472,10 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
                 candidates.push_back({po, pi, (int)i, (int)j, score});
             }
         }
-        if (candidates.empty()) continue;
+        if (candidates.empty()) {
+            currentRoute.failReason = RouteFailReason::PortsInvalid;
+            continue;
+        }
 
         std::sort(candidates.begin(), candidates.end(), [](const PortCandidate& a, const PortCandidate& b) {
             if (a.score == b.score) {
@@ -745,6 +762,7 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
             const auto& firstCandidate = candidates.front();
             currentRoute.srcPortIdx = firstCandidate.srcIdx;
             currentRoute.dstPortIdx = firstCandidate.dstIdx;
+            currentRoute.failReason = RouteFailReason::MidGridBlocked;
             DEBUG_LOG("ROUTER", "Net " << netIdx << " (" << transportKindToString(netKind)
                       << ") FAILED | No path found after " << maxPortAttempts << " candidate port attempts");
         }

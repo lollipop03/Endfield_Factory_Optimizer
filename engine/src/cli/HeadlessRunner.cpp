@@ -20,6 +20,7 @@ int run(const CLI::Arguments& args) {
     session.enableLP = args.enableLP;
     session.autoManagePylons = args.autoManagePylons;
     session.maxIterations = args.iterations;
+    session.randomSeed = args.seed;
 
     CompactorSA::SAConfig config;
     config.initialTemp = args.initialTemp;
@@ -43,6 +44,7 @@ int run(const CLI::Arguments& args) {
     }
     std::cout << "Temperature: " << config.initialTemp << " (cooling: " << config.coolingRate << ")\n";
     std::cout << "Threads: " << (args.threads > 0 ? std::to_string(args.threads) + " (MT-SA)" : "1 (ST-SA)") << "\n";
+    if (args.seed >= 0) std::cout << "Seed: " << args.seed << "\n";
     std::cout << "Auto-shrink: " << (session.autoShrink ? "enabled" : "disabled") << "\n";
     std::cout << "LP compaction: " << (session.enableLP ? "enabled" : "disabled") << "\n";
     std::cout << "Dynamic ports: " << (config.enableDynamicPorts ? "enabled" : "disabled") << "\n";

@@ -170,6 +170,9 @@ public:
 
     CompactorSA() : rng_(std::random_device{}()) {}
 
+    /** @brief Seeds the ST-SA random generator (0 = default; use seedRng for reproducibility). */
+    void seedRng(uint32_t seed) { rng_.seed(seed); }
+
     /** @brief Initializes the optimizer with layout and constraints. */
     void init(const std::vector<FacilityNode>& nodes,
               const std::vector<LogicNet>& nets,
@@ -316,6 +319,27 @@ private:
                                  const RouterOptions& routerOpts,
                                  bool& outAttempted,
                                  int forcedPortIdx = -1);
+    bool tryConnectedClusterMove(ThreadState& state,
+                                 const FixedOutlineGrid& localGrid,
+                                 bool hasGrid,
+                                 float T,
+                                 std::mt19937& localRng,
+                                 RouteCache* routeCacheOverride,
+                                 bool syncRoutingOut,
+                                 bool useIncRouter,
+                                 const RouterOptions& routerOpts,
+                                 bool& outAttempted);
+    bool tryRigidClusterMove(ThreadState& state,
+                             const std::vector<int>& cluster,
+                             const FixedOutlineGrid& localGrid,
+                             bool hasGrid,
+                             float T,
+                             std::mt19937& localRng,
+                             RouteCache* routeCacheOverride,
+                             bool syncRoutingOut,
+                             bool useIncRouter,
+                             const RouterOptions& routerOpts,
+                             bool& outAttempted);
 
     void rebuildNetIndicesUnlocked();
     void rebuildStaticNodeMetaUnlocked();

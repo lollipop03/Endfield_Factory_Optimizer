@@ -13,6 +13,16 @@
 #include <optional>
 #include <string>
 
+/** @brief Classification of a failed net route (telemetry only; not serialized). */
+enum class RouteFailReason : uint8_t {
+    None = 0,
+    Unknown,
+    PortsInvalid,
+    ExitsBlocked,
+    MidGridBlocked,
+    CappedByBudget
+};
+
 /** @brief Stores the result of a single A* orthogonal path. */
 struct RoutedNet {
     int netIdx = -1;
@@ -24,6 +34,7 @@ struct RoutedNet {
     int srcPortIdx = -1;
     int dstPortIdx = -1;
     TransportKind transport = TransportKind::Conveyor;
+    RouteFailReason failReason = RouteFailReason::None; ///< Telemetry only; omitted from layout JSON.
 };
 
 /** @brief Cache key for route results based on net and endpoint configurations. */
@@ -319,6 +330,9 @@ struct RouterOptions {
     NetOrderingMode netOrderingMode = NetOrderingMode::ShortestFirst;
     size_t maxPairwiseAttempts = 12;
     int maxFailFirstRetries = 1;
+    bool enableAdaptiveExpansion = false;        ///< Opt-in Phase 1->2 search-effort escalation on capped failures
+    uint32_t adaptivePhase1MaxExpansions = 0;    ///< 0 = existing online EWMA cap when allowOnlineCap
+    uint32_t adaptivePhase2MaxExpansions = 1024; ///< 0 = uncapped; forced above phase 1 when > 0
 };
 
 /** @brief Per-cell owner tracking for O(1) incremental route uncommit & crossing accounting. */
@@ -420,17 +434,10 @@ public:
 
 private:
     struct NetMeta {
-        enum class FailKind : uint8_t {
-            None = 0,
-            Unknown,
-            PortsInvalid,
-            ExitsBlocked,
-            MidGridBlocked,
-            CappedByBudget
-        };
+        using FailKind = RouteFailReason;
         int minX = 0, minY = 0, maxX = -1, maxY = -1;
         bool isDetoured = false;
-        FailKind failKind = FailKind::None;
+        RouteFailReason failKind = RouteFailReason::None;
         int failMinX = 0, failMinY = 0, failMaxX = -1, failMaxY = -1;
     };
     struct SavedNetRecord {

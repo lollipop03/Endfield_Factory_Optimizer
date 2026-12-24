@@ -233,5 +233,11 @@ if(NOT EMSCRIPTEN)
         )
         target_link_libraries(endfield_router_bench PRIVATE endfield_core)
         target_compile_options(endfield_router_bench PRIVATE ${ENDFIELD_WARNING_FLAGS})
+
+        add_executable(endfield_scale_bench
+            ${CMAKE_SOURCE_DIR}/tests/benchmarks/ScalingBenchmark.cpp
+        )
+        target_link_libraries(endfield_scale_bench PRIVATE endfield_core)
+        target_compile_options(endfield_scale_bench PRIVATE ${ENDFIELD_WARNING_FLAGS})
     endif()
 endif()
