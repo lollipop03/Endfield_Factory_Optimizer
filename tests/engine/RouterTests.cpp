@@ -101,7 +101,7 @@ void testRouteFailureReasonTaxonomy() {
         opts.portSearchMode = PortSearchMode::MultiSourceTarget;
         auto routes = Router::routeAll(nodes, nets, 20, 16, opts, nullptr);
         CHECK(!routes[0].success);
-        CHECK(routes[0].failReason == RouteFailReason::ExitsBlocked);
+        CHECK(routes[0].failReason == RouteFailReason::ExitsBlockedByPlacement);
     }
 
     // 3. Full wall between open exits -> MidGridBlocked.
@@ -638,6 +638,9 @@ void testNetOrderingModesAndAdaptiveFailFirst() {
     adaptiveOpts.netOrderingMode = NetOrderingMode::AdaptiveFailFirst;
     adaptiveOpts.maxFailFirstRetries = 1;
 
+    RouterOptions scarcityOpts = shortOpts;
+    scarcityOpts.incrementalPortScarcity = true;
+
     RouterWorkspace ws;
     auto rShort = Router::routeAll(nodes, nets, 16, 13, shortOpts, nullptr, &ws);
     auto rConstrained = Router::routeAll(nodes, nets, 16, 13, constrainedOpts, nullptr, &ws);
@@ -654,6 +657,24 @@ void testNetOrderingModesAndAdaptiveFailFirst() {
     };
     CHECK(countOk(rAdaptive) >= countOk(rShort));
     CHECK(countOk(rAdaptive) == 2);
+
+    // Opt-in incremental scarcity ordering must route, evaluate and rollback cleanly.
+    {
+        RouterWorkspace incWs;
+        IncrementalRoutingState inc;
+        inc.rebuildFull(nodes, nets, 16, 13, scarcityOpts, incWs);
+        CHECK_EQ(inc.unroutedCount(), 0);
+        FacilityNode oldNode = nodes[0];
+        nodes[0].y += 1;
+        nodes[0].invalidatePortCache();
+        int changed[1] = {0};
+        (void)inc.evaluateMove(nodes, nets, changed, &oldNode, 1, false, incWs,
+                               std::numeric_limits<int64_t>::max(), 0, 0, false);
+        nodes[0] = oldNode;
+        inc.rollbackPendingMove(nodes, nets);
+        CHECK_EQ(inc.unroutedCount(), 0);
+        CHECK(Router::verifyRouting(nodes, nets, inc.routes(), 16, 13, false).valid);
+    }
 
     std::cout << "[PASS] testNetOrderingModesAndAdaptiveFailFirst (short=" << countOk(rShort)
               << "/2, constrained=" << countOk(rConstrained)

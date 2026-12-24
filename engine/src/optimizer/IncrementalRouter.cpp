@@ -65,6 +65,96 @@ void IncrementalRoutingState::addNetToNodeList(int nodeIdx, int netIdx) {
     }
 }
 
+void IncrementalRoutingState::sortAffectedNetsForRouting(const std::vector<FacilityNode>& nodes,
+                                                         const std::vector<LogicNet>& nets) {
+    if (affectedNets_.size() < 2) return;
+    auto netDistance = [&](int netIdx) -> float {
+        const auto [sIdx, dIdx] = netNodeIndices_[netIdx];
+        if (sIdx < 0 || dIdx < 0) return 0.0f;
+        return std::abs(nodes[sIdx].centerX() - nodes[dIdx].centerX()) +
+               std::abs(nodes[sIdx].centerY() - nodes[dIdx].centerY());
+    };
+    if (!options_.incrementalPortScarcity) {
+        std::sort(affectedNets_.begin(), affectedNets_.end(), [&](int a, int b) {
+            const float distA = netDistance(a);
+            const float distB = netDistance(b);
+            if (distA == distB) return a < b;
+            return distA < distB;
+        });
+        return;
+    }
+
+    std::vector<int> minOpen(netCount_, 0);
+    std::vector<int> totalOpen(netCount_, 0);
+    for (int netIdx : affectedNets_) {
+        const auto& net = nets[netIdx];
+        if (net.transport == TransportKind::UndergroundConduit) {
+            minOpen[netIdx] = 1;
+            totalOpen[netIdx] = 2;
+            continue;
+        }
+        const auto [sIdx, dIdx] = netNodeIndices_[netIdx];
+        if (sIdx < 0 || dIdx < 0) continue;
+        const FacilityNode& src = nodes[sIdx];
+        const FacilityNode& dst = nodes[dIdx];
+        const TransportKind kind = net.transport;
+        const bool ignoreSrcLock = options_.enableDynamicPorts && isDepotOutputProviderType(src.typeId);
+        const bool ignoreDstLock = options_.enableDynamicPorts && isDepotInputSinkType(dst.typeId);
+        int srcFree = 0;
+        const auto& srcOuts = src.getWorldOutputs();
+        for (size_t i = 0; i < srcOuts.size(); ++i) {
+            const auto& po = srcOuts[i];
+            if (po.kind != kind) continue;
+            if (!options_.enableDynamicPorts && net.srcPortIdx != -1 && net.srcPortIdx != static_cast<int>(i)) continue;
+            if (i >= RouterWorkspace::kMaxPortMaskBits) continue;
+            if (!ignoreSrcLock) {
+                const auto& item = srcPortItems_[static_cast<size_t>(sIdx) * RouterWorkspace::kMaxPortMaskBits + i];
+                if (!item.empty() && item != net.itemId) continue;
+            }
+            if ((usedOutMask_[sIdx] & (1u << i)) != 0u) continue;
+            if (!isSourcePortInBounds(src, po, gridW_, gridH_)) continue;
+            const int ex = po.x + po.dx;
+            const int ey = po.y + po.dy;
+            if (ex < 0 || ey < 0 || ex >= gridW_ || ey >= gridH_) continue;
+            const auto& cell = gridMap_[ey * gridW_ + ex];
+            const int dir = dirFromDelta(po.dx, po.dy);
+            if (cell.hasBuilding(kind) || cell.hasTurn(kind) || hasSameAxisLine(cell, kind, dir)) continue;
+            ++srcFree;
+        }
+        int dstFree = 0;
+        const auto& dstIns = dst.getWorldInputs();
+        for (size_t j = 0; j < dstIns.size(); ++j) {
+            const auto& pi = dstIns[j];
+            if (pi.kind != kind) continue;
+            if (!options_.enableDynamicPorts && net.dstPortIdx != -1 && net.dstPortIdx != static_cast<int>(j)) continue;
+            if (j >= RouterWorkspace::kMaxPortMaskBits) continue;
+            if (!ignoreDstLock) {
+                const auto& item = dstPortItems_[static_cast<size_t>(dIdx) * RouterWorkspace::kMaxPortMaskBits + j];
+                if (!item.empty() && item != net.itemId) continue;
+            }
+            if ((usedInMask_[dIdx] & (1u << j)) != 0u) continue;
+            if (pi.x < 0 || pi.y < 0 || pi.x >= gridW_ || pi.y >= gridH_) continue;
+            const int ex = pi.x + pi.dx;
+            const int ey = pi.y + pi.dy;
+            if (ex < 0 || ey < 0 || ex >= gridW_ || ey >= gridH_) continue;
+            const auto& cell = gridMap_[ey * gridW_ + ex];
+            const int dir = dirFromDelta(-pi.dx, -pi.dy);
+            if (cell.hasBuilding(kind) || cell.hasTurn(kind) || hasSameAxisLine(cell, kind, dir)) continue;
+            ++dstFree;
+        }
+        minOpen[netIdx] = std::min(srcFree, dstFree);
+        totalOpen[netIdx] = srcFree + dstFree;
+    }
+    std::sort(affectedNets_.begin(), affectedNets_.end(), [&](int a, int b) {
+        if (minOpen[a] != minOpen[b]) return minOpen[a] < minOpen[b];
+        if (totalOpen[a] != totalOpen[b]) return totalOpen[a] < totalOpen[b];
+        const float distA = netDistance(a);
+        const float distB = netDistance(b);
+        if (distA != distB) return distA < distB;
+        return a < b;
+    });
+}
+
 void IncrementalRoutingState::initTopology(const std::vector<FacilityNode>& nodes,
                                            const std::vector<LogicNet>& nets,
                                            int gridW, int gridH,
@@ -550,7 +640,9 @@ bool IncrementalRoutingState::routeSingleNet(int netIdx,
             meta.failMaxX = exitBox.maxX;
             meta.failMaxY = exitBox.maxY;
         }
-        return fail(RouteFailReason::ExitsBlocked);
+        return fail((srcHasNonBuildingExit && dstHasNonBuildingExit)
+                        ? RouteFailReason::ExitsBlocked
+                        : RouteFailReason::ExitsBlockedByPlacement);
     }
 
     int minManhattan = std::numeric_limits<int>::max();
@@ -863,20 +955,6 @@ IncrementalMoveResult IncrementalRoutingState::evaluateMove(const std::vector<Fa
         }
     }
 
-    // Order affected nets shortest-first with deterministic netIdx tie-break.
-    std::sort(affectedNets_.begin(), affectedNets_.end(), [&](int a, int b) {
-        const auto [aS, aD] = netNodeIndices_[a];
-        const auto [bS, bD] = netNodeIndices_[b];
-        const float distA = (aS >= 0 && aD >= 0)
-            ? std::abs(nodes[aS].centerX() - nodes[aD].centerX()) + std::abs(nodes[aS].centerY() - nodes[aD].centerY())
-            : 0.0f;
-        const float distB = (bS >= 0 && bD >= 0)
-            ? std::abs(nodes[bS].centerX() - nodes[bD].centerX()) + std::abs(nodes[bS].centerY() - nodes[bD].centerY())
-            : 0.0f;
-        if (distA == distB) return a < b;
-        return distA < distB;
-    });
-
     // Save (via move, zero path copies) & uncommit only the affected subset.
     const int preMoveUnrouted = unroutedCount_;
     undoSavedNets_.reserve(affectedNets_.size());
@@ -891,6 +969,9 @@ IncrementalMoveResult IncrementalRoutingState::evaluateMove(const std::vector<Fa
         netMeta_[netIdx] = NetMeta{};
         netMeta_[netIdx].failKind = RouteFailReason::Unknown;
     }
+
+    // Order affected nets after uncommitting so free-port/exit scarcity reflects only unaffected routes.
+    sortAffectedNetsForRouting(nodes, nets);
 
     // Re-route only the affected subset (with budget-aware early abort on guaranteed-rejected moves).
     const bool trackRoutingBudget =
@@ -1124,19 +1205,8 @@ IncrementalMoveResult IncrementalRoutingState::evaluateNetEndpointMove(
         refreshNodePortItems(nodeIdx, nets);
     }
 
-    // Order affected nets shortest-first using updated endpoints.
-    std::sort(affectedNets_.begin(), affectedNets_.end(), [&](int a, int b) {
-        const auto [aS, aD] = netNodeIndices_[a];
-        const auto [bS, bD] = netNodeIndices_[b];
-        const float distA = (aS >= 0 && aD >= 0)
-            ? std::abs(nodes[aS].centerX() - nodes[aD].centerX()) + std::abs(nodes[aS].centerY() - nodes[aD].centerY())
-            : 0.0f;
-        const float distB = (bS >= 0 && bD >= 0)
-            ? std::abs(nodes[bS].centerX() - nodes[bD].centerX()) + std::abs(nodes[bS].centerY() - nodes[bD].centerY())
-            : 0.0f;
-        if (distA == distB) return a < b;
-        return distA < distB;
-    });
+    // Order affected nets using updated endpoints and topology.
+    sortAffectedNetsForRouting(nodes, nets);
 
     const bool trackRoutingBudget =
         maxAcceptableRoutingEnergy < std::numeric_limits<int64_t>::max() &&
