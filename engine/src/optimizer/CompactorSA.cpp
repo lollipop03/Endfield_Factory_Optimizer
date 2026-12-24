@@ -601,8 +601,17 @@ bool CompactorSA::tryLPCompactionStep(bool allowShrinkGrid, int minGridSize, int
 
     portCache_.clear();
     const int newWireLen = calcActiveWireLength(snapNodes, snapNets);
+
+    // Recompute the hard-constraint penalties for the candidate instead of assuming the LP
+    // pre-checks proved them zero: the pre-checks run against the *candidate* grid box, while
+    // the committed state is scored against the new one. Zeroing here used to make isValid()
+    // true by construction and drop the terms from the energy.
+    const int newPowerPenalty = calcPowerPenalty(snapNodes);
+    const int newIOLinePenalty = calcIOLinePenalty(snapNodes, snapNets, lpRes.gridW, lpRes.gridH);
     const int64_t newEnergy = static_cast<int64_t>(config.alpha) * newWireLen +
-                              static_cast<int64_t>(config.zeta) * newBends;
+                              static_cast<int64_t>(config.zeta) * newBends +
+                              static_cast<int64_t>(config.theta) * newPowerPenalty +
+                              static_cast<int64_t>(config.iota) * newIOLinePenalty;
 
     const int curArea = grid->width * grid->height;
     const int newArea = lpRes.gridW * lpRes.gridH;
@@ -621,8 +630,8 @@ bool CompactorSA::tryLPCompactionStep(bool allowShrinkGrid, int minGridSize, int
     currentState.curWireLen = newWireLen;
     currentState.curOverlap = 0;
     currentState.curOOB = 0;
-    currentState.curPowerPenalty = 0;
-    currentState.curIOLinePenalty = 0;
+    currentState.curPowerPenalty = newPowerPenalty;
+    currentState.curIOLinePenalty = newIOLinePenalty;
     currentState.curUnrouted = 0;
     currentState.curBends = newBends;
     currentState.energy = newEnergy;
