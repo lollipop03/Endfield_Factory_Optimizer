@@ -225,6 +225,12 @@ struct AStarOpenNode {
 
 /** @brief Thread-local reusable workspace eliminating per-search heap allocations in A*. */
 struct RouterWorkspace {
+    /// Width of the per-cell goal mask and per-node used-port masks.
+    /// Port indices at or beyond this are not representable: they cannot be reserved
+    /// one-to-one nor item-bound, so routing must refuse them rather than skip the
+    /// checks. Largest facility in `data/facilities.json` has 20 ports; cluster
+    /// aggregation must stay below this limit (asserted by `check:data`).
+    static constexpr size_t kMaxPortMaskBits = 32;
     int allocatedW = 0;
     int allocatedH = 0;
     uint32_t searchGen = 0;
@@ -236,13 +242,13 @@ struct RouterWorkspace {
     std::vector<int> parentState;       ///< Predecessor state (>=0) or root sentinel (<-1)
     std::vector<CellState> gridMap;     ///< Reusable per-cell occupancy grid
     std::vector<uint32_t> goalStamp;    ///< Generation stamp for O(1) multi-target cell lookup
-    std::vector<uint32_t> goalMask;     ///< Bitmask of target port indices (up to 32) at each goal cell
+    std::vector<uint32_t> goalMask;     ///< Bitmask of target port indices (< kMaxPortMaskBits) at each goal cell
     std::vector<AStarOpenNode> openHeap;
     std::vector<std::vector<std::pair<int32_t, int32_t>>> fBuckets; ///< Circular f-bucket ring for integer A*
     std::vector<int> netOrder;
     std::vector<int> idToNodeIdx;       ///< Dense lookup for node IDs in [0, 4096)
-    std::vector<uint32_t> usedOutMask;  ///< Per-node bitmask for output ports [0, 32)
-    std::vector<uint32_t> usedInMask;   ///< Per-node bitmask for input ports [0, 32)
+    std::vector<uint32_t> usedOutMask;  ///< Per-node bitmask for output ports [0, kMaxPortMaskBits)
+    std::vector<uint32_t> usedInMask;   ///< Per-node bitmask for input ports [0, kMaxPortMaskBits)
 
     uint64_t lastExpandedNodes = 0;     ///< Telemetry: A* states expanded in last routeAll call
 

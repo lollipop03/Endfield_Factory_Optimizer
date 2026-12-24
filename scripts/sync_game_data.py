@@ -427,6 +427,15 @@ def validate_data(
             for p in f.get(key, []):
                 assert 0 <= p["x"] < w and 0 <= p["y"] < h, f"Out-of-bounds port on {fid}.{key}: {p}"
                 assert abs(p["dx"]) + abs(p["dy"]) == 1, f"Non-cardinal normal on {fid}.{key}: {p}"
+        # The router tracks item binding and one-to-one port reservation in 32-bit masks
+        # (RouterWorkspace::kMaxPortMaskBits). Ports beyond that cannot be represented, so reject
+        # such data here rather than letting routing refuse the ports silently at run time.
+        for side, keys in (
+            ("input", ("conveyorInputPorts", "waterPipeInputPorts")),
+            ("output", ("conveyorOutputPorts", "waterPipeOutputPorts")),
+        ):
+            count = sum(len(f.get(k, [])) for k in keys)
+            assert count <= 32, f"Facility {fid} has {count} {side} ports; router limit is 32"
 
     item_ids: set[str] = set()
     for it in items:

@@ -27,8 +27,8 @@ int IncrementalRoutingState::findNodeIdx(int nodeId) const noexcept {
 
 void IncrementalRoutingState::refreshNodePortItems(int nodeIdx, const std::vector<LogicNet>& nets) {
     if (nodeIdx < 0 || nodeIdx >= static_cast<int>(nodeIdxToNets_.size())) return;
-    const size_t base = static_cast<size_t>(nodeIdx) * 32;
-    for (size_t p = 0; p < 32; ++p) {
+    const size_t base = static_cast<size_t>(nodeIdx) * RouterWorkspace::kMaxPortMaskBits;
+    for (size_t p = 0; p < RouterWorkspace::kMaxPortMaskBits; ++p) {
         srcPortItems_[base + p].clear();
         dstPortItems_[base + p].clear();
     }
@@ -36,10 +36,12 @@ void IncrementalRoutingState::refreshNodePortItems(int nodeIdx, const std::vecto
         if (nIdx < 0 || nIdx >= static_cast<int>(nets.size())) continue;
         const auto& n = nets[nIdx];
         const auto [sIdx, dIdx] = netNodeIndices_[nIdx];
-        if (sIdx == nodeIdx && n.srcPortIdx >= 0 && n.srcPortIdx < 32) {
+        if (sIdx == nodeIdx && n.srcPortIdx >= 0 &&
+            n.srcPortIdx < static_cast<int>(RouterWorkspace::kMaxPortMaskBits)) {
             srcPortItems_[base + n.srcPortIdx] = n.itemId;
         }
-        if (dIdx == nodeIdx && n.dstPortIdx >= 0 && n.dstPortIdx < 32) {
+        if (dIdx == nodeIdx && n.dstPortIdx >= 0 &&
+            n.dstPortIdx < static_cast<int>(RouterWorkspace::kMaxPortMaskBits)) {
             dstPortItems_[base + n.dstPortIdx] = n.itemId;
         }
     }
@@ -99,8 +101,8 @@ void IncrementalRoutingState::initTopology(const std::vector<FacilityNode>& node
 
     netNodeIndices_.resize(nets.size());
     nodeIdxToNets_.assign(nodes.size(), {});
-    srcPortItems_.assign(nodes.size() * 32, {});
-    dstPortItems_.assign(nodes.size() * 32, {});
+    srcPortItems_.assign(nodes.size() * RouterWorkspace::kMaxPortMaskBits, {});
+    dstPortItems_.assign(nodes.size() * RouterWorkspace::kMaxPortMaskBits, {});
 
     for (size_t i = 0; i < nets.size(); ++i) {
         const int sIdx = findNodeIdx(nets[i].srcId);
@@ -108,14 +110,18 @@ void IncrementalRoutingState::initTopology(const std::vector<FacilityNode>& node
         netNodeIndices_[i] = {sIdx, dIdx};
         if (sIdx >= 0) {
             nodeIdxToNets_[sIdx].push_back(static_cast<int>(i));
-            if (nets[i].srcPortIdx >= 0 && nets[i].srcPortIdx < 32) {
-                srcPortItems_[static_cast<size_t>(sIdx) * 32 + nets[i].srcPortIdx] = nets[i].itemId;
+            if (nets[i].srcPortIdx >= 0 &&
+                nets[i].srcPortIdx < static_cast<int>(RouterWorkspace::kMaxPortMaskBits)) {
+                srcPortItems_[static_cast<size_t>(sIdx) * RouterWorkspace::kMaxPortMaskBits + nets[i].srcPortIdx] =
+                    nets[i].itemId;
             }
         }
         if (dIdx >= 0) {
             if (dIdx != sIdx) nodeIdxToNets_[dIdx].push_back(static_cast<int>(i));
-            if (nets[i].dstPortIdx >= 0 && nets[i].dstPortIdx < 32) {
-                dstPortItems_[static_cast<size_t>(dIdx) * 32 + nets[i].dstPortIdx] = nets[i].itemId;
+            if (nets[i].dstPortIdx >= 0 &&
+                nets[i].dstPortIdx < static_cast<int>(RouterWorkspace::kMaxPortMaskBits)) {
+                dstPortItems_[static_cast<size_t>(dIdx) * RouterWorkspace::kMaxPortMaskBits + nets[i].dstPortIdx] =
+                    nets[i].itemId;
             }
         }
     }
@@ -429,13 +435,19 @@ bool IncrementalRoutingState::routeSingleNet(int netIdx,
         const auto& po = srcOuts[i];
         if (po.kind != netKind) continue;
         if (!options_.enableDynamicPorts && net.srcPortIdx != -1 && net.srcPortIdx != (int)i) continue;
-        if (i < 32) {
-            if (!ignoreSrcItemLock) {
-                const auto& item = srcPortItems_[static_cast<size_t>(srcNodeIdx) * 32 + i];
-                if (!item.empty() && item != net.itemId) continue;
-            }
-            if ((usedOutMask_[srcNodeIdx] & (1u << i)) != 0u) continue;
+        // Beyond the mask width the port cannot be item-bound or reserved one-to-one, so it is
+        // unusable for this net. Refusing keeps routing honest instead of silently skipping the
+        // consistency checks (which could commit two nets to the same port).
+        if (i >= RouterWorkspace::kMaxPortMaskBits) {
+            DEBUG_LOG("ROUTER", "src port " << i << " of node " << src.typeId
+                      << " exceeds kMaxPortMaskBits; refusing");
+            continue;
         }
+        if (!ignoreSrcItemLock) {
+            const auto& item = srcPortItems_[static_cast<size_t>(srcNodeIdx) * RouterWorkspace::kMaxPortMaskBits + i];
+            if (!item.empty() && item != net.itemId) continue;
+        }
+        if ((usedOutMask_[srcNodeIdx] & (1u << i)) != 0u) continue;
         if (!isSourcePortInBounds(src, po, gridW_, gridH_)) continue;
         validSrcs.push_back({po, (int)i, po.x + po.dx, po.y + po.dy,
                              dirFromDelta(po.dx, po.dy), net.srcPortIdx == (int)i});
@@ -444,13 +456,16 @@ bool IncrementalRoutingState::routeSingleNet(int netIdx,
         const auto& pi = dstIns[j];
         if (pi.kind != netKind) continue;
         if (!options_.enableDynamicPorts && net.dstPortIdx != -1 && net.dstPortIdx != (int)j) continue;
-        if (j < 32) {
-            if (!ignoreDstItemLock) {
-                const auto& item = dstPortItems_[static_cast<size_t>(dstNodeIdx) * 32 + j];
-                if (!item.empty() && item != net.itemId) continue;
-            }
-            if ((usedInMask_[dstNodeIdx] & (1u << j)) != 0u) continue;
+        if (j >= RouterWorkspace::kMaxPortMaskBits) {
+            DEBUG_LOG("ROUTER", "dst port " << j << " of node " << dst.typeId
+                      << " exceeds kMaxPortMaskBits; refusing");
+            continue;
         }
+        if (!ignoreDstItemLock) {
+            const auto& item = dstPortItems_[static_cast<size_t>(dstNodeIdx) * RouterWorkspace::kMaxPortMaskBits + j];
+            if (!item.empty() && item != net.itemId) continue;
+        }
+        if ((usedInMask_[dstNodeIdx] & (1u << j)) != 0u) continue;
         if (pi.x < 0 || pi.y < 0 || pi.x >= gridW_ || pi.y >= gridH_) continue;
         validDsts.push_back({pi, (int)j, pi.x + pi.dx, pi.y + pi.dy,
                              dirFromDelta(-pi.dx, -pi.dy), net.dstPortIdx == (int)j});
