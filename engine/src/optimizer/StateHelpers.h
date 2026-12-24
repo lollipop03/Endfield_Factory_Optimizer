@@ -27,7 +27,7 @@ namespace Defaults {
     inline constexpr int GRID_WIDTH = FixedOutlineGrid::DEFAULT_DIMENSION;
     inline constexpr int GRID_HEIGHT = FixedOutlineGrid::DEFAULT_DIMENSION;
     inline constexpr int GUI_MIN_GRID_SIZE = 10;
-    inline constexpr int GUI_MAX_GRID_SIZE = 50;
+    inline constexpr int GUI_MAX_GRID_SIZE = 100;
     inline constexpr int AUTO_SHRINK_MIN_GRID_SIZE = 5;
     inline constexpr int AUTO_SHRINK_ALTERNATION_PERIOD = 200;
     inline constexpr int LP_IN_PROGRESS_COOLDOWN = 200;
