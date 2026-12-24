@@ -984,6 +984,30 @@ void testIncrementalFailureCutAndOnlineCap() {
     incMaze.rollbackPendingMove(mazeNodes, nets);
     CHECK_EQ(incMaze.unroutedCount(), 0);
 
+    // Adaptive Phase 1 -> Phase 2 escalation rescues a capped but feasible detour.
+    {
+        RouterOptions adaptiveOpts = opts;
+        adaptiveOpts.enableAdaptiveExpansion = true;
+        adaptiveOpts.adaptivePhase1MaxExpansions = 0; // use online EWMA cap
+        adaptiveOpts.adaptivePhase2MaxExpansions = 0; // uncapped on escalation
+        RouterWorkspace wsAdaptive;
+        IncrementalRoutingState incAdaptive;
+        incAdaptive.rebuildFull(mazeNodes, nets, 30, 28, adaptiveOpts, wsAdaptive);
+        CHECK_EQ(incAdaptive.unroutedCount(), 0);
+
+        mazeNodes[0].y = 11;
+        mazeNodes[0].invalidatePortCache();
+        auto adaptiveRes = incAdaptive.evaluateMove(mazeNodes, nets, ciSrc, &oldSrc, 1, false, wsAdaptive,
+                                                    std::numeric_limits<int64_t>::max(), 500, 10,
+                                                    /*allowOnlineAStarCap=*/true);
+        CHECK_EQ(adaptiveRes.unrouted, 0);
+        CHECK(incAdaptive.routes()[0].success);
+        CHECK(Router::verifyRouting(mazeNodes, nets, incAdaptive.routes(), 30, 28, false).valid);
+        mazeNodes[0] = oldSrc;
+        incAdaptive.rollbackPendingMove(mazeNodes, nets);
+        CHECK_EQ(incAdaptive.unroutedCount(), 0);
+    }
+
     // Same move with online cap disabled resolves uncapped exact detour.
     mazeNodes[0].y = 11;
     mazeNodes[0].invalidatePortCache();

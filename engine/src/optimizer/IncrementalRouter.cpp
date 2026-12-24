@@ -547,11 +547,27 @@ bool IncrementalRoutingState::routeSingleNet(int netIdx,
     }
     minManhattan = std::max(1, minManhattan);
 
-    uint32_t maxExpansions = 0;
+    uint32_t onlineCap = 0;
     if (allowOnlineCap) {
         const double adaptive = std::max(onlineSuccessExpEwma_ * 2.5,
                                          static_cast<double>(minManhattan) * onlineSuccessRatioEwma_ * 3.0);
-        maxExpansions = static_cast<uint32_t>(std::clamp(adaptive, 64.0, 384.0));
+        onlineCap = static_cast<uint32_t>(std::clamp(adaptive, 64.0, 384.0));
+    }
+
+    uint32_t attemptCaps[2] = {onlineCap, 0};
+    int attemptCount = 1;
+    if (options_.enableAdaptiveExpansion) {
+        const uint32_t phase1 = (options_.adaptivePhase1MaxExpansions > 0)
+            ? options_.adaptivePhase1MaxExpansions : onlineCap;
+        if (phase1 > 0) {
+            attemptCaps[0] = phase1;
+            attemptCaps[1] = (options_.adaptivePhase2MaxExpansions == 0)
+                ? 0
+                : std::max(options_.adaptivePhase2MaxExpansions, phase1 * 2);
+            attemptCount = 2;
+        } else {
+            attemptCaps[0] = 0;
+        }
     }
 
     workspace.ensureCapacity(gridW_, gridH_);
@@ -559,9 +575,39 @@ bool IncrementalRoutingState::routeSingleNet(int netIdx,
     ExploredBBox exploredBox;
     bool hitCap = false;
     bool blockedByRouteOccupancy = false;
-    if (runMultiSourceTargetAStar(workspace, gridMap_, gridW_, gridH_, netKind,
-                                  options_.bendWeight, routableSrcs, routableDsts, r,
-                                  maxExpansions, &exploredBox, &hitCap, &blockedByRouteOccupancy)) {
+    bool routedFound = false;
+    for (int attempt = 0; attempt < attemptCount; ++attempt) {
+        if (attempt > 0) {
+            r.success = false;
+            r.path.clear();
+            r.length = 0;
+            r.bends = 0;
+            r.intersections = 0;
+            r.srcPortIdx = -1;
+            r.dstPortIdx = -1;
+            hitCap = false;
+            blockedByRouteOccupancy = false;
+        }
+        ExploredBBox attemptBox;
+        const bool ok = runMultiSourceTargetAStar(workspace, gridMap_, gridW_, gridH_, netKind,
+                                                  options_.bendWeight, routableSrcs, routableDsts, r,
+                                                  attemptCaps[attempt], &attemptBox, &hitCap,
+                                                  &blockedByRouteOccupancy);
+        if (attemptBox.valid) {
+            if (!exploredBox.valid) {
+                exploredBox = attemptBox;
+            } else {
+                exploredBox.expand(attemptBox.minX, attemptBox.minY);
+                exploredBox.expand(attemptBox.maxX, attemptBox.maxY);
+            }
+        }
+        if (ok) {
+            routedFound = true;
+            break;
+        }
+        if (!hitCap) break;
+    }
+    if (routedFound) {
         const uint64_t expDelta = workspace.lastExpandedNodes - expBefore;
         if (expDelta > 0) {
             constexpr double kAlpha = 0.05;
