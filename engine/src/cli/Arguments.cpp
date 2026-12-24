@@ -73,6 +73,9 @@ Arguments parseArguments(int argc, char* argv[]) {
                 std::cerr << "WARNING: Invalid grid height, using default\n";
             }
         }
+        else if (arg == "--strict") {
+            args.strict = true;
+        }
         else if (arg == "--auto-shrink") {
             args.autoShrink = true;
         }
@@ -181,6 +184,7 @@ void printHelp() {
               << "] (default: " << COOLING_RATE << ")\n";
     std::cout << "  --width W                 Grid width (default: " << GRID_WIDTH << ")\n";
     std::cout << "  --height H                Grid height (default: " << GRID_HEIGHT << ")\n";
+    std::cout << "  --strict                  Refuse to save a layout that violates a hard constraint\n";
     std::cout << "  --auto-shrink             Enable automatic grid shrinking (default)\n";
     std::cout << "  --no-auto-shrink          Disable automatic grid shrinking\n";
     std::cout << "  --enable-lp               Enable LP compaction during and after SA (default)\n";

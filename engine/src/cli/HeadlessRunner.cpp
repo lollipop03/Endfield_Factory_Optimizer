@@ -148,6 +148,21 @@ int run(const CLI::Arguments& args) {
                   << " added, -" << summary.pylonsRemoved << " removed\n";
     }
 
+    // Hard-constraint gate: a layout that violates power/IO/routing/overlap constraints must not
+    // be written as if it were a result. Without --strict the previous behaviour (save, print
+    // FAIL, exit 0) is preserved for scripts that post-process invalid layouts.
+    const auto& st = session.sa.currentState;
+    if (args.strict && !st.isValid()) {
+        std::cerr << "Error: layout violates hard constraints (--strict); not saving "
+                  << args.outputFile << "\n";
+        std::cerr << "  Overlap: " << st.curOverlap << "\n";
+        std::cerr << "  Out of bounds: " << st.curOOB << "\n";
+        std::cerr << "  Unrouted nets: " << st.curUnrouted << " / " << session.nets.size() << "\n";
+        std::cerr << "  Unpowered penalty: " << st.curPowerPenalty << "\n";
+        std::cerr << "  IO Line penalty: " << st.curIOLinePenalty << "\n";
+        return 2;
+    }
+
     // Save result (also guarantees exact uncached route/port/metadata sync, matching GUI)
     std::cout << "\nSaving result to " << args.outputFile << "...\n";
     if (!session.saveLayout(args.outputFile)) {
@@ -156,7 +171,6 @@ int run(const CLI::Arguments& args) {
     }
 
     // Final statistics (matching GUI Stats panel)
-    const auto& st = session.sa.currentState;
     std::cout << "\nFinal Statistics:\n";
     std::cout << "  Status: " << (st.isValid() ? "SUCCESS" : "FAIL") << "\n";
     std::cout << "  Energy: " << st.energy << "\n";
