@@ -44,6 +44,7 @@ struct Arguments {
     bool enableDynamicPorts = OptimizerHelpers::Defaults::ENABLE_DYNAMIC_PORTS;
     bool autoManagePylons = OptimizerHelpers::Defaults::AUTO_MANAGE_PYLONS;
     bool debugOutput = false;
+    bool strict = false;
     
     // MT-SA configuration
     int threads = 0;  // 0 = single-SA in headless mode, >0 = MT-SA with N threads

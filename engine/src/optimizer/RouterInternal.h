@@ -325,7 +325,10 @@ bool tryPatternRouteMultiSourceTarget(const std::vector<CellState>& gridMap,
                                       const std::vector<PortT>& routableDsts,
                                       RoutedNet& outRoute) {
     const size_t srcCount = routableSrcs.size();
-    const size_t dstCount = std::min<size_t>(routableDsts.size(), 32);
+    // Goal masks are uint32 bitfields (RouterWorkspace::kMaxPortMaskBits): candidate destination
+    // ports beyond that are not representable and would be silently ignored, so the limit is
+    // named here and asserted by check:data instead of being an anonymous literal.
+    const size_t dstCount = std::min<size_t>(routableDsts.size(), RouterWorkspace::kMaxPortMaskBits);
     if (srcCount == 0 || dstCount == 0) return false;
 
     auto cellIdx = [maxW](int x, int y) noexcept { return y * maxW + x; };
@@ -504,10 +507,10 @@ bool runMultiSourceTargetAStar(RouterWorkspace& ws,
     auto cellIdx = [maxW](int x, int y) noexcept { return y * maxW + x; };
     auto stateIdx = [maxW](int x, int y, int dir) noexcept { return ((y * maxW + x) << 2) | dir; };
 
-    const size_t dstCount = std::min<size_t>(routableDsts.size(), 32);
+    const size_t dstCount = std::min<size_t>(routableDsts.size(), RouterWorkspace::kMaxPortMaskBits);
     const uint32_t gGen = ws.nextGoalGen();
 
-    bool dstAllowsTurn[32] = {};
+    bool dstAllowsTurn[RouterWorkspace::kMaxPortMaskBits] = {};
     int grpMinX[4] = {0, 0, 0, 0};
     int grpMaxX[4] = {0, 0, 0, 0};
     int grpMinY[4] = {0, 0, 0, 0};

@@ -220,14 +220,14 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
     std::unordered_set<PortUseKey, PortUseKeyHash> usedPortsOverflow;
 
     auto isPortUsed = [&](int nodeIdx, int nodeId, int portIdx, bool isOutput) -> bool {
-        if (portIdx >= 0 && portIdx < 32) {
+        if (portIdx >= 0 && portIdx < static_cast<int>(RouterWorkspace::kMaxPortMaskBits)) {
             const uint32_t mask = isOutput ? ws.usedOutMask[nodeIdx] : ws.usedInMask[nodeIdx];
             return (mask & (1u << portIdx)) != 0u;
         }
         return usedPortsOverflow.count(PortUseKey{nodeId, portIdx, isOutput}) != 0;
     };
     auto markPortUsed = [&](int nodeIdx, int nodeId, int portIdx, bool isOutput) {
-        if (portIdx >= 0 && portIdx < 32) {
+        if (portIdx >= 0 && portIdx < static_cast<int>(RouterWorkspace::kMaxPortMaskBits)) {
             if (isOutput) ws.usedOutMask[nodeIdx] |= (1u << portIdx);
             else ws.usedInMask[nodeIdx] |= (1u << portIdx);
         } else {
