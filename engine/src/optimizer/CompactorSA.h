@@ -316,6 +316,27 @@ private:
                                  const RouterOptions& routerOpts,
                                  bool& outAttempted,
                                  int forcedPortIdx = -1);
+    bool tryConnectedClusterMove(ThreadState& state,
+                                 const FixedOutlineGrid& localGrid,
+                                 bool hasGrid,
+                                 float T,
+                                 std::mt19937& localRng,
+                                 RouteCache* routeCacheOverride,
+                                 bool syncRoutingOut,
+                                 bool useIncRouter,
+                                 const RouterOptions& routerOpts,
+                                 bool& outAttempted);
+    bool tryRigidClusterMove(ThreadState& state,
+                             const std::vector<int>& cluster,
+                             const FixedOutlineGrid& localGrid,
+                             bool hasGrid,
+                             float T,
+                             std::mt19937& localRng,
+                             RouteCache* routeCacheOverride,
+                             bool syncRoutingOut,
+                             bool useIncRouter,
+                             const RouterOptions& routerOpts,
+                             bool& outAttempted);
 
     void rebuildNetIndicesUnlocked();
     void rebuildStaticNodeMetaUnlocked();

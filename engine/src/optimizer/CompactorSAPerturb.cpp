@@ -421,7 +421,78 @@ bool CompactorSA::tryWolongBusClusterMove(ThreadState& state,
 
     const std::vector<int> cluster = OptimizerGeometry::collectWolongBusCluster(portIdx, state.nodes);
     if (cluster.size() <= 1) return false;
+    return tryRigidClusterMove(state, cluster, localGrid, hasGrid, T, localRng,
+                               routeCacheOverride, syncRoutingOut, useIncRouter, routerOpts, outAttempted);
+}
 
+bool CompactorSA::tryConnectedClusterMove(ThreadState& state,
+                                          const FixedOutlineGrid& localGrid,
+                                          bool hasGrid,
+                                          float T,
+                                          std::mt19937& localRng,
+                                          RouteCache* routeCacheOverride,
+                                          bool syncRoutingOut,
+                                          bool useIncRouter,
+                                          const RouterOptions& routerOpts,
+                                          bool& outAttempted) {
+    outAttempted = false;
+    if (!hasGrid || movableIndices_.empty()) return false;
+    const int n = static_cast<int>(state.nodes.size());
+    auto eligible = [&](int idx) -> bool {
+        if (idx < 0 || idx >= n) return false;
+        if (state.nodes[idx].pinned) return false;
+        if (idx < static_cast<int>(nodeIsLoaderOrUnloader_.size()) && nodeIsLoaderOrUnloader_[idx]) return false;
+        if (idx < static_cast<int>(nodeIsWolongIOMember_.size()) && nodeIsWolongIOMember_[idx]) return false;
+        return true;
+    };
+
+    std::uniform_int_distribution<int> seedDist(0, static_cast<int>(movableIndices_.size()) - 1);
+    int seed = -1;
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        const int cand = movableIndices_[seedDist(localRng)];
+        if (eligible(cand)) {
+            seed = cand;
+            break;
+        }
+    }
+    if (seed < 0) return false;
+
+    const int maxCluster = std::min(6, n);
+    if (maxCluster < 2) return false;
+    std::uniform_int_distribution<int> sizeDist(2, maxCluster);
+    const int targetSize = sizeDist(localRng);
+    std::vector<int> cluster;
+    cluster.reserve(static_cast<size_t>(targetSize));
+    cluster.push_back(seed);
+    for (size_t qi = 0; qi < cluster.size() && static_cast<int>(cluster.size()) < targetSize; ++qi) {
+        const int u = cluster[qi];
+        if (u < 0 || u >= static_cast<int>(state.nodeIdxToNets.size())) continue;
+        for (int netIdx : state.nodeIdxToNets[u]) {
+            if (netIdx < 0 || netIdx >= static_cast<int>(state.mappedNetIndices.size())) continue;
+            const auto [s, d] = state.mappedNetIndices[netIdx];
+            const int peer = (s == u) ? d : s;
+            if (!eligible(peer)) continue;
+            if (std::find(cluster.begin(), cluster.end(), peer) != cluster.end()) continue;
+            cluster.push_back(peer);
+            if (static_cast<int>(cluster.size()) >= targetSize) break;
+        }
+    }
+    if (cluster.size() <= 1) return false;
+    return tryRigidClusterMove(state, cluster, localGrid, hasGrid, T, localRng,
+                               routeCacheOverride, syncRoutingOut, useIncRouter, routerOpts, outAttempted);
+}
+
+bool CompactorSA::tryRigidClusterMove(ThreadState& state,
+                                      const std::vector<int>& cluster,
+                                      const FixedOutlineGrid& localGrid,
+                                      bool hasGrid,
+                                      float T,
+                                      std::mt19937& localRng,
+                                      RouteCache* routeCacheOverride,
+                                      bool syncRoutingOut,
+                                      bool useIncRouter,
+                                      const RouterOptions& routerOpts,
+                                      bool& outAttempted) {
     const int n = static_cast<int>(state.nodes.size());
     std::vector<uint8_t> inCluster(static_cast<size_t>(n), 0);
     int minX = std::numeric_limits<int>::max();
@@ -728,7 +799,8 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
         }
     }
 
-    if (canDoDepotIOMove || canDoBusClusterMove) {
+    const bool canDoClusterMove = hasGrid && !movable.empty();
+    if (canDoDepotIOMove || canDoBusClusterMove || canDoClusterMove) {
         std::uniform_int_distribution<int> specialRoll(0, 99);
         const int roll = specialRoll(localRng);
         if (canDoDepotIOMove && (movable.empty() || roll < 15)) {
@@ -742,6 +814,14 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
         } else if (canDoBusClusterMove && roll >= 15 && roll < 21) {
             bool attempted = false;
             const bool accepted = tryWolongBusClusterMove(state, localGrid, hasGrid, T, localRng,
+                                                          routeCacheOverride, syncRoutingOut, useIncRouter,
+                                                          routerOpts, attempted);
+            if (attempted) {
+                return accepted;
+            }
+        } else if (canDoClusterMove && roll >= 21 && roll < 27) {
+            bool attempted = false;
+            const bool accepted = tryConnectedClusterMove(state, localGrid, hasGrid, T, localRng,
                                                           routeCacheOverride, syncRoutingOut, useIncRouter,
                                                           routerOpts, attempted);
             if (attempted) {
