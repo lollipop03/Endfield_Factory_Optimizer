@@ -30,6 +30,7 @@ int run(const CLI::Arguments& args) {
     if (args.portExitGuardMode == "reject") config.portExitGuardMode = CompactorSA::PortExitGuardMode::Reject;
     else if (args.portExitGuardMode == "retry") config.portExitGuardMode = CompactorSA::PortExitGuardMode::Retry;
     else config.portExitGuardMode = CompactorSA::PortExitGuardMode::Off;
+    config.enableExitAwareProposals = args.enableExitAwareProposals;
     session.sa.config = config;
     session.sa.temperature = config.initialTemp;
 
@@ -54,6 +55,7 @@ int run(const CLI::Arguments& args) {
     std::cout << "LP compaction: " << (session.enableLP ? "enabled" : "disabled") << "\n";
     std::cout << "Dynamic ports: " << (config.enableDynamicPorts ? "enabled" : "disabled") << "\n";
     std::cout << "Port exit guard: " << args.portExitGuardMode << "\n";
+    if (config.enableExitAwareProposals) std::cout << "Exit-aware proposals: enabled\n";
     std::cout << "Auto-manage pylons: " << (session.autoManagePylons ? "enabled" : "disabled") << "\n";
     std::cout << "\nLoading layout...\n";
 

@@ -1943,6 +1943,88 @@ void testParetoFrontierNonDominance() {
     std::cout << "[PASS] testParetoFrontierNonDominance (" << frontier.size() << " pts)\n";
 }
 
+void testExitAwareProposalInvariants() {
+    // Direct countOpenPortExits check: incidentNets matches full scan and drops when an exit is blocked.
+    {
+        std::vector<FacilityNode> nodes = {
+            makeNode(0, "ITEM_PORT_FURNANCE_1", 5, 5, 0),
+            makeNode(1, "ITEM_PORT_GRINDER_1", 12, 5, 0),
+        };
+        std::vector<LogicNet> nets = {
+            {0, 1, "ITEM_IRON_NUGGET", 0, 0, TransportKind::Conveyor},
+        };
+        const std::vector<int> incident0 = {0};
+        const int fullCount = OptimizerGeometry::countOpenPortExits(nodes, nets, 0, 20, 20, true, nullptr);
+        const int incCount = OptimizerGeometry::countOpenPortExits(nodes, nets, 0, 20, 20, true, &incident0);
+        CHECK_EQ(incCount, fullCount);
+        CHECK(fullCount == 1);
+
+        const std::vector<int> emptyIncident;
+        CHECK_EQ(OptimizerGeometry::countOpenPortExits(nodes, nets, 0, 20, 20, true, &emptyIncident), 0);
+
+        // Block every output exit cell of node 0 with splitters.
+        for (const auto& po : nodes[0].getWorldOutputs()) {
+            if (po.kind != TransportKind::Conveyor) continue;
+            nodes.push_back(makeNode(10 + static_cast<int>(nodes.size()), "ITEM_LOG_SPLITTER", po.x + po.dx, po.y + po.dy, 0));
+        }
+        const int blockedFull = OptimizerGeometry::countOpenPortExits(nodes, nets, 0, 20, 20, true, nullptr);
+        const int blockedInc = OptimizerGeometry::countOpenPortExits(nodes, nets, 0, 20, 20, true, &incident0);
+        CHECK_EQ(blockedInc, blockedFull);
+        CHECK_EQ(blockedFull, 0);
+    }
+
+    auto runOnce = []() {
+        std::vector<FacilityNode> nodes = {
+            makeNode(0, "ITEM_PORT_POWER_DIFFUSER_1", 10, 8, 0),
+            makeNode(1, "ITEM_PORT_FURNANCE_1", 2, 2, 0),
+            makeNode(2, "ITEM_PORT_GRINDER_1", 7, 2, 0),
+            makeNode(3, "ITEM_PORT_FURNANCE_1", 12, 2, 0),
+            makeNode(4, "ITEM_PORT_GRINDER_1", 17, 2, 0),
+            makeNode(5, "ITEM_PORT_FURNANCE_1", 2, 7, 0),
+            makeNode(6, "ITEM_PORT_GRINDER_1", 7, 7, 0),
+            makeNode(7, "ITEM_PORT_FURNANCE_1", 14, 7, 0),
+            makeNode(8, "ITEM_PORT_GRINDER_1", 19, 7, 0),
+            makeNode(9, "ITEM_PORT_FURNANCE_1", 6, 12, 0),
+        };
+        std::vector<LogicNet> nets = {
+            {1, 2, "ITEM_IRON_NUGGET", 0, 0, TransportKind::Conveyor},
+            {3, 4, "ITEM_IRON_NUGGET", 0, 0, TransportKind::Conveyor},
+            {5, 6, "ITEM_IRON_NUGGET", 0, 0, TransportKind::Conveyor},
+            {7, 8, "ITEM_IRON_NUGGET", 0, 0, TransportKind::Conveyor},
+            {9, 6, "ITEM_IRON_NUGGET", 0, 1, TransportKind::Conveyor},
+        };
+        FixedOutlineGrid grid(28, 20);
+        IOLineConfig io;
+        io.region = RegionMode::ValleyIV;
+        io.lengths[IOLineConfig::DIR_N] = 28;
+        io.lengths[IOLineConfig::DIR_W] = 20;
+
+        CompactorSA sa;
+        sa.config.enableExitAwareProposals = true;
+        sa.config.initialTemp = 30.0f;
+        sa.config.coolingRate = 0.99f;
+        sa.init(nodes, nets, grid, &io);
+        sa.seedRng(31415);
+        sa.start();
+        for (int step = 0; step < 80; ++step) {
+            sa.runBatch(1);
+            CHECK(sa.currentState.validateState(sa));
+        }
+        return std::make_pair(sa.currentState.energy, sa.currentState.nodes);
+    };
+
+    const auto a = runOnce();
+    const auto b = runOnce();
+    CHECK_EQ(a.first, b.first);
+    CHECK_EQ(a.second.size(), b.second.size());
+    for (size_t i = 0; i < a.second.size(); ++i) {
+        CHECK_EQ(a.second[i].x, b.second[i].x);
+        CHECK_EQ(a.second[i].y, b.second[i].y);
+        CHECK_EQ(a.second[i].rotation, b.second[i].rotation);
+    }
+    std::cout << "[PASS] testExitAwareProposalInvariants\n";
+}
+
 } // namespace
 
 int main() {
@@ -1975,6 +2057,7 @@ int main() {
     testStage3FallbackAcceptThenRollbackAndFailedNetIndex();
     testAutoShrinkCooldownAndClusterRotate90();
     testParetoFrontierNonDominance();
+    testExitAwareProposalInvariants();
     std::cout << "All RouterTests passed.\n";
     return 0;
 }
