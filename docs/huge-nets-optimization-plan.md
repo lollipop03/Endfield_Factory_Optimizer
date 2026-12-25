@@ -116,6 +116,27 @@ Interpretation and caveats:
   joint port assignment, ILS/reheat outer loop, H1/H2 hierarchy (gated by E4), negotiated/targeted
   rip-up-reroute (gated by E5).
 
+### 2.1d Placement exit guard + router hardening (council-reviewed)
+
+- Implemented opt-in `SAConfig::portExitGuardMode` (`Off|Reject|Retry`, default `Off`) with
+  `--port-exit-guard off|reject|retry`, and a pure `OptimizerGeometry::placementExitGuardRejects`
+  helper. Predicate matches `routeSingleNet` exit rules (building-free in-bounds exit per layer,
+  port/item/depot locks, exterior-pump bounds, direct-attachment exemption, conduit skip) and
+  rejects only newly-all-blocked endpoints after placement-clean candidates; no new energy term.
+- Guard A/B on rollback-only 1000 moves (median 3 seeds): coupled106 `guard_rejected=69`,
+  unrouted sum `259→167` (-35.5%) and non-overlap placement-blocked new failures `91→9`;
+  Wuling-53 `guard_rejected=87`, unrouted sum `258→157` (-39.1%), placement failures `103→7`. Harness moves/s drop ~6–17%
+  from guard overhead; CLI A/B also shows overhead, so default remains `Off` pending broader
+  seeded scale gates. Retry mode is ST seeded-deterministic (verified identical output hashes).
+- #2 after guard: `incrementalPortScarcity` with guard on preserves full-routeAll parity but its
+  failure/unrouted gains clear the gate on coupled106 only (unrouted `167→155`, MidGrid `36→25`)
+  and fail on Wuling-53 (unrouted `157→152`, ~3%), so it stays opt-in `false`; joint port
+  assignment remains deferred until a prototype meets the E3 gate.
+- #3 incremental-router hardening: Stage-3 full-fallback backup is built only when fallback is
+  accepted, moved instead of deep-copied, and telemetry counters `totalFullFallbackAttempts` /
+  `totalFullFallbackRejections` were added. E3 harness shows 58/58 rejected fallback attempts per
+  1000 moves on coupled106 and 45/50 on Wuling-53, eliminating those route-vector copies.
+
 ### 2.2 Topology reality (data + presets)
 
 - `data/recipes.json`: 320 recipes, 50 facilities, 210 items; only 19/50 facilities have recipes.
