@@ -1772,6 +1772,93 @@ void testStage3FallbackAcceptThenRollbackAndFailedNetIndex() {
     std::cout << "[PASS] testStage3FallbackAcceptThenRollbackAndFailedNetIndex\n";
 }
 
+void testAutoShrinkCooldownAndClusterRotate90() {
+    // 1. Packed layout cannot shrink: failure cooldown skips redundant probes on same signature.
+    {
+        std::vector<FacilityNode> packed = {
+            makeNode(0, "ITEM_PORT_POWER_DIFFUSER_1", 0, 0, 0),
+            makeNode(1, "ITEM_PORT_FURNANCE_1", 2, 0, 0),
+            makeNode(2, "ITEM_PORT_GRINDER_1", 5, 0, 0),
+        };
+        std::vector<LogicNet> emptyNets;
+        FixedOutlineGrid grid(8, 3);
+        IOLineConfig io;
+        io.region = RegionMode::ValleyIV;
+        io.lengths[IOLineConfig::DIR_N] = 8;
+        io.lengths[IOLineConfig::DIR_W] = 3;
+
+        CompactorSA sa;
+        sa.init(packed, emptyNets, grid, &io);
+        CHECK(sa.currentState.isValid());
+        CHECK(!sa.tryAutoShrinkStepLocked(3, 200));
+        const uint64_t probesAfterFirst = sa.autoShrinkProbes();
+        CHECK_EQ(probesAfterFirst, 1u);
+        CHECK(!sa.tryAutoShrinkStepLocked(3, 200));
+        CHECK_EQ(sa.autoShrinkProbes(), probesAfterFirst); // Skipped by cooldown
+        sa.iterationCount.store(100);
+        CHECK(!sa.tryAutoShrinkStepLocked(3, 200));
+        CHECK_EQ(sa.autoShrinkProbes(), probesAfterFirst + 1u); // Cooldown expired
+        CHECK(sa.currentState.validateState(sa));
+    }
+
+    // 2. Shrinkable layout succeeds and preserves exact state invariants.
+    {
+        std::vector<FacilityNode> roomy = {
+            makeNode(0, "ITEM_PORT_POWER_DIFFUSER_1", 2, 2, 0),
+            makeNode(1, "ITEM_PORT_FURNANCE_1", 4, 2, 0),
+            makeNode(2, "ITEM_PORT_GRINDER_1", 8, 2, 0),
+        };
+        std::vector<LogicNet> nets = {
+            {1, 2, "ITEM_IRON_NUGGET", 0, 0, TransportKind::Conveyor},
+        };
+        FixedOutlineGrid grid(16, 12);
+        IOLineConfig io;
+        io.region = RegionMode::ValleyIV;
+        io.lengths[IOLineConfig::DIR_N] = 16;
+        io.lengths[IOLineConfig::DIR_W] = 12;
+
+        CompactorSA sa;
+        sa.init(roomy, nets, grid, &io);
+        CHECK(sa.currentState.isValid());
+        CHECK(sa.tryAutoShrinkStepLocked(5, 200));
+        CHECK(grid.width == 15 || grid.height == 11);
+        CHECK(sa.currentState.validateState(sa));
+    }
+
+    // 3. Cluster moves (including Rotate90) preserve validateState() invariants.
+    {
+        std::vector<FacilityNode> nodes = {
+            makeNode(0, "ITEM_PORT_POWER_DIFFUSER_1", 4, 4, 0),
+            makeNode(1, "ITEM_PORT_FURNANCE_1", 6, 4, 0),
+            makeNode(2, "ITEM_PORT_GRINDER_1", 10, 4, 0),
+            makeNode(3, "ITEM_PORT_FURNANCE_1", 6, 8, 0),
+            makeNode(4, "ITEM_PORT_GRINDER_1", 10, 8, 0),
+        };
+        std::vector<LogicNet> nets = {
+            {1, 2, "ITEM_IRON_NUGGET", 0, 0, TransportKind::Conveyor},
+            {3, 4, "ITEM_IRON_NUGGET", 0, 0, TransportKind::Conveyor},
+            {1, 3, "ITEM_IRON_NUGGET", 0, 0, TransportKind::Conveyor},
+        };
+        FixedOutlineGrid grid(18, 16);
+        IOLineConfig io;
+        io.region = RegionMode::ValleyIV;
+        io.lengths[IOLineConfig::DIR_N] = 18;
+        io.lengths[IOLineConfig::DIR_W] = 16;
+
+        CompactorSA sa;
+        sa.config.initialTemp = 25.0f;
+        sa.config.coolingRate = 0.995f;
+        sa.init(nodes, nets, grid, &io);
+        sa.seedRng(2026);
+        sa.start();
+        for (int step = 0; step < 120; ++step) {
+            sa.runBatch(1);
+            CHECK(sa.currentState.validateState(sa));
+        }
+    }
+    std::cout << "[PASS] testAutoShrinkCooldownAndClusterRotate90\n";
+}
+
 } // namespace
 
 int main() {
@@ -1802,6 +1889,7 @@ int main() {
     testEnergyDeltaMatchesRecomputeReplay();
     testBudgetMsStopsPromptly();
     testStage3FallbackAcceptThenRollbackAndFailedNetIndex();
+    testAutoShrinkCooldownAndClusterRotate90();
     std::cout << "All RouterTests passed.\n";
     return 0;
 }

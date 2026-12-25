@@ -500,20 +500,36 @@ bool CompactorSA::tryRigidClusterMove(ThreadState& state,
     int maxX = std::numeric_limits<int>::min();
     int maxY = std::numeric_limits<int>::min();
 
+    bool allowRotate = (cluster.size() >= 2);
     for (int cIdx : cluster) {
         if (cIdx < 0 || cIdx >= n || state.nodes[cIdx].pinned) return false;
         inCluster[cIdx] = 1;
         const auto& nd = state.nodes[cIdx];
+        if (allowRotate &&
+            (isDepotBusPortType(nd.typeId) || isDepotBusType(nd.typeId) ||
+             isLoaderOrUnloaderType(nd.typeId) || isExternalFluidExtractorType(nd.typeId))) {
+            allowRotate = false;
+        }
         minX = std::min(minX, nd.x);
         minY = std::min(minY, nd.y);
         maxX = std::max(maxX, nd.x + nd.getW());
         maxY = std::max(maxY, nd.y + nd.getH());
     }
 
+    const int boxW = maxX - minX;
+    const int boxH = maxY - minY;
+    bool doRotate = false;
+    if (allowRotate) {
+        std::uniform_int_distribution<int> rotRoll(0, 3);
+        doRotate = (rotRoll(localRng) == 0);
+    }
+    const int effW = doRotate ? boxH : boxW;
+    const int effH = doRotate ? boxW : boxH;
+
     const int minDx = -minX;
-    const int maxDx = localGrid.width - maxX;
+    const int maxDx = localGrid.width - (minX + effW);
     const int minDy = -minY;
-    const int maxDy = localGrid.height - maxY;
+    const int maxDy = localGrid.height - (minY + effH);
 
     int dx = 0;
     int dy = 0;
@@ -539,16 +555,24 @@ bool CompactorSA::tryRigidClusterMove(ThreadState& state,
         dx = stepDist(localRng);
         dy = stepDist(localRng);
     }
-    if (dx == 0 && dy == 0) return false;
+    if (!doRotate && dx == 0 && dy == 0) return false;
     outAttempted = true;
 
     std::vector<FacilityNode> oldClusterNodes;
     oldClusterNodes.reserve(cluster.size());
     for (int cIdx : cluster) {
-        oldClusterNodes.push_back(state.nodes[cIdx]);
-        state.nodes[cIdx].x += dx;
-        state.nodes[cIdx].y += dy;
-        state.nodes[cIdx].invalidatePortCache();
+        const FacilityNode oldNd = state.nodes[cIdx];
+        oldClusterNodes.push_back(oldNd);
+        FacilityNode& nd = state.nodes[cIdx];
+        if (doRotate) {
+            nd.x = minX + (boxH - (oldNd.y - minY) - oldNd.getH()) + dx;
+            nd.y = minY + (oldNd.x - minX) + dy;
+            nd.rotation = (oldNd.rotation + 90) % 360;
+        } else {
+            nd.x += dx;
+            nd.y += dy;
+        }
+        nd.invalidatePortCache();
     }
 
     auto invalidateClusterPorts = [&]() {

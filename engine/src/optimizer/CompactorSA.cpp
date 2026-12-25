@@ -184,6 +184,8 @@ void CompactorSA::init(const std::vector<FacilityNode>& nodes,
     isRunning = false;
     lastLPAttemptIter_ = -1000000;
     lastLPAttemptSignature_ = 0;
+    lastShrinkFailIter_ = -1000000;
+    lastShrinkFailSig_ = 0;
 }
 
 void CompactorSA::getLatestNodes(std::vector<FacilityNode>& outNodes) const {
@@ -231,6 +233,8 @@ void CompactorSA::prepareParallelRun() {
     iterationCount.store(0, std::memory_order_relaxed);
     lastLPAttemptIter_ = -1000000;
     lastLPAttemptSignature_ = 0;
+    lastShrinkFailIter_ = -1000000;
+    lastShrinkFailSig_ = 0;
     refreshStateUnlocked();
     if (!pendingSnapshot_.empty()) {
         snapshotState = std::move(pendingSnapshot_);
@@ -252,6 +256,8 @@ void CompactorSA::start() {
     iterationCount = 0;
     lastLPAttemptIter_ = -1000000;
     lastLPAttemptSignature_ = 0;
+    lastShrinkFailIter_ = -1000000;
+    lastShrinkFailSig_ = 0;
     
     // Don't clear if loaded from a saved layout (preserve user's work)
     if (bestState.nodes.empty()) bestState.clear();
@@ -306,6 +312,8 @@ void CompactorSA::reset() {
     iterationCount = 0;
     lastLPAttemptIter_ = -1000000;
     lastLPAttemptSignature_ = 0;
+    lastShrinkFailIter_ = -1000000;
+    lastShrinkFailSig_ = 0;
     
     rebuildNetIndicesUnlocked();
     refreshStateUnlocked();
@@ -448,60 +456,175 @@ void CompactorSA::updateBestStatesUnlocked(const LayoutState& candidate) {
 }
 
 bool CompactorSA::tryAutoShrinkStepLocked(int minGridSize, int alternationPeriod) {
-    std::unique_lock<std::shared_mutex> lock(stateMutex_);
-    if (!grid) return false;
+    constexpr int kShrinkFailCooldownIters = 64;
+    std::vector<FacilityNode> snapNodes;
+    std::vector<LogicNet> snapNets;
+    int originalW = -1;
+    int originalH = -1;
+    int curIter = 0;
+    uint64_t sig = 0;
+    bool canShrinkW = false;
+    bool canShrinkH = false;
+    const IOLineConfig* snapIO = nullptr;
+    IOLineConfig snapIOVal;
+    SAConfig snapCfg;
 
-    minGridSize = std::max(minGridSize, 1);
-    alternationPeriod = std::max(alternationPeriod, 1);
-    if (!currentState.isValid()) return false;
+    {
+        std::shared_lock<std::shared_mutex> lock(stateMutex_);
+        if (!grid || !currentState.isValid()) return false;
 
-    const bool canShrinkW = grid->width > minGridSize;
-    const bool canShrinkH = grid->height > minGridSize;
-    if (!canShrinkW && !canShrinkH) return false;
+        minGridSize = std::max(minGridSize, 1);
+        alternationPeriod = std::max(alternationPeriod, 1);
+        canShrinkW = grid->width > minGridSize;
+        canShrinkH = grid->height > minGridSize;
+        if (!canShrinkW && !canShrinkH) return false;
 
-    const int originalW = grid->width;
-    const int originalH = grid->height;
-    const LayoutState originalState = currentState;
-    const int iter = std::max(0, iterationCount.load());
-    const bool preferWidth = ((iter / alternationPeriod) % 2) == 0;
+        curIter = std::max(0, iterationCount.load(std::memory_order_relaxed));
+        const auto& activeNets = activeNetsFor(currentState);
+        sig = 14695981039346656037ull;
+        auto mix = [&](uint64_t v) {
+            sig ^= v;
+            sig *= 1099511628211ull;
+        };
+        mix(static_cast<uint64_t>(grid->width));
+        mix(static_cast<uint64_t>(grid->height));
+        for (const auto& n : currentState.nodes) {
+            mix(static_cast<uint64_t>(static_cast<uint32_t>(n.x)));
+            mix(static_cast<uint64_t>(static_cast<uint32_t>(n.y)));
+            mix(static_cast<uint64_t>(static_cast<uint32_t>(n.rotation)));
+            mix(static_cast<uint64_t>(n.pinned ? 1u : 0u));
+        }
+        for (const auto& net : activeNets) {
+            mix(static_cast<uint64_t>(static_cast<uint32_t>(net.srcId)));
+            mix(static_cast<uint64_t>(static_cast<uint32_t>(net.dstId)));
+        }
+        if (sig == lastShrinkFailSig_ && curIter - lastShrinkFailIter_ < kShrinkFailCooldownIters) {
+            return false;
+        }
 
-    auto tryAxis = [&](bool shrinkWidth) {
+        snapNodes = currentState.nodes;
+        snapNets = activeNets;
+        originalW = grid->width;
+        originalH = grid->height;
+        snapIO = ioLineConfig;
+        if (ioLineConfig) snapIOVal = *ioLineConfig;
+        snapCfg = config;
+    }
+
+    autoShrinkProbes_.fetch_add(1, std::memory_order_relaxed);
+    const IOLineConfig* activeIO = snapIO ? &snapIOVal : nullptr;
+    const bool preferWidth = ((curIter / alternationPeriod) % 2) == 0;
+    RouterWorkspace localWs;
+
+    int chosenW = originalW;
+    int chosenH = originalH;
+    std::vector<FacilityNode> chosenNodes;
+    std::vector<RoutedNet> chosenRoutes;
+    int chosenBends = 0;
+
+    auto tryAxis = [&](bool shrinkWidth) -> bool {
         if ((shrinkWidth && !canShrinkW) || (!shrinkWidth && !canShrinkH)) return false;
-        currentState.nodes = originalState.nodes;
-        currentState.nets = originalState.nets;
-        grid->width = shrinkWidth ? (originalW - 1) : originalW;
-        grid->height = shrinkWidth ? originalH : (originalH - 1);
-        currentState.gridW = grid->width;
-        currentState.gridH = grid->height;
+        const int candW = shrinkWidth ? (originalW - 1) : originalW;
+        const int candH = shrinkWidth ? originalH : (originalH - 1);
+        std::vector<FacilityNode> candNodes = snapNodes;
 
         // Keep East/South exterior Wolong fluid extractors flush against the shrinking grid edge.
-        if (ioLineConfig && ioLineConfig->isWolong()) {
-            for (auto& n : currentState.nodes) {
+        if (activeIO && activeIO->isWolong()) {
+            for (auto& n : candNodes) {
                 if (n.pinned || !isExternalFluidExtractorType(n.typeId)) continue;
                 if (shrinkWidth && n.x == originalW) {
-                    n.x = grid->width;
+                    n.x = candW;
                     n.invalidatePortCache();
                 } else if (!shrinkWidth && n.y == originalH) {
-                    n.y = grid->height;
+                    n.y = candH;
                     n.invalidatePortCache();
                 }
             }
         }
 
-        refreshStateUnlocked();
-        if (!currentState.isValid()) return false;
+        if (FixedOutlineGrid(candW, candH).calcOutOfBoundsPenalty(candNodes, activeIO) != 0) return false;
+        if (OptimizerGeometry::calcOverlapArea(candNodes) != 0) return false;
+        if (OptimizerGeometry::calcPowerPenalty(candNodes, activeIO) != 0) return false;
+        if (OptimizerGeometry::calcIOLinePenalty(candNodes, activeIO, &snapNets, candW, candH) != 0) return false;
 
-        updateBestStatesUnlocked(currentState);
+        std::vector<RoutedNet> candRoutes;
+        int candUnrouted = 0;
+        int candBends = 0;
+        if (!snapNets.empty() && snapCfg.epsilon > 0) {
+            candRoutes = Router::routeAll(candNodes, snapNets, candW, candH,
+                                          static_cast<float>(snapCfg.zeta),
+                                          snapCfg.enableDynamicPorts, nullptr, &localWs);
+            computeRouteMetrics(candRoutes, static_cast<int>(snapNets.size()), candUnrouted, candBends);
+            if (candUnrouted != 0) return false;
+        }
+
+        chosenW = candW;
+        chosenH = candH;
+        chosenNodes = std::move(candNodes);
+        chosenRoutes = std::move(candRoutes);
+        chosenBends = candBends;
         return true;
     };
 
-    if (tryAxis(preferWidth)) return true;
-    if (tryAxis(!preferWidth)) return true;
+    const bool shrunk = tryAxis(preferWidth) || tryAxis(!preferWidth);
 
-    grid->width = originalW;
-    grid->height = originalH;
-    currentState = originalState;
-    return false;
+    std::unique_lock<std::shared_mutex> lock(stateMutex_);
+    if (!grid || grid->width != originalW || grid->height != originalH) {
+        return false;
+    }
+    if (!shrunk) {
+        lastShrinkFailIter_ = curIter;
+        lastShrinkFailSig_ = sig;
+        return false;
+    }
+    if (currentState.nodes.size() != snapNodes.size() ||
+        currentState.nets.size() != snapNets.size()) {
+        return false;
+    }
+    for (size_t i = 0; i < snapNets.size(); ++i) {
+        if (currentState.nets[i].srcId != snapNets[i].srcId ||
+            currentState.nets[i].dstId != snapNets[i].dstId) {
+            return false;
+        }
+    }
+    if (ioLineConfig != snapIO ||
+        (ioLineConfig &&
+         (ioLineConfig->region != snapIOVal.region ||
+          ioLineConfig->lengths != snapIOVal.lengths ||
+          ioLineConfig->waterSides != snapIOVal.waterSides ||
+          ioLineConfig->maxBusPorts != snapIOVal.maxBusPorts ||
+          ioLineConfig->maxBusSections != snapIOVal.maxBusSections))) {
+        return false;
+    }
+
+    portCache_.clear();
+    const int newWireLen = calcActiveWireLength(chosenNodes, snapNets);
+    const int64_t newEnergy = static_cast<int64_t>(snapCfg.alpha) * newWireLen +
+                              static_cast<int64_t>(snapCfg.zeta) * chosenBends;
+
+    grid->width = chosenW;
+    grid->height = chosenH;
+    currentState.nodes = std::move(chosenNodes);
+    currentState.routing = std::move(chosenRoutes);
+    currentState.gridW = chosenW;
+    currentState.gridH = chosenH;
+    currentState.curWireLen = newWireLen;
+    currentState.curOverlap = 0;
+    currentState.curOOB = 0;
+    currentState.curPowerPenalty = 0;
+    currentState.curIOLinePenalty = 0;
+    currentState.curUnrouted = 0;
+    currentState.curBends = chosenBends;
+    currentState.energy = newEnergy;
+
+    {
+        std::lock_guard<std::mutex> cacheLock(routeCacheMutex_);
+        routeCache_.clear();
+    }
+    lastShrinkFailSig_ = 0;
+    updateBestStatesUnlocked(currentState);
+    stWorkerSynced_ = false;
+    return true;
 }
 
 bool CompactorSA::tryLPCompactionStep(bool allowShrinkGrid, int minGridSize, int cooldownIterations) {

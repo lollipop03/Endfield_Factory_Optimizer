@@ -132,9 +132,30 @@ public:
         bool topologyCacheValid = false;
 
         void copyFrom(const LayoutState& other) {
+            bool sameTopology = topologyCacheValid &&
+                                nodes.size() == other.nodes.size() &&
+                                nets.size() == other.nets.size();
+            if (sameTopology) {
+                for (size_t i = 0; i < nodes.size(); ++i) {
+                    if (nodes[i].id != other.nodes[i].id) {
+                        sameTopology = false;
+                        break;
+                    }
+                }
+            }
+            if (sameTopology) {
+                for (size_t i = 0; i < nets.size(); ++i) {
+                    if (nets[i].srcId != other.nets[i].srcId ||
+                        nets[i].dstId != other.nets[i].dstId ||
+                        nets[i].transport != other.nets[i].transport) {
+                        sameTopology = false;
+                        break;
+                    }
+                }
+            }
             LayoutState::copyFrom(other);
             incRouter.reset();
-            topologyCacheValid = false;
+            topologyCacheValid = sameTopology;
             // Don't copy portCache or routerWorkspace - each thread maintains its own
         }
     };
@@ -256,6 +277,9 @@ public:
     }
     [[nodiscard]] uint64_t portExitGuardRetriesUsed() const noexcept {
         return portExitGuardRetriesUsed_.load(std::memory_order_relaxed);
+    }
+    [[nodiscard]] uint64_t autoShrinkProbes() const noexcept {
+        return autoShrinkProbes_.load(std::memory_order_relaxed);
     }
 
     // --- Energy Components ---
@@ -394,6 +418,7 @@ private:
     mutable PortPairCache portCache_;
     std::atomic<uint64_t> portExitGuardRejections_{0};
     std::atomic<uint64_t> portExitGuardRetriesUsed_{0};
+    std::atomic<uint64_t> autoShrinkProbes_{0};
     mutable RouteCache routeCache_;
     mutable RouterWorkspace sharedRouterWorkspace_;
     mutable std::mutex routeCacheMutex_;
@@ -404,4 +429,6 @@ private:
 
     int lastLPAttemptIter_ = -1000000;
     uint64_t lastLPAttemptSignature_ = 0;
+    int lastShrinkFailIter_ = -1000000;
+    uint64_t lastShrinkFailSig_ = 0;
 };
