@@ -12,6 +12,8 @@
 #include "optimizer/ConstraintGeometry.h"
 #include "optimizer/FixedOutlineGrid.h"
 #include "optimizer/Router.h"
+#include "optimizer/RouterInternal.h"
+#include "optimizer/StateHelpers.h"
 
 #include "TestAssert.h"
 
@@ -1472,6 +1474,176 @@ void testDepotIOPoolSymmetryAndIncrementalEndpointRollback() {
     std::cout << "[PASS] testDepotIOPoolSymmetryAndIncrementalEndpointRollback\n";
 }
 
+void testEpsilonZeroConsistency() {
+    std::vector<FacilityNode> nodes = {
+        makeNode(0, "ITEM_PORT_POWER_DIFFUSER_1", 7, 2, 0),
+        makeNode(1, "ITEM_PORT_FURNANCE_1", 4, 2, 0),
+        makeNode(2, "ITEM_PORT_GRINDER_1", 10, 2, 0),
+    };
+    std::vector<LogicNet> nets = {
+        {1, 2, "ITEM_IRON_NUGGET", 0, 0, TransportKind::Conveyor},
+    };
+    FixedOutlineGrid grid(18, 12);
+    IOLineConfig io;
+    io.region = RegionMode::ValleyIV;
+    io.lengths[IOLineConfig::DIR_N] = 18;
+    io.lengths[IOLineConfig::DIR_W] = 12;
+
+    CompactorSA sa;
+    sa.config.epsilon = 0;
+    sa.config.initialTemp = 5.0f;
+    sa.config.coolingRate = 0.99f;
+    sa.init(nodes, nets, grid, &io);
+    sa.refreshState();
+    CHECK_EQ(sa.currentState.curUnrouted, 0);
+    CHECK_EQ(sa.currentState.curBends, 0);
+    CHECK(sa.currentState.isValid());
+    CHECK(sa.currentState.validateState(sa));
+
+    std::vector<RoutedNet> dummyRoutes(1);
+    dummyRoutes[0].success = false;
+    dummyRoutes[0].bends = 3;
+    sa.syncState(nodes, dummyRoutes, &nets);
+    CHECK_EQ(sa.currentState.curUnrouted, 0);
+    CHECK_EQ(sa.currentState.curBends, 0);
+    CHECK(sa.currentState.validateState(sa));
+
+    sa.seedRng(42);
+    sa.start();
+    sa.runBatch(20);
+    CHECK_EQ(sa.currentState.curUnrouted, 0);
+    CHECK_EQ(sa.currentState.curBends, 0);
+    CHECK(sa.currentState.validateState(sa));
+    std::cout << "[PASS] testEpsilonZeroConsistency\n";
+}
+
+void testPortLimit32UniformRefusal() {
+    std::vector<CellState> gridMap(16 * 16);
+    RouterWorkspace ws;
+
+    RouterDetail::ActivePort src;
+    src.port = {1, 1, 1, 0, TransportKind::Conveyor};
+    src.portIdx = 0;
+    src.exitX = 2;
+    src.exitY = 1;
+    src.dir = 0;
+    std::vector<RouterDetail::ActivePort> srcs = {src};
+
+    std::vector<RouterDetail::ActivePort> dsts(RouterWorkspace::kMaxPortMaskBits + 1);
+    for (size_t i = 0; i < dsts.size(); ++i) {
+        dsts[i].port = {10, 1, -1, 0, TransportKind::Conveyor};
+        dsts[i].portIdx = static_cast<int>(i);
+        dsts[i].exitX = 9;
+        dsts[i].exitY = 1;
+        dsts[i].dir = 0;
+    }
+
+    RoutedNet out;
+    CHECK(!RouterDetail::tryPatternRouteMultiSourceTarget(
+        gridMap, 16, TransportKind::Conveyor, 1.0f, srcs, dsts, out));
+    CHECK(!RouterDetail::runMultiSourceTargetAStar(
+        ws, gridMap, 16, 16, TransportKind::Conveyor, 1.0f, srcs, dsts, out));
+    std::cout << "[PASS] testPortLimit32UniformRefusal\n";
+}
+
+void testLPCommitRejectsInvalidCandidate() {
+    std::vector<FacilityNode> nodes = {
+        makeNode(0, "ITEM_PORT_POWER_DIFFUSER_1", 2, 2, 0),
+        makeNode(1, "ITEM_PORT_FURNANCE_1", 2, 2, 0), // overlapping invalid initial layout
+    };
+    std::vector<LogicNet> nets;
+    FixedOutlineGrid grid(12, 12);
+    IOLineConfig io;
+    io.region = RegionMode::ValleyIV;
+    io.lengths[IOLineConfig::DIR_N] = 12;
+    io.lengths[IOLineConfig::DIR_W] = 12;
+
+    CompactorSA sa;
+    sa.init(nodes, nets, grid, &io);
+    CHECK(!sa.currentState.isValid());
+    CHECK(!sa.tryLPCompactionStep(/*allowShrinkGrid=*/true, 6, 1));
+    CHECK(sa.currentState.validateState(sa));
+    std::cout << "[PASS] testLPCommitRejectsInvalidCandidate\n";
+}
+
+void testSingleThreadSeedDeterminismAndCheckpointResume() {
+    auto runOnce = [&](std::string& outJson) {
+        OptimizerHelpers::OptimizerSession session;
+        session.initEmpty(16, 14);
+        session.ioLineConfig.region = RegionMode::ValleyIV;
+        session.ioLineConfig.lengths[IOLineConfig::DIR_N] = 16;
+        session.ioLineConfig.lengths[IOLineConfig::DIR_W] = 14;
+        session.addFacility("ITEM_PORT_POWER_DIFFUSER_1", 2, 2);
+        const int src = session.addFacility("ITEM_PORT_FURNANCE_1", 5, 2);
+        const int dst = session.addFacility("ITEM_PORT_GRINDER_1", 10, 2);
+        session.addConnection(src, 0, dst, 0);
+        session.maxIterations = 40;
+        session.randomSeed = 12345;
+        session.autoShrink = true;
+        session.enableLP = true;
+        session.startSingleThread(session.sa.config);
+        session.stepOptimization(40, false);
+        session.finishOptimization();
+        CHECK(session.saveLayoutToJson(outJson, 0));
+        return std::make_tuple(session.grid.width, session.grid.height, session.sa.currentState.energy,
+                               session.sa.currentState.curBends, session.sa.currentState.nodes);
+    };
+
+    std::string jsonA, jsonB;
+    auto resA = runOnce(jsonA);
+    auto resB = runOnce(jsonB);
+    CHECK_EQ(std::get<0>(resA), std::get<0>(resB));
+    CHECK_EQ(std::get<1>(resA), std::get<1>(resB));
+    CHECK_EQ(std::get<2>(resA), std::get<2>(resB));
+    CHECK_EQ(std::get<3>(resA), std::get<3>(resB));
+    CHECK_EQ(std::get<4>(resA).size(), std::get<4>(resB).size());
+    for (size_t i = 0; i < std::get<4>(resA).size(); ++i) {
+        CHECK_EQ(std::get<4>(resA)[i].x, std::get<4>(resB)[i].x);
+        CHECK_EQ(std::get<4>(resA)[i].y, std::get<4>(resB)[i].y);
+        CHECK_EQ(std::get<4>(resA)[i].rotation, std::get<4>(resB)[i].rotation);
+    }
+
+    OptimizerHelpers::OptimizerSession reloaded;
+    CHECK(reloaded.loadLayoutFromJson(jsonA));
+    CHECK(reloaded.sa.hasBestValidState());
+    CHECK_EQ(reloaded.sa.bestValidState.gridW, std::get<0>(resA));
+    CHECK_EQ(reloaded.sa.bestValidState.gridH, std::get<1>(resA));
+    std::cout << "[PASS] testSingleThreadSeedDeterminismAndCheckpointResume\n";
+}
+
+void testEnergyDeltaMatchesRecomputeReplay() {
+    for (bool simplified : {true, false}) {
+        std::vector<FacilityNode> nodes = {
+            makeNode(0, "ITEM_PORT_POWER_DIFFUSER_1", 2, 2, 0),
+            makeNode(1, "ITEM_PORT_FURNANCE_1", 5, 2, 0),
+            makeNode(2, "ITEM_PORT_GRINDER_1", 10, 2, 0),
+            makeNode(3, "ITEM_PORT_FURNANCE_1", 5, 7, 0),
+        };
+        std::vector<LogicNet> nets = {
+            {1, 2, "ITEM_IRON_NUGGET", 0, 0, TransportKind::Conveyor},
+            {3, 2, "ITEM_IRON_NUGGET", 0, 1, TransportKind::Conveyor},
+        };
+        FixedOutlineGrid grid(18, 14);
+        IOLineConfig io;
+        io.region = RegionMode::ValleyIV;
+        io.lengths[IOLineConfig::DIR_N] = 18;
+        io.lengths[IOLineConfig::DIR_W] = 14;
+
+        CompactorSA sa;
+        sa.config.useSimplifiedWireLength = simplified;
+        sa.config.initialTemp = 20.0f;
+        sa.config.coolingRate = 0.995f;
+        sa.init(nodes, nets, grid, &io);
+        sa.seedRng(777);
+        sa.start();
+        for (int step = 0; step < 30; ++step) {
+            sa.runBatch(1);
+            CHECK(sa.currentState.validateState(sa));
+        }
+    }
+    std::cout << "[PASS] testEnergyDeltaMatchesRecomputeReplay\n";
+}
+
 } // namespace
 
 int main() {
@@ -1495,6 +1667,11 @@ int main() {
     testIncrementalSAMetricsDifferential();
     testWolongZeroGapExteriorWaterAttachment();
     testDepotIOPoolSymmetryAndIncrementalEndpointRollback();
+    testEpsilonZeroConsistency();
+    testPortLimit32UniformRefusal();
+    testLPCommitRejectsInvalidCandidate();
+    testSingleThreadSeedDeterminismAndCheckpointResume();
+    testEnergyDeltaMatchesRecomputeReplay();
     std::cout << "All RouterTests passed.\n";
     return 0;
 }
