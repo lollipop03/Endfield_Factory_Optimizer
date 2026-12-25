@@ -276,8 +276,8 @@ struct LayoutDiagnostics {
     bool skipBothEndpointsChanged = false);
 
 /**
- * @brief Counts incident non-conduit nets on `nodeIdx` that retain at least one
- *        in-bounds, building-free exit cell (zero heap allocation).
+ * @brief Heuristic count of incident non-conduit nets on `nodeIdx` that retain at least one
+ *        in-bounds, building-free exit cell (ignores direct-attach and item-lock rules).
  *        When `incidentNets` is non-null, only those net indices are scanned.
  */
 [[nodiscard]] int countOpenPortExits(

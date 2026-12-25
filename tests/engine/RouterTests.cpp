@@ -1962,8 +1962,9 @@ void testExitAwareProposalInvariants() {
         const std::vector<int> emptyIncident;
         CHECK_EQ(OptimizerGeometry::countOpenPortExits(nodes, nets, 0, 20, 20, true, &emptyIncident), 0);
 
-        // Block every output exit cell of node 0 with splitters.
-        for (const auto& po : nodes[0].getWorldOutputs()) {
+        // Block every output exit cell of node 0 with splitters (copy ports before push_back may reallocate nodes).
+        const auto outs0 = nodes[0].getWorldOutputs();
+        for (const auto& po : outs0) {
             if (po.kind != TransportKind::Conveyor) continue;
             nodes.push_back(makeNode(10 + static_cast<int>(nodes.size()), "ITEM_LOG_SPLITTER", po.x + po.dx, po.y + po.dy, 0));
         }
