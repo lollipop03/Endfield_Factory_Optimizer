@@ -42,6 +42,12 @@ struct PortPairCache {
  */
 class CompactorSA {
 public:
+    enum class PortExitGuardMode : uint8_t {
+        Off = 0,
+        Reject,
+        Retry
+    };
+
     struct SAConfig {
         // Temperature parameters (float, used in SA acceptance formula)
         float initialTemp = 5.0f;
@@ -59,6 +65,7 @@ public:
         // Feature flags
         bool enableDynamicPorts = true;      // allow routing port swaps
         bool useSimplifiedWireLength = true; // Use simplified (origin-to-origin) wire length during SA
+        PortExitGuardMode portExitGuardMode = PortExitGuardMode::Off; // opt-in pre-routing placement guard
     };
 
     struct LayoutState {
@@ -241,7 +248,15 @@ public:
      */
     bool perturbLocal(ThreadState& state, float T, std::mt19937& localRng,
                       RouteCache* routeCacheOverride = nullptr,
-                      bool syncRoutingOut = true);
+                      bool syncRoutingOut = true,
+                      int portExitGuardRetry = 0);
+
+    [[nodiscard]] uint64_t portExitGuardRejections() const noexcept {
+        return portExitGuardRejections_.load(std::memory_order_relaxed);
+    }
+    [[nodiscard]] uint64_t portExitGuardRetriesUsed() const noexcept {
+        return portExitGuardRetriesUsed_.load(std::memory_order_relaxed);
+    }
 
     // --- Energy Components ---
     /** @brief Recomputes all energy components fully and refreshes tracked state. */
@@ -377,6 +392,8 @@ private:
     bool hasConduitNets_ = false;
 
     mutable PortPairCache portCache_;
+    std::atomic<uint64_t> portExitGuardRejections_{0};
+    std::atomic<uint64_t> portExitGuardRetriesUsed_{0};
     mutable RouteCache routeCache_;
     mutable RouterWorkspace sharedRouterWorkspace_;
     mutable std::mutex routeCacheMutex_;

@@ -6,15 +6,17 @@
  * evaluation: affected nets, A* expansions, Stage-3 fallbacks, and failure
  * reason taxonomy. Diagnostic only; does not modify production behavior.
  *
- * Usage: endfield_scale_bench <layout.json> <gridW> <gridH> [moves] [seed] [order] [commitEvery]
+ * Usage: endfield_scale_bench <layout.json> <gridW> <gridH> [moves] [seed] [order] [commitEvery] [guard]
  *        order: shortest (default), constrained, adaptive, incscarcity
  *        commitEvery: commit 1 of N moves (default 10); 0 = rollback every move (valid state stays intact)
+ *        guard: off (default) | reject (pre-filter candidate moves with placement exit guard)
  */
 
 #include "core/BlueprintParser.h"
 #include "core/FacilityNode.h"
 #include "core/GameData.h"
 #include "core/LogicNet.h"
+#include "optimizer/ConstraintGeometry.h"
 #include "optimizer/Router.h"
 
 #include <algorithm>
@@ -83,7 +85,7 @@ int main(int argc, char** argv) {
     if (argc < 4) {
         std::cerr << "Usage: " << argv[0]
                   << " <layout.json> <gridW> <gridH> [moves=500] [seed=12345]"
-                  << " [order=shortest|constrained|adaptive|incscarcity] [commitEvery=10]\n";
+                  << " [order=shortest|constrained|adaptive|incscarcity] [commitEvery=10] [guard=off|reject]\n";
         return 2;
     }
 
@@ -94,6 +96,8 @@ int main(int argc, char** argv) {
     const uint32_t seed = (argc >= 6) ? static_cast<uint32_t>(std::strtoul(argv[5], nullptr, 10)) : 12345u;
     const std::string orderName = (argc >= 7) ? argv[6] : "shortest";
     const int commitEvery = (argc >= 8) ? std::max(0, std::atoi(argv[7])) : 10;
+    const std::string guardMode = (argc >= 9) ? argv[8] : "off";
+    const bool guardEnabled = (guardMode == "reject");
 
     if (GameData::instance().getFacilityTypes().empty()) {
         std::cerr << "ERROR: GameData not loaded (run from repository root)\n";
@@ -110,7 +114,7 @@ int main(int argc, char** argv) {
     std::cout << "layout=" << layoutPath << " nodes=" << layout.nodes.size()
               << " nets=" << layout.nets.size() << " grid=" << gridW << "x" << gridH
               << " moves=" << moves << " seed=" << seed << " order=" << orderName
-              << " commitEvery=" << commitEvery << "\n";
+              << " commitEvery=" << commitEvery << " guard=" << guardMode << "\n";
 
     RouterOptions opts;
     opts.bendWeight = 10.0f;
@@ -160,6 +164,7 @@ int main(int argc, char** argv) {
     uint64_t unroutedSum = 0;
     uint64_t fallbackSteps = 0;
     uint64_t overlapSteps = 0;
+    uint64_t guardRejected = 0;
     std::array<uint64_t, kFailReasonCount> stepFailNonOverlap{};
     std::array<uint64_t, kFailReasonCount> stepFailOverlap{};
     std::array<uint64_t, kFailReasonCount> newFailNonOverlap{};
@@ -180,6 +185,16 @@ int main(int argc, char** argv) {
 
         const bool overlap = overlapsAnyOther(nodes, idx);
         if (overlap) ++overlapSteps;
+        if (guardEnabled && !overlap) {
+            const int changed[1] = {idx};
+            if (OptimizerGeometry::placementExitGuardRejects(
+                    nodes, nets, changed, &oldNode, 1, gridW, gridH,
+                    opts.enableDynamicPorts)) {
+                ++guardRejected;
+                nodes[static_cast<size_t>(idx)] = oldNode;
+                continue;
+            }
+        }
         const bool allowOnlineCap = overlap; // SA allows fallback when overlap==0/OOB==0
         const bool allowFallback = !overlap;
 
@@ -226,9 +241,11 @@ int main(int argc, char** argv) {
               << " | avg_affected=" << (moves > 0 ? static_cast<double>(affectedTotal) / moves : 0.0)
               << "/" << nets.size()
               << " | avg_expansions=" << (moves > 0 ? static_cast<double>(expansionsTotal) / moves : 0.0)
-              << "\n";
+              << " | guard_rejected=" << guardRejected << "\n";
     std::cout << "  full_fallbacks=" << inc.totalFullFallbacks()
-              << " (steps with fallback=" << fallbackSteps << ")"
+              << " (attempts=" << inc.totalFullFallbackAttempts()
+              << ", rejected=" << inc.totalFullFallbackRejections()
+              << ", steps with fallback=" << fallbackSteps << ")"
               << " | incremental_steps=" << inc.totalIncrementalSteps()
               << " | affected_total=" << inc.totalAffectedNetsRerouted()
               << "\n";

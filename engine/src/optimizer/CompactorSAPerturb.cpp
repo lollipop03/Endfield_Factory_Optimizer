@@ -596,6 +596,18 @@ bool CompactorSA::tryRigidClusterMove(ThreadState& state,
         ? calcSimplifiedWireLengthMapped(state.nodes, state.mappedNetIndices, state.mappedNetTransports)
         : calcWireLengthMapped(state.nodes, state.mappedNetIndices, state.mappedNetTransports, &state.portCache);
 
+    if (config.portExitGuardMode != PortExitGuardMode::Off && sameGridAsState &&
+        nextOverlap == 0 && nextOOB == 0) {
+        if (OptimizerGeometry::placementExitGuardRejects(
+                state.nodes, state.nets, cluster.data(), oldClusterNodes.data(),
+                static_cast<int>(cluster.size()), localGrid.width, localGrid.height,
+                config.enableDynamicPorts, /*skipBothEndpointsChanged=*/true)) {
+            portExitGuardRejections_.fetch_add(1, std::memory_order_relaxed);
+            restoreClusterNodes();
+            return false;
+        }
+    }
+
     const int nextPower = calcPowerPenaltyFast(state.nodes);
     const int nextIOLine = calcIOLinePenalty(state.nodes, state.nets, localGrid.width, localGrid.height);
 
@@ -753,7 +765,8 @@ void CompactorSA::runBatch(int stepsPerFrame) {
 
 bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localRng,
                                RouteCache* routeCacheOverride,
-                               bool syncRoutingOut) {
+                               bool syncRoutingOut,
+                               int portExitGuardRetry) {
     int gridW = -1;
     int gridH = -1;
     {
@@ -1064,6 +1077,31 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
         }
     } else if (hasGrid) {
         nextOOB = localGrid.calcOutOfBoundsPenalty(state.nodes, ioLineConfig);
+    }
+
+    if (config.portExitGuardMode != PortExitGuardMode::Off && sameGridAsState &&
+        nextOverlap == 0 && nextOOB == 0) {
+        const int changedIndices[2] = {idxA, idxB};
+        const FacilityNode oldPoses[2] = {oldNodeA, oldNodeB};
+        const int changedCount = (action == 0 && idxA != idxB) ? 2 : 1;
+        if (OptimizerGeometry::placementExitGuardRejects(
+                state.nodes, state.nets, changedIndices, oldPoses, changedCount,
+                localGrid.width, localGrid.height, config.enableDynamicPorts)) {
+            for (int k = 0; k < changedCount; ++k) {
+                state.nodes[changedIndices[k]] = oldPoses[k];
+            }
+            for (int k = 0; k < changedCount; ++k) {
+                invalidatePortCacheForNodeIdx(changedIndices[k]);
+                state.nodes[changedIndices[k]].invalidatePortCache();
+            }
+            portExitGuardRejections_.fetch_add(1, std::memory_order_relaxed);
+            if (config.portExitGuardMode == PortExitGuardMode::Retry && portExitGuardRetry < 2) {
+                portExitGuardRetriesUsed_.fetch_add(1, std::memory_order_relaxed);
+                return perturbLocal(state, T, localRng, routeCacheOverride, syncRoutingOut,
+                                    portExitGuardRetry + 1);
+            }
+            return false;
+        }
     }
 
     int nextWireLen = 0;
