@@ -275,4 +275,18 @@ struct LayoutDiagnostics {
     bool enableDynamicPorts,
     bool skipBothEndpointsChanged = false);
 
+/**
+ * @brief Counts incident non-conduit nets on `nodeIdx` that retain at least one
+ *        in-bounds, building-free exit cell (zero heap allocation).
+ *        When `incidentNets` is non-null, only those net indices are scanned.
+ */
+[[nodiscard]] int countOpenPortExits(
+    const std::vector<FacilityNode>& nodes,
+    const std::vector<LogicNet>& nets,
+    int nodeIdx,
+    int gridW,
+    int gridH,
+    bool enableDynamicPorts,
+    const std::vector<int>* incidentNets = nullptr);
+
 } // namespace OptimizerGeometry

@@ -46,6 +46,7 @@ struct Arguments {
     bool debugOutput = false;
     bool strict = true; // default-on; --allow-invalid opts out
     std::string portExitGuardMode = "off"; // off | reject | retry
+    bool enableExitAwareProposals = false;
     
     // MT-SA configuration
     int threads = 0;  // 0 = single-SA in headless mode, >0 = MT-SA with N threads

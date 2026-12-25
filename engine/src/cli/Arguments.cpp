@@ -89,6 +89,9 @@ Arguments parseArguments(int argc, char* argv[]) {
                 args.portExitGuardMode = "off";
             }
         }
+        else if (arg == "--exit-aware-proposals") {
+            args.enableExitAwareProposals = true;
+        }
         else if (arg == "--auto-shrink") {
             args.autoShrink = true;
         }
@@ -219,6 +222,7 @@ void printHelp() {
     std::cout << "  --strict                  Refuse to save a layout that violates a hard constraint (default; exit 2)\n";
     std::cout << "  --allow-invalid           Allow saving an invalid layout with exit 0 (opt-out)\n";
     std::cout << "  --port-exit-guard MODE    Pre-routing placement exit guard: off|reject|retry (default: off)\n";
+    std::cout << "  --exit-aware-proposals    Bias MOVE/ROTATE proposals toward overlap-free open-exit poses (default: off)\n";
     std::cout << "  --auto-shrink             Enable automatic grid shrinking (default)\n";
     std::cout << "  --no-auto-shrink          Disable automatic grid shrinking\n";
     std::cout << "  --enable-lp               Enable LP compaction during and after SA (default)\n";
