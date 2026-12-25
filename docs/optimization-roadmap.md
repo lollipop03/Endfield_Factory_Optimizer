@@ -1,6 +1,6 @@
 # Endfield Factory Optimizer — Optimization Roadmap
 
-**Last verified:** `cb3457c` (2026-12-25) · **Status:** Single canonical roadmap replacing the legacy dual plans.
+**Last verified:** `b55a89b` (2026-12-26) · **Status:** Single canonical roadmap replacing the legacy dual plans.
 **Evidence log:** Append-only benchmark and spike records live in [v100-spike-log.md](v100-spike-log.md).
 
 **Status badges:** `[SHIPPED @sha]` · `[PARTIAL @sha]` · `[OPEN]` · `[DEFERRED: gate]` · `[CUT: reason]`
@@ -105,10 +105,10 @@ Measured directly from `data/*.json` and committed benchmark layouts:
 | Remove hardcoded `ConstrainedFirst` from Stage-3 fallback; preserve MT `topologyCacheValid`; move-based `syncFromRoutesMove` avoiding duplicate copies on accepted fallback rollback | `[PARTIAL @3db11f2, @1f6072c]` | Router/SA (`IncrementalRouter.cpp`, `CompactorSA.h`) | Stage-3 & move-restore shipped; `incRouter.reset()` kept on `copyFrom` for safety |
 | Wire `enableAdaptiveExpansion` into `ScalingBenchmark`; add `RouterOptions` overload to `matchesConfig` | `[SHIPPED @3db11f2]` | Router/Bench (`Router.h`, `CompactorSAPerturb.cpp`, `ScalingBenchmark.cpp`) | Option reachable & measured (`-28.6%` overlap caps, `+4.8%` exp); stays opt-in |
 | Wire `RouteCache::getHitRate()` into `ScalingBenchmark` before funding any cache ladder | `[SHIPPED @3db11f2]` | Router/Bench (`ScalingBenchmark.cpp`) | `hit_rate=0.0556` (`6/108`) on `wuling_53` → **cache-ladder work cut** |
-| Seeded accepted-trajectory A/B: `portExitGuardMode` default promotion, exit-aware proposal generation, port-aligned warm start | `[PARTIAL @8e25b34]` | SA (`CompactorSA.h`, `CompactorSAPerturb.cpp`) | A/B complete ([v100-spike-log.md](v100-spike-log.md)): **`off` beats `reject`/`retry`**, stays default `Off`; proposal/warm-start open |
+| Seeded accepted-trajectory A/B: `portExitGuardMode` default promotion, exit-aware proposal generation, port-aligned warm start | `[PARTIAL @b55a89b]` | SA (`CompactorSA.h`, `CompactorSAPerturb.cpp`, `ConstraintGeometry.*`) | `portExitGuardMode` stays default `Off`; opt-in `--exit-aware-proposals` (`default false`) shipped (`v75` MT-4 `--auto-pylons` `1/3 → 3/3` valid, [v100-spike-log.md](v100-spike-log.md)); warm-start open |
 | Cooling-budget sweep (`~17,030`-step `minTemperature` stopping rule vs `V`/MT) | `[PARTIAL @8e25b34]` | Bench ([v100-spike-log.md](v100-spike-log.md)) | `v75` ST sweep (`0.9990/0.99935/0.9996`): `0.99935` wins (`1/3` vs `0/3`); MT-4 + `--auto-pylons` hits `3/3` valid |
 | Auto-shrink failure cooldown + unlock `routeAll` from `unique_lock(stateMutex_)` | `[SHIPPED @1f6072c]` | SA (`CompactorSA.h`, `CompactorSA.cpp`) | `v75` P50 wall-clock `-44%` ST (`13.1→7.3 s`), `-40%` MT-4 (`8.6→5.2 s`); cooldown unit-tested |
-| COW/batched MT push; cluster `Rotate90` on shipped BFS mover; overlapping-window LNS (6–16 nodes) & ILS/reheat | `[PARTIAL @1f6072c]` | SA/MT (`CompactorSAPerturb.cpp`, `CompactorSA.h`) | Cluster `Rotate90` & MT `copyFrom` topology cache preservation shipped; 30% conflict-bias + `maxStagnationReheats=2` tested & reverted ([v100-spike-log.md](v100-spike-log.md)) |
+| COW/batched MT push; cluster `Rotate90` on shipped BFS mover; overlapping-window LNS (6–16 nodes) & ILS/reheat | `[PARTIAL @1f6072c]` | SA/MT (`CompactorSAPerturb.cpp`, `CompactorSA.h`) | Cluster `Rotate90` & MT `copyFrom` topology cache preservation shipped; 30% conflict-bias + `maxStagnationReheats=2` and overlapping-window LNS (6–12 nodes) tested & reverted ([v100-spike-log.md](v100-spike-log.md)) |
 | LP route-reuse fast-path; axis-aware pylon pre-assignment; disable post-SA grid growth in `repairStarvation` | `[PARTIAL @8e25b34]` | LP/Pylons (`CompactorLP.cpp`, `CompactorLP1D.cpp`, `PylonManager.*`, `StateHelpers.cpp`) | Route-reuse, axis-aware pylon tie-break, and `allowGridExpand=false` shipped & tested; full incremental LP verdict open |
 
 ### Phase 3 — Later: Evidence-Gated Only
