@@ -184,6 +184,12 @@ bool evaluateAndAccept(const std::vector<FacilityNode>& candNodes,
         if (calcOverlapArea(outNodes) > 0) return false;
         if (calcPowerPenalty(outNodes, opts.ioLineConfig) > 0) return false;
         if (calcIOLinePenalty(outNodes, opts.ioLineConfig, &nets, w, h) > 0) return false;
+        if (best.routes.size() == nets.size() && w <= best.gridW && h <= best.gridH &&
+            areAllRoutesValid(best.routes, nets.size()) &&
+            Router::verifyRouting(outNodes, nets, best.routes, w, h, opts.enableDynamicPorts).valid) {
+            outRoutes = best.routes;
+            return true;
+        }
         ++routerCalls;
         outRoutes = Router::routeAll(outNodes, nets, w, h, opts.bendWeight, opts.enableDynamicPorts, nullptr, &workspace);
         return areAllRoutesValid(outRoutes, nets.size());

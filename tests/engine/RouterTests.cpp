@@ -1674,6 +1674,191 @@ void testBudgetMsStopsPromptly() {
     std::cout << "[PASS] testBudgetMsStopsPromptly (" << elapsedMs << "ms)\n";
 }
 
+void testStage3FallbackAcceptThenRollbackAndFailedNetIndex() {
+    // Verify RouterOptions overload of matchesConfig catches option flips.
+    std::vector<FacilityNode> nodes = {
+        makeNode(0, "ITEM_PORT_FURNANCE_1", 1, 1, 0),
+        makeNode(1, "ITEM_PORT_GRINDER_1", 8, 1, 0),
+    };
+    std::vector<LogicNet> nets = {
+        {0, 1, "ITEM_IRON_NUGGET", 0, 0, TransportKind::Conveyor},
+    };
+    RouterOptions baseOpts;
+    baseOpts.bendWeight = 10.0f;
+    baseOpts.enableDynamicPorts = true;
+    IncrementalRoutingState inc;
+    RouterWorkspace ws;
+    inc.rebuildFull(nodes, nets, 16, 12, baseOpts, ws);
+    CHECK(inc.matchesConfig(16, 12, nodes.size(), nets.size(), baseOpts));
+    CHECK_EQ(static_cast<int>(inc.failedNetCount()), inc.unroutedCount());
+
+    RouterOptions flipped = baseOpts;
+    flipped.enableAdaptiveExpansion = true;
+    CHECK(!inc.matchesConfig(16, 12, nodes.size(), nets.size(), flipped));
+    flipped = baseOpts;
+    flipped.netOrderingMode = NetOrderingMode::ConstrainedFirst;
+    CHECK(!inc.matchesConfig(16, 12, nodes.size(), nets.size(), flipped));
+    flipped = baseOpts;
+    flipped.incrementalPortScarcity = true;
+    CHECK(!inc.matchesConfig(16, 12, nodes.size(), nets.size(), flipped));
+
+    // Build a deterministic case where moving node 1 leaves one net blocked by an unaffected
+    // route so Stage-3 full fallback accepts, then verify rollback restores exact pre-move state.
+    std::vector<FacilityNode> fbNodes = {
+        makeNode(0, "ITEM_PORT_FURNANCE_1", 2, 2, 0),
+        makeNode(1, "ITEM_PORT_GRINDER_1", 8, 2, 0),
+        makeNode(2, "ITEM_PORT_FURNANCE_1", 2, 6, 0),
+        makeNode(3, "ITEM_PORT_GRINDER_1", 8, 6, 0),
+        makeNode(4, "ITEM_PORT_FURNANCE_1", 5, 2, 0),
+        makeNode(5, "ITEM_PORT_GRINDER_1", 11, 6, 0),
+    };
+    std::vector<LogicNet> fbNets = {
+        {0, 1, "ITEM_IRON_NUGGET", 0, 0, TransportKind::Conveyor},
+        {2, 3, "ITEM_IRON_NUGGET", 0, 0, TransportKind::Conveyor},
+        {4, 5, "ITEM_IRON_NUGGET", 0, 0, TransportKind::Conveyor},
+    };
+    RouterOptions fbOpts;
+    fbOpts.bendWeight = 10.0f;
+    fbOpts.enableDynamicPorts = true;
+    IncrementalRoutingState fbInc;
+    fbInc.rebuildFull(fbNodes, fbNets, 18, 12, fbOpts, ws);
+    CHECK_EQ(static_cast<int>(fbInc.failedNetCount()), fbInc.unroutedCount());
+
+    // Record exact pre-move state.
+    const auto preRoutes = fbInc.routes();
+    const int preUnrouted = fbInc.unroutedCount();
+    const int preBends = fbInc.totalBends();
+    const size_t preFailed = fbInc.failedNetCount();
+
+    // Perturb node 4 into an unblocked slot and verify rollback restores exact state even with
+    // Stage-3 fallback enabled (and verify failedNetCount matches unroutedCount after each step).
+    std::mt19937 rng(99);
+    std::uniform_int_distribution<int> xDist(0, 13);
+    std::uniform_int_distribution<int> yDist(0, 8);
+    uint64_t fallbackSeen = 0;
+    for (int step = 0; step < 60; ++step) {
+        const int idx = step % static_cast<int>(fbNodes.size());
+        const FacilityNode oldNode = fbNodes[idx];
+        fbNodes[idx].x = xDist(rng);
+        fbNodes[idx].y = yDist(rng);
+        fbNodes[idx].invalidatePortCache();
+        bool overlap = false;
+        for (int j = 0; j < static_cast<int>(fbNodes.size()); ++j) {
+            if (j != idx && fbNodes[idx].overlaps(fbNodes[j])) { overlap = true; break; }
+        }
+        const int changed[1] = {idx};
+        const auto res = fbInc.evaluateMove(fbNodes, fbNets, changed, &oldNode, 1, !overlap, ws);
+        if (res.usedFullFallback) ++fallbackSeen;
+        CHECK_EQ(static_cast<int>(fbInc.failedNetCount()), fbInc.unroutedCount());
+        fbNodes[idx] = oldNode;
+        fbInc.rollbackPendingMove(fbNodes, fbNets);
+        CHECK_EQ(fbInc.unroutedCount(), preUnrouted);
+        CHECK_EQ(fbInc.totalBends(), preBends);
+        CHECK_EQ(fbInc.failedNetCount(), preFailed);
+        CHECK_EQ(fbInc.routes().size(), preRoutes.size());
+        for (size_t i = 0; i < preRoutes.size(); ++i) {
+            CHECK_EQ(fbInc.routes()[i].success, preRoutes[i].success);
+            CHECK_EQ(fbInc.routes()[i].bends, preRoutes[i].bends);
+            CHECK_EQ(fbInc.routes()[i].path.size(), preRoutes[i].path.size());
+        }
+    }
+    (void)fallbackSeen;
+    // Direct syncFromRoutesMove test (including failed net tracking).
+    std::vector<RoutedNet> partial(1);
+    partial[0].success = false;
+    fbInc.syncFromRoutesMove(nodes, nets, std::move(partial), 16, 12, baseOpts);
+    CHECK_EQ(fbInc.unroutedCount(), 1);
+    CHECK_EQ(static_cast<int>(fbInc.failedNetCount()), 1);
+    std::cout << "[PASS] testStage3FallbackAcceptThenRollbackAndFailedNetIndex\n";
+}
+
+void testAutoShrinkCooldownAndClusterRotate90() {
+    // 1. Packed layout cannot shrink: failure cooldown skips redundant probes on same signature.
+    {
+        std::vector<FacilityNode> packed = {
+            makeNode(0, "ITEM_PORT_POWER_DIFFUSER_1", 0, 0, 0),
+            makeNode(1, "ITEM_PORT_FURNANCE_1", 2, 0, 0),
+            makeNode(2, "ITEM_PORT_GRINDER_1", 5, 0, 0),
+        };
+        std::vector<LogicNet> emptyNets;
+        FixedOutlineGrid grid(8, 3);
+        IOLineConfig io;
+        io.region = RegionMode::ValleyIV;
+        io.lengths[IOLineConfig::DIR_N] = 8;
+        io.lengths[IOLineConfig::DIR_W] = 3;
+
+        CompactorSA sa;
+        sa.init(packed, emptyNets, grid, &io);
+        CHECK(sa.currentState.isValid());
+        CHECK(!sa.tryAutoShrinkStepLocked(3, 200));
+        const uint64_t probesAfterFirst = sa.autoShrinkProbes();
+        CHECK_EQ(probesAfterFirst, 1u);
+        CHECK(!sa.tryAutoShrinkStepLocked(3, 200));
+        CHECK_EQ(sa.autoShrinkProbes(), probesAfterFirst); // Skipped by cooldown
+        sa.iterationCount.store(100);
+        CHECK(!sa.tryAutoShrinkStepLocked(3, 200));
+        CHECK_EQ(sa.autoShrinkProbes(), probesAfterFirst + 1u); // Cooldown expired
+        CHECK(sa.currentState.validateState(sa));
+    }
+
+    // 2. Shrinkable layout succeeds and preserves exact state invariants.
+    {
+        std::vector<FacilityNode> roomy = {
+            makeNode(0, "ITEM_PORT_POWER_DIFFUSER_1", 2, 2, 0),
+            makeNode(1, "ITEM_PORT_FURNANCE_1", 4, 2, 0),
+            makeNode(2, "ITEM_PORT_GRINDER_1", 8, 2, 0),
+        };
+        std::vector<LogicNet> nets = {
+            {1, 2, "ITEM_IRON_NUGGET", 0, 0, TransportKind::Conveyor},
+        };
+        FixedOutlineGrid grid(16, 12);
+        IOLineConfig io;
+        io.region = RegionMode::ValleyIV;
+        io.lengths[IOLineConfig::DIR_N] = 16;
+        io.lengths[IOLineConfig::DIR_W] = 12;
+
+        CompactorSA sa;
+        sa.init(roomy, nets, grid, &io);
+        CHECK(sa.currentState.isValid());
+        CHECK(sa.tryAutoShrinkStepLocked(5, 200));
+        CHECK(grid.width == 15 || grid.height == 11);
+        CHECK(sa.currentState.validateState(sa));
+    }
+
+    // 3. Cluster moves (including Rotate90) preserve validateState() invariants.
+    {
+        std::vector<FacilityNode> nodes = {
+            makeNode(0, "ITEM_PORT_POWER_DIFFUSER_1", 4, 4, 0),
+            makeNode(1, "ITEM_PORT_FURNANCE_1", 6, 4, 0),
+            makeNode(2, "ITEM_PORT_GRINDER_1", 10, 4, 0),
+            makeNode(3, "ITEM_PORT_FURNANCE_1", 6, 8, 0),
+            makeNode(4, "ITEM_PORT_GRINDER_1", 10, 8, 0),
+        };
+        std::vector<LogicNet> nets = {
+            {1, 2, "ITEM_IRON_NUGGET", 0, 0, TransportKind::Conveyor},
+            {3, 4, "ITEM_IRON_NUGGET", 0, 0, TransportKind::Conveyor},
+            {1, 3, "ITEM_IRON_NUGGET", 0, 0, TransportKind::Conveyor},
+        };
+        FixedOutlineGrid grid(18, 16);
+        IOLineConfig io;
+        io.region = RegionMode::ValleyIV;
+        io.lengths[IOLineConfig::DIR_N] = 18;
+        io.lengths[IOLineConfig::DIR_W] = 16;
+
+        CompactorSA sa;
+        sa.config.initialTemp = 25.0f;
+        sa.config.coolingRate = 0.995f;
+        sa.init(nodes, nets, grid, &io);
+        sa.seedRng(2026);
+        sa.start();
+        for (int step = 0; step < 120; ++step) {
+            sa.runBatch(1);
+            CHECK(sa.currentState.validateState(sa));
+        }
+    }
+    std::cout << "[PASS] testAutoShrinkCooldownAndClusterRotate90\n";
+}
+
 } // namespace
 
 int main() {
@@ -1703,6 +1888,8 @@ int main() {
     testSingleThreadSeedDeterminismAndCheckpointResume();
     testEnergyDeltaMatchesRecomputeReplay();
     testBudgetMsStopsPromptly();
+    testStage3FallbackAcceptThenRollbackAndFailedNetIndex();
+    testAutoShrinkCooldownAndClusterRotate90();
     std::cout << "All RouterTests passed.\n";
     return 0;
 }

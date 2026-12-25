@@ -653,12 +653,24 @@ bool compact1D(std::vector<FacilityNode>& nodes,
             if (!ft || ft->powerConsumption <= 0) continue;
 
             int bestPylon = -1;
+            int bestAxisPos = std::numeric_limits<int>::max();
+            int bestAxisDist = std::numeric_limits<int>::max();
             float bestDist = std::numeric_limits<float>::infinity();
             for (int p : pylonIndices) {
                 if (!isNodePoweredByPylon(nodes[i], nodes[p])) continue;
+                const int axisPos = isXAxis ? nodes[p].x : nodes[p].y;
+                const int axisDist = isXAxis
+                    ? std::max(0, std::max(nodes[p].x - (nodes[i].x + nodes[i].getW()),
+                                           nodes[i].x - (nodes[p].x + nodes[p].getW())))
+                    : std::max(0, std::max(nodes[p].y - (nodes[i].y + nodes[i].getH()),
+                                           nodes[i].y - (nodes[p].y + nodes[p].getH())));
                 const float dist = std::abs(nodes[i].centerX() - nodes[p].centerX()) +
                                    std::abs(nodes[i].centerY() - nodes[p].centerY());
-                if (dist < bestDist) {
+                if (axisPos < bestAxisPos ||
+                    (axisPos == bestAxisPos && axisDist < bestAxisDist) ||
+                    (axisPos == bestAxisPos && axisDist == bestAxisDist && dist < bestDist)) {
+                    bestAxisPos = axisPos;
+                    bestAxisDist = axisDist;
                     bestDist = dist;
                     bestPylon = p;
                 }
