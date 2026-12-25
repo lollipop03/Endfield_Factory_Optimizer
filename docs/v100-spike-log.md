@@ -177,3 +177,35 @@ Single-component `75` nodes / `85` nets sharing **one** `SP_SUB_HUB` (`0`), **on
   3. **`--auto-pylons` rescues tightly coupled `V≈75` under MT-4 without grid growth:** `3/3` valid, P50 area `3,078` (`allowGridExpand=false` in post-SA `repairStarvation`).
   4. **Cooling sweep:** `0.99935` remains best on `v75` ST (`1/3` vs `0/3` at `0.9990` and `0.9996`).
   5. **Note on ST `wuling_53` / `v75`:** ST plateaus early on these coupled layouts (`54×43` on all 3 `wuling_53` seeds; `unr=11,pwr=6` on all 3 `v75` seeds without `--auto-pylons`, though wire length varies per seed), whereas MT-4 escapes and shrinks reliably.
+
+---
+
+## Phase 3 — Falsified Conflict-Bias/ILS A/B, Pareto Frontier & E2 LP Gate (`2026-12-25`)
+
+- **Commit / Date:** `0682d3f` (uncommitted Step 1 prototype tested & reverted; Phase 3 deliverables shipped at `ed84b43`, `b57110b`), `2026-12-25`.
+- **Host:** `8` CPUs, `4,106,444,800` bytes (`~3.82 GiB`) RAM.
+- **Independent seeds:** `12345, 12346, 12347` (`3` trials per CLI config; `12345` for Pareto check).
+
+### Falsified Experiment: 30% Conflict-Node Move Bias + Bounded Stagnation Reheat (`maxStagnationReheats=2`, window=`1500`)
+
+| Case / Mode | Valid (vs `0682d3f`) | P50 / P95 ms (vs `0682d3f`) | P50 SA / Fin ms | P50 / P95 Area (vs `0682d3f`) | P50 Wire | P50 Bends | Per-seed outcome |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `wuling_53` ST | 3/3 (`3/3`) | 4,151 / 4,198 (`3,925 / 4,018`) | 4,050 / 63 | 2,322 / 2,430 (`2,322 / 2,322`) | 679 | 135 | `54×43` / `54×45` / `54×43` |
+| `wuling_53` MT-4 | 3/3 (`3/3`) | 1,051 / 1,143 (`1,409 / 1,547`) | 987 / 30 | 2,150 / 2,193 (`2,107 / 2,184`) | 609 | 90 | `50×43` / `51×43` / `50×36` |
+| `v75` ST | 0/3 (`0/3`) | 9,829 / 10,007 (`7,299 / 8,553`) | 9,736 / 28 | 3,135 / 3,135 (`3,135 / 3,135`) | 2,281 | 242 | `unr=11,pwr=6` ×3 |
+| `v75` ST `--auto-pylons` | 0/3 (`1/3`) | 9,705 / 10,013 (`8,606 / 9,275`) | 9,588 / 104 | 3,135 / 3,135 (`3,135 / 3,135`) | 2,281 | 240 | `unr=11,pwr=6` ×3 |
+| `v75` MT-4 | 1/3 (`1/3`) | 4,237 / 5,073 (`5,220 / 8,910`) | 4,171 / 31 | 3,135 / 3,135 (`3,135 / 3,135`) | 1,467 | 210 | `unr=11,pwr=6` ×2 / `ok(53×56)` |
+| `v75` MT-4 `--auto-pylons` | **2/3 (`3/3`)** | 5,064 / 6,493 (`5,577 / 5,579`) | 4,893 / 111 | 3,078 / 3,135 (`3,078 / 3,135`) | 1,480 | 204 | `ok(53×57)` / `ok(54×57)` / `unr=11,pwr=6` |
+
+- **Decision outcome:** **Reverted / killed.** `v75` ST regressed **`+34.7%`** wall-clock (`7,299 → 9,829 ms`), `v75` ST `--auto-pylons` dropped `1/3 → 0/3`, `wuling_53` ST P95 area worsened (`2,322 → 2,430`), and `v75` MT-4 `--auto-pylons` dropped `3/3 → 2/3` (MT-4 never runs ST `runBatch`, implicating the 30% conflict-node bias). Reverted cleanly rather than keeping unwired `=0` knobs.
+
+### Pareto Frontier Verification (`ed84b43`)
+
+- **Command:** `Endfield_Factory_Optimizer --headless --allow-invalid --input <wuling53.json> --output <out.json> --width 55 --height 46 --iterations 22000 --temp 70 --cooling 0.99935 --threads 4 --auto-shrink --enable-lp --enable-dynamic-ports --seed 12345`
+- **Observed output:** `Status: SUCCESS`, `Grid dimensions: 48x43`, `Wire Length: 622`, `Bends: 84`, `Phase timing: SA=1546ms, Finalize=41ms, Export=0ms`,
+  `Pareto frontier: 2 point(s) [48x43=2064/len=598/bends=87, 49x43=2107/len=588/bends=87]`.
+
+### E2 LP Wall-Clock Gate (`Interval-sweep compact1D`)
+
+- From `0682d3f` / `8e25b34` Phase 2 `Finalize` timings (upper bound on LP wall-clock share; percentages relative to SA+Finalize P50, `≤3.19%` vs total P50 wall): `v75` ST `17/7,252 ms (0.23%)`, `v75` MT-4 `21/5,080 ms (0.41%)`, `wuling_53` ST `41/3,877 ms (1.06%)`, `wuling_53` MT-4 `45/1,384 ms (3.25%)` (and `41/1,587 ms = 2.58%` on `ed84b43`).
+- **Decision outcome:** `0.2%–3.3%` is well below the `>10%` gate → **defer `Interval-sweep compact1D`**. `ortools` is not installed locally → keep **offline OR-Tools oracle** deferred.

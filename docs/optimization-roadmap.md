@@ -108,17 +108,17 @@ Measured directly from `data/*.json` and committed benchmark layouts:
 | Seeded accepted-trajectory A/B: `portExitGuardMode` default promotion, exit-aware proposal generation, port-aligned warm start | `[PARTIAL @8e25b34]` | SA (`CompactorSA.h`, `CompactorSAPerturb.cpp`) | A/B complete ([v100-spike-log.md](v100-spike-log.md)): **`off` beats `reject`/`retry`**, stays default `Off`; proposal/warm-start open |
 | Cooling-budget sweep (`~17,030`-step `minTemperature` stopping rule vs `V`/MT) | `[PARTIAL @8e25b34]` | Bench ([v100-spike-log.md](v100-spike-log.md)) | `v75` ST sweep (`0.9990/0.99935/0.9996`): `0.99935` wins (`1/3` vs `0/3`); MT-4 + `--auto-pylons` hits `3/3` valid |
 | Auto-shrink failure cooldown + unlock `routeAll` from `unique_lock(stateMutex_)` | `[SHIPPED @1f6072c]` | SA (`CompactorSA.h`, `CompactorSA.cpp`) | `v75` P50 wall-clock `-44%` ST (`13.1→7.3 s`), `-40%` MT-4 (`8.6→5.2 s`); cooldown unit-tested |
-| COW/batched MT push; cluster `Rotate90` on shipped BFS mover; overlapping-window LNS (6–16 nodes) & ILS/reheat | `[PARTIAL @1f6072c]` | SA/MT (`CompactorSAPerturb.cpp`, `CompactorSA.h`) | Cluster `Rotate90` & MT `copyFrom` topology cache preservation shipped; LNS/ILS/COW push open |
+| COW/batched MT push; cluster `Rotate90` on shipped BFS mover; overlapping-window LNS (6–16 nodes) & ILS/reheat | `[PARTIAL @1f6072c]` | SA/MT (`CompactorSAPerturb.cpp`, `CompactorSA.h`) | Cluster `Rotate90` & MT `copyFrom` topology cache preservation shipped; 30% conflict-bias + `maxStagnationReheats=2` tested & reverted ([v100-spike-log.md](v100-spike-log.md)) |
 | LP route-reuse fast-path; axis-aware pylon pre-assignment; disable post-SA grid growth in `repairStarvation` | `[PARTIAL @8e25b34]` | LP/Pylons (`CompactorLP.cpp`, `CompactorLP1D.cpp`, `PylonManager.*`, `StateHelpers.cpp`) | Route-reuse, axis-aware pylon tie-break, and `allowGridExpand=false` shipped & tested; full incremental LP verdict open |
 
 ### Phase 3 — Later: Evidence-Gated Only
 
 | Item | Badge | Gate |
 |---|---|---|
-| Pareto area-vs-routed-length exposure | `[DEFERRED: Phase 1 objective contract]` | Expose tradeoff after raw metrics are pinned |
-| Interval-sweep `compact1D` (drop `O(W·H)` grids at `CompactorLP1D.cpp:465-560`) | `[DEFERRED: E2 LP >10% wall]` | Only if E2 shows LP is material |
-| Offline OR-Tools oracle for pylon/IO/depot assignment (golden vectors only) | `[DEFERRED: E5]` | ≤60 s / ≤2 GB on 20-fac subproblem, ≥3% gain or rescue; never in `engine/`, CI-required, or WASM |
-| Optional local/remote refine service behind `OptimizerBackend` | `[DEFERRED: Phase 1 checkpoint/resume]` | Uses existing `web/src/engine/backend.ts` seam |
+| Pareto area-vs-routed-length exposure | `[SHIPPED @ed84b43]` | Bounded 16-pt frontier in `CompactorSA`, `StateHelpers`, CLI, WASM `getStateJson()`, `types.ts` ([v100-spike-log.md](v100-spike-log.md)) |
+| Interval-sweep `compact1D` (drop `O(W·H)` grids at `CompactorLP1D.cpp:465-560`) | `[DEFERRED: E2 LP 0.2-3.3% < 10% gate]` | Finalize (LP upper bound) is `0.2%–3.3%` wall-clock on `v75`/`wuling_53` ([v100-spike-log.md](v100-spike-log.md)) |
+| Offline OR-Tools oracle for pylon/IO/depot assignment (golden vectors only) | `[DEFERRED: E5 (ortools unavailable)]` | ≤60 s / ≤2 GB on 20-fac subproblem, ≥3% gain or rescue; never in `engine/`, CI-required, or WASM |
+| Optional local/remote refine service behind `OptimizerBackend` | `[PARTIAL @b57110b]` | Client-side `RemoteRefineClient` shipped behind `OptimizerBackend` (`web/src/engine/remoteRefine.ts`, `tests/web/remoteRefine.test.ts`); server endpoint external/optional |
 
 ---
 
