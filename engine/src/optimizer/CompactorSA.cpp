@@ -392,7 +392,10 @@ void CompactorSA::syncState(const std::vector<FacilityNode>& externalNodes,
     currentState.gridH = grid ? grid->height : -1;
 
     // Routing stats
-    if (!routedNets.empty()) {
+    if (config.epsilon <= 0) {
+        currentState.curUnrouted = 0;
+        currentState.curBends = 0;
+    } else if (!routedNets.empty()) {
         computeRouteMetrics(routedNets,
                             static_cast<int>(activeNets.size()),
                             currentState.curUnrouted,
@@ -510,6 +513,7 @@ bool CompactorSA::tryLPCompactionStep(bool allowShrinkGrid, int minGridSize, int
     int curIter = 0;
     uint64_t sig = 0;
     const IOLineConfig* snapIO = nullptr;
+    IOLineConfig snapIOVal;
     SAConfig snapCfg;
 
     {
@@ -552,6 +556,7 @@ bool CompactorSA::tryLPCompactionStep(bool allowShrinkGrid, int minGridSize, int
         snapGridW = grid->width;
         snapGridH = grid->height;
         snapIO = ioLineConfig;
+        if (ioLineConfig) snapIOVal = *ioLineConfig;
         snapCfg = config;
     }
 
@@ -592,6 +597,16 @@ bool CompactorSA::tryLPCompactionStep(bool allowShrinkGrid, int minGridSize, int
         }
     }
 
+    if (ioLineConfig != snapIO ||
+        (ioLineConfig &&
+         (ioLineConfig->region != snapIOVal.region ||
+          ioLineConfig->lengths != snapIOVal.lengths ||
+          ioLineConfig->waterSides != snapIOVal.waterSides ||
+          ioLineConfig->maxBusPorts != snapIOVal.maxBusPorts ||
+          ioLineConfig->maxBusSections != snapIOVal.maxBusSections))) {
+        return false; // IO/region configuration changed while LP ran; discard stale result.
+    }
+
     int newUnrouted = 0;
     int newBends = 0;
     computeRouteMetrics(lpRes.routes, static_cast<int>(snapNets.size()), newUnrouted, newBends);
@@ -601,17 +616,21 @@ bool CompactorSA::tryLPCompactionStep(bool allowShrinkGrid, int minGridSize, int
 
     portCache_.clear();
     const int newWireLen = calcActiveWireLength(snapNodes, snapNets);
-
-    // Recompute the hard-constraint penalties for the candidate instead of assuming the LP
-    // pre-checks proved them zero: the pre-checks run against the *candidate* grid box, while
-    // the committed state is scored against the new one. Zeroing here used to make isValid()
-    // true by construction and drop the terms from the energy.
+    const int newOverlap = OptimizerGeometry::calcOverlapArea(snapNodes);
+    const int newOOB = FixedOutlineGrid(lpRes.gridW, lpRes.gridH).calcOutOfBoundsPenalty(snapNodes, snapIO);
     const int newPowerPenalty = calcPowerPenalty(snapNodes);
     const int newIOLinePenalty = calcIOLinePenalty(snapNodes, snapNets, lpRes.gridW, lpRes.gridH);
-    const int64_t newEnergy = static_cast<int64_t>(config.alpha) * newWireLen +
-                              static_cast<int64_t>(config.zeta) * newBends +
-                              static_cast<int64_t>(config.theta) * newPowerPenalty +
-                              static_cast<int64_t>(config.iota) * newIOLinePenalty;
+    if (newOverlap != 0 || newOOB != 0 ||
+        (currentState.isValid() && (newPowerPenalty != 0 || newIOLinePenalty != 0))) {
+        return false;
+    }
+    const int64_t newEnergy = static_cast<int64_t>(snapCfg.alpha) * newWireLen +
+                              static_cast<int64_t>(snapCfg.beta) * newOverlap +
+                              static_cast<int64_t>(snapCfg.gamma) * newOOB +
+                              static_cast<int64_t>(snapCfg.epsilon) * newUnrouted +
+                              static_cast<int64_t>(snapCfg.zeta) * newBends +
+                              static_cast<int64_t>(snapCfg.theta) * newPowerPenalty +
+                              static_cast<int64_t>(snapCfg.iota) * newIOLinePenalty;
 
     const int curArea = grid->width * grid->height;
     const int newArea = lpRes.gridW * lpRes.gridH;
@@ -628,11 +647,11 @@ bool CompactorSA::tryLPCompactionStep(bool allowShrinkGrid, int minGridSize, int
     currentState.gridW = grid->width;
     currentState.gridH = grid->height;
     currentState.curWireLen = newWireLen;
-    currentState.curOverlap = 0;
-    currentState.curOOB = 0;
+    currentState.curOverlap = newOverlap;
+    currentState.curOOB = newOOB;
     currentState.curPowerPenalty = newPowerPenalty;
     currentState.curIOLinePenalty = newIOLinePenalty;
-    currentState.curUnrouted = 0;
+    currentState.curUnrouted = newUnrouted;
     currentState.curBends = newBends;
     currentState.energy = newEnergy;
 
@@ -758,7 +777,9 @@ bool CompactorSA::LayoutState::validateState(const CompactorSA& optimizer) const
     const int expectedPower = optimizer.calcPowerPenalty(nodes);
     const int expectedIO = optimizer.calcIOLinePenalty(nodes, activeNets, activeW, activeH);
 
-    int expectedUnrouted = static_cast<int>(activeNets.size());
+    int expectedUnrouted = (optimizer.config.epsilon > 0)
+        ? static_cast<int>(activeNets.size())
+        : 0;
     int expectedBends = 0;
     if (!activeNets.empty() && activeW > 0 && activeH > 0 && optimizer.config.epsilon > 0) {
         const auto ver = Router::verifyRouting(nodes, activeNets, routing, activeW, activeH,

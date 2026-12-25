@@ -207,6 +207,9 @@ public:
                             int regionOverride = -1,
                             const std::array<bool, 4>* waterSidesOverride = nullptr);
 
+    /** @brief Re-routes, commits dynamic ports, syncs metadata, and builds export layout. */
+    BlueprintParser::Layout buildExportLayout();
+
     /** @brief Re-routes, commits dynamic ports, syncs metadata, and writes layout JSON. */
     bool saveLayout(const std::string& path);
 
@@ -323,7 +326,6 @@ private:
                            int westIOOverride,
                            int regionOverride = -1,
                            const std::array<bool, 4>* waterSidesOverride = nullptr);
-    BlueprintParser::Layout buildExportLayout();
     void preparePylonsBeforeStart();
     void applyLPAndFinalize(FinishSummary& summary);
     void updateBestStatesFromCurrent(bool syncSamePlacement);
