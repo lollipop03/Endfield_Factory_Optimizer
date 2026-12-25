@@ -433,6 +433,8 @@ public:
     [[nodiscard]] uint64_t totalIncrementalSteps() const noexcept { return totalIncrementalSteps_; }
     [[nodiscard]] uint64_t totalAffectedNetsRerouted() const noexcept { return totalAffectedNetsRerouted_; }
     [[nodiscard]] uint64_t totalFullFallbacks() const noexcept { return totalFullFallbacks_; }
+    [[nodiscard]] uint64_t totalFullFallbackAttempts() const noexcept { return totalFullFallbackAttempts_; }
+    [[nodiscard]] uint64_t totalFullFallbackRejections() const noexcept { return totalFullFallbackRejections_; }
 
 private:
     struct NetMeta {
@@ -543,6 +545,8 @@ private:
     uint64_t totalIncrementalSteps_ = 0;
     uint64_t totalAffectedNetsRerouted_ = 0;
     uint64_t totalFullFallbacks_ = 0;
+    uint64_t totalFullFallbackAttempts_ = 0;
+    uint64_t totalFullFallbackRejections_ = 0;
 };
 
 /** @brief Global A* pathfinder for orthogonal conveyor belt routing. */

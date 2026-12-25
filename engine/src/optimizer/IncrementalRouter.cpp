@@ -1025,10 +1025,7 @@ IncrementalMoveResult IncrementalRoutingState::evaluateMove(const std::vector<Fa
         hasUnaffectedRouted && (unroutedCount_ >= preMoveUnrouted) &&
         maxAcceptableRoutingEnergy >= 0 &&
         (!trackRoutingBudget || minStage3Energy <= maxAcceptableRoutingEnergy)) {
-        fallbackBackupRoutes_ = routes_;
-        for (const auto& saved : undoSavedNets_) {
-            fallbackBackupRoutes_[saved.netIdx] = saved.route;
-        }
+        totalFullFallbackAttempts_++;
         RouterOptions fallbackOpts = options_;
         fallbackOpts.netOrderingMode = NetOrderingMode::ConstrainedFirst;
         auto fullRoutes = Router::routeAll(nodes, nets, gridW_, gridH_, fallbackOpts, nullptr, &workspace);
@@ -1039,6 +1036,12 @@ IncrementalMoveResult IncrementalRoutingState::evaluateMove(const std::vector<Fa
             else fullUnrouted++;
         }
         if (fullUnrouted < unroutedCount_ || (fullUnrouted == unroutedCount_ && fullBends < totalBends_)) {
+            // Only accepted fallback needs the full pre-move route snapshot for rollback; move
+            // paths instead of deep-copying all nets, then put saved affected routes back.
+            fallbackBackupRoutes_ = std::move(routes_);
+            for (auto& saved : undoSavedNets_) {
+                fallbackBackupRoutes_[saved.netIdx] = std::move(saved.route);
+            }
             std::vector<PendingNodeChange> savedChanges = std::move(pendingNodes_);
             syncFromRoutes(nodes, nets, fullRoutes, gridW_, gridH_, options_);
             pendingNodes_ = std::move(savedChanges);
@@ -1047,6 +1050,7 @@ IncrementalMoveResult IncrementalRoutingState::evaluateMove(const std::vector<Fa
             totalFullFallbacks_++;
             res.usedFullFallback = true;
         } else {
+            totalFullFallbackRejections_++;
             fallbackBackupRoutes_.clear();
         }
     }
@@ -1256,10 +1260,7 @@ IncrementalMoveResult IncrementalRoutingState::evaluateNetEndpointMove(
         hasUnaffectedRouted && (unroutedCount_ >= preMoveUnrouted) &&
         maxAcceptableRoutingEnergy >= 0 &&
         (!trackRoutingBudget || minStage3Energy <= maxAcceptableRoutingEnergy)) {
-        fallbackBackupRoutes_ = routes_;
-        for (const auto& saved : undoSavedNets_) {
-            fallbackBackupRoutes_[saved.netIdx] = saved.route;
-        }
+        totalFullFallbackAttempts_++;
         RouterOptions fallbackOpts = options_;
         fallbackOpts.netOrderingMode = NetOrderingMode::ConstrainedFirst;
         auto fullRoutes = Router::routeAll(nodes, nets, gridW_, gridH_, fallbackOpts, nullptr, &workspace);
@@ -1270,12 +1271,18 @@ IncrementalMoveResult IncrementalRoutingState::evaluateNetEndpointMove(
             else fullUnrouted++;
         }
         if (fullUnrouted < unroutedCount_ || (fullUnrouted == unroutedCount_ && fullBends < totalBends_)) {
+            // Accepted fallback snapshots exact pre-move routes before syncFromRoutes rebuilds state.
+            fallbackBackupRoutes_ = std::move(routes_);
+            for (auto& saved : undoSavedNets_) {
+                fallbackBackupRoutes_[saved.netIdx] = std::move(saved.route);
+            }
             syncFromRoutes(nodes, nets, fullRoutes, gridW_, gridH_, options_);
             pendingActive_ = true;
             pendingUsedFullFallback_ = true;
             totalFullFallbacks_++;
             res.usedFullFallback = true;
         } else {
+            totalFullFallbackRejections_++;
             fallbackBackupRoutes_.clear();
         }
     }
