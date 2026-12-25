@@ -152,6 +152,9 @@ async function handleCommand(cmd: WorkerCommand): Promise<unknown> {
       return { ok, state: readFullState(true) };
     }
     case 'exportLayoutJson': {
+      if (loopActive) {
+        throw new Error('Cannot export layout while optimization is running');
+      }
       return requireOptimizer().exportLayoutJson();
     }
     case 'addFacility': {

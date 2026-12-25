@@ -186,22 +186,22 @@ describe('domain/stateTransforms', () => {
     });
     expect(resolveThreadLimits(defaults, undefined)).toEqual({
       minThreads: 1,
-      maxThreads: 8,
+      maxThreads: 4,
       defaultThreads: 4,
     });
     expect(resolveThreadLimits(defaults, Number.NaN)).toEqual({
       minThreads: 1,
-      maxThreads: 8,
+      maxThreads: 4,
       defaultThreads: 4,
     });
     expect(resolveThreadLimits(defaults, 0)).toEqual({
       minThreads: 1,
-      maxThreads: 8,
+      maxThreads: 4,
       defaultThreads: 4,
     });
     expect(resolveThreadLimits(defaults, -2)).toEqual({
       minThreads: 1,
-      maxThreads: 8,
+      maxThreads: 4,
       defaultThreads: 4,
     });
   });

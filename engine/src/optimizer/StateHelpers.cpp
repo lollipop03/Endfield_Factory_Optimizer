@@ -297,6 +297,7 @@ OptimizerSession::~OptimizerSession() {
 void OptimizerSession::initEmpty(int width, int height) {
     stopAndJoin();
     runPylonsAdded_ = 0;
+    phase = "idle";
     nodes.clear();
     nets.clear();
     routedNets.clear();
@@ -455,6 +456,8 @@ void OptimizerSession::startSingleThread(const CompactorSA::SAConfig& cfg) {
     sa.temperature = cfg.initialTemp;
     preparePylonsBeforeStart();
     if (randomSeed >= 0) sa.seedRng(static_cast<uint32_t>(randomSeed));
+    runStartTime_ = std::chrono::steady_clock::now();
+    phase = "sa";
     sa.start();
     wasRunning_ = true;
 }
@@ -475,6 +478,8 @@ void OptimizerSession::startParallel(const CompactorSA::SAConfig& cfg, int threa
     preparePylonsBeforeStart();
 
     const int effectiveSteps = (maxIter > 0) ? maxIter : Defaults::DEFAULT_MT_MAX_ITERATIONS;
+    runStartTime_ = std::chrono::steady_clock::now();
+    phase = "sa";
     mtLaunched_.store(true, std::memory_order_release);
     wasRunning_ = true;
 
@@ -490,10 +495,40 @@ bool OptimizerSession::isParallelRunning() const noexcept {
     return mtLaunched_.load(std::memory_order_acquire) || mt.isRunning();
 }
 
+int OptimizerSession::progressPercent() const {
+    if (phase == "done") return 100;
+    if (phase == "finalize") return 99;
+    if (phase != "sa") return 0;
+    if (budgetMs > 0 && runStartTime_.time_since_epoch().count() > 0) {
+        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - runStartTime_).count();
+        return std::clamp(static_cast<int>(elapsed * 100 / budgetMs), 0, 99);
+    }
+    int expected = maxIterations;
+    if (expected <= 0) {
+        const double coolingSteps = std::log(static_cast<double>(sa.config.minTemperature) /
+                                             std::max(1e-6, static_cast<double>(sa.config.initialTemp)))
+                                  / std::log(std::min(0.999999, static_cast<double>(sa.config.coolingRate)));
+        expected = std::max(1, static_cast<int>(std::ceil(coolingSteps)));
+        if (isParallelRunning()) expected = std::min(expected, Defaults::DEFAULT_MT_MAX_ITERATIONS);
+    }
+    return std::clamp(static_cast<int>(static_cast<double>(sa.iterationCount.load()) * 100.0 / expected), 0, 99);
+}
+
 bool OptimizerSession::stepOptimization(int batchSteps, bool syncDisplayState) {
     bool shrunk = false;
 
+    const bool budgetExceeded =
+        budgetMs > 0 &&
+        runStartTime_.time_since_epoch().count() > 0 &&
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - runStartTime_).count() >= budgetMs;
+
     if (sa.isRunning) {
+        if (budgetExceeded) {
+            sa.stopAndRestoreBest();
+            return false;
+        }
         int steps = std::max(0, batchSteps);
         if (maxIterations > 0) {
             const int remaining = maxIterations - sa.iterationCount.load();
@@ -530,6 +565,10 @@ bool OptimizerSession::stepOptimization(int batchSteps, bool syncDisplayState) {
             }
         }
     } else if (isParallelRunning()) {
+        if (budgetExceeded) {
+            mt.stop();
+            return false;
+        }
         if (syncDisplayState) {
             sa.getLatestState(nodes, routedNets, &nets);
             routingDirty = false;
@@ -567,6 +606,7 @@ bool OptimizerSession::pollOptimizationFinished(FinishSummary* outSummary) {
 FinishSummary OptimizerSession::finishOptimization() {
     FinishSummary summary;
     wasRunning_ = false;
+    phase = "finalize";
 
     if (mtRunnerThread_.joinable()) {
         mtRunnerThread_.join();
@@ -595,6 +635,7 @@ FinishSummary OptimizerSession::finishOptimization() {
     }
 
     applyLPAndFinalize(summary);
+    phase = "done";
     return summary;
 }
 
@@ -772,6 +813,7 @@ void OptimizerSession::updateBestStatesFromCurrent(bool syncSamePlacement) {
 void OptimizerSession::stopOptimization() {
     wasRunning_ = false;
     runPylonsAdded_ = 0;
+    phase = "idle";
     stopAndJoin();
 
     if (sa.hasBestValidState()) {
@@ -807,6 +849,7 @@ bool OptimizerSession::applyBestValid() {
 
 void OptimizerSession::reset() {
     stopAndJoin();
+    phase = "idle";
     sa.reset();
     sa.getLatestState(nodes, routedNets, &nets);
     routingDirty = true;

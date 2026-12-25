@@ -7,6 +7,11 @@ import {
   checkPinnedPreserved,
   checkValleyIOLongSide,
   computeMedian,
+  computePercentile,
+  computeTightBBoxArea,
+  computeTotalBends,
+  computeTotalRoutedLength,
+  deriveTrialSeed,
   loadGameCatalog,
   resolveMinValidTrials,
   resolveModeThresholds,
@@ -23,6 +28,7 @@ function parseArgs(argv) {
   let threadsOverride = null;
   let trialsOverride = null;
   let seedOverride = null;
+  let benchmarkJsonPath = null;
   let timeScale = 1;
   let requiredOnly = false;
 
@@ -44,6 +50,8 @@ function parseArgs(argv) {
     } else if (argv[i] === '--seed' && argv[i + 1]) {
       const parsed = Number.parseInt(argv[++i], 10);
       if (!Number.isNaN(parsed) && parsed >= 0) seedOverride = parsed;
+    } else if (argv[i] === '--benchmark-json' && argv[i + 1]) {
+      benchmarkJsonPath = path.resolve(argv[++i]);
     } else if (argv[i] === '--time-scale' && argv[i + 1]) {
       const parsed = Number.parseFloat(argv[++i]);
       if (!Number.isNaN(parsed) && parsed > 0) timeScale = parsed;
@@ -51,7 +59,7 @@ function parseArgs(argv) {
       requiredOnly = true;
     }
   }
-  return { suitePath, cliPath, caseFilter, threadsOverride, trialsOverride, seedOverride, timeScale, requiredOnly };
+  return { suitePath, cliPath, caseFilter, threadsOverride, trialsOverride, seedOverride, benchmarkJsonPath, timeScale, requiredOnly };
 }
 
 function runCliCase(cliPath, tc, threads, timeLimitMs, seed) {
@@ -64,6 +72,7 @@ function runCliCase(cliPath, tc, threads, timeLimitMs, seed) {
 
     const cliArgs = [
       '--headless',
+      '--allow-invalid',
       '--input',
       inFile,
       '--output',
@@ -107,7 +116,7 @@ function runCliCase(cliPath, tc, threads, timeLimitMs, seed) {
 }
 
 function main() {
-  const { suitePath, cliPath, caseFilter, threadsOverride, trialsOverride, seedOverride, timeScale, requiredOnly } =
+  const { suitePath, cliPath, caseFilter, threadsOverride, trialsOverride, seedOverride, benchmarkJsonPath, timeScale, requiredOnly } =
     parseArgs(process.argv.slice(2));
   if (!fs.existsSync(cliPath)) {
     console.error(`Native CLI binary not found at: ${cliPath}`);
@@ -133,6 +142,7 @@ function main() {
   console.log(`Running ${selectedCases.length} native CLI scale case(s) on ${hostCpus} host CPU(s)...`);
 
   const rows = [];
+  const jsonResults = [];
   const timingByCase = new Map();
   let hardFailures = 0;
 
@@ -176,16 +186,20 @@ function main() {
       const trialRuns = [];
 
       for (let t = 0; t < trials; t++) {
-        const caseSeed = seedOverride ?? tc.options?.seed ?? -1;
+        const caseSeed = deriveTrialSeed(seedOverride ?? tc.options?.seed ?? -1, t);
         const run = runCliCase(cliPath, tc, threads, thresholds.timeLimitMs, caseSeed);
         if (!run.ok) {
           trialRuns.push({
             ok: false,
+            seed: caseSeed,
             elapsedMs: run.elapsedMs,
             isValid: false,
             gridW: 0,
             gridH: 0,
             area: Infinity,
+            tightBBoxArea: Infinity,
+            routedLength: 0,
+            bends: 0,
             areaOk: false,
             boxOk: false,
             timeOk: false,
@@ -205,6 +219,9 @@ function main() {
         const gridW = cur.gridWidth ?? 0;
         const gridH = cur.gridHeight ?? 0;
         const area = gridW * gridH;
+        const tightBBoxArea = computeTightBBoxArea(run.result.nodes);
+        const routedLength = computeTotalRoutedLength(routes);
+        const bends = computeTotalBends(routes);
         const areaOk = area > 0 && area <= thresholds.maxArea;
         const widthOk = thresholds.maxWidth === undefined || gridW <= thresholds.maxWidth;
         const heightOk = thresholds.maxHeight === undefined || gridH <= thresholds.maxHeight;
@@ -234,12 +251,16 @@ function main() {
 
         trialRuns.push({
           ok: true,
+          seed: caseSeed,
           elapsedMs: run.elapsedMs,
           isValid,
           pinOk: pinCheck.ok,
           gridW,
           gridH,
           area,
+          tightBBoxArea,
+          routedLength,
+          bends,
           areaOk,
           boxOk,
           timeOk,
@@ -346,6 +367,42 @@ function main() {
         worstArea: `${Number.isFinite(worstArea) ? worstArea : 'N/A'} <= ${thresholds.maxArea}`,
         status: statusText,
       });
+
+      const validAreas = validRuns.map((r) => r.area);
+      const allElapsed = trialRuns.map((r) => r.elapsedMs);
+      jsonResults.push({
+        name: tc.name,
+        required,
+        nodes: tc.layout.nodes.length,
+        nets: tc.layout.nets.length,
+        mode: modeLabel,
+        trials,
+        validCount,
+        validTrialRate: trials > 0 ? validCount / trials : 0,
+        passed,
+        seeds: trialRuns.map((r) => r.seed),
+        p50TimeMs: computePercentile(allElapsed, 50),
+        p95TimeMs: computePercentile(allElapsed, 95),
+        p50Area: validAreas.length > 0 ? computePercentile(validAreas, 50) : null,
+        p95Area: validAreas.length > 0 ? computePercentile(validAreas, 95) : null,
+        worstArea: Number.isFinite(worstArea) ? worstArea : null,
+        p50TightBBoxArea: validRuns.length > 0 ? computePercentile(validRuns.map((r) => r.tightBBoxArea), 50) : null,
+        p50RoutedLength: validRuns.length > 0 ? computePercentile(validRuns.map((r) => r.routedLength), 50) : null,
+        p50Bends: validRuns.length > 0 ? computePercentile(validRuns.map((r) => r.bends), 50) : null,
+        trialRuns: trialRuns.map((r) => ({
+          seed: r.seed,
+          ok: r.ok,
+          isValid: r.isValid,
+          elapsedMs: r.elapsedMs,
+          gridW: r.gridW,
+          gridH: r.gridH,
+          area: Number.isFinite(r.area) ? r.area : null,
+          tightBBoxArea: Number.isFinite(r.tightBBoxArea) ? r.tightBBoxArea : null,
+          routedLength: r.routedLength,
+          bends: r.bends,
+          reasons: r.reasons,
+        })),
+      });
     }
   }
 
@@ -371,6 +428,32 @@ function main() {
   if (summaryLines.length > 0) {
     console.log('\nST vs MT-SA comparison (median across trials):');
     for (const line of summaryLines) console.log(line);
+  }
+
+  if (benchmarkJsonPath) {
+    let commit = 'unknown';
+    try {
+      commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' }).trim();
+    } catch {
+      // ignore
+    }
+    fs.mkdirSync(path.dirname(benchmarkJsonPath), { recursive: true });
+    fs.writeFileSync(
+      benchmarkJsonPath,
+      JSON.stringify(
+        {
+          commit,
+          timestamp: new Date().toISOString(),
+          suite: path.relative(repoRoot, suitePath),
+          host: { cpus: hostCpus, totalMemBytes: os.totalmem() },
+          results: jsonResults,
+        },
+        null,
+        2,
+      ) + '\n',
+      'utf8',
+    );
+    console.log(`\nWrote benchmark JSON to ${benchmarkJsonPath}`);
   }
 
   if (hardFailures > 0) {

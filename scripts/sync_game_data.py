@@ -522,6 +522,160 @@ def sync_facility_images(facilities: list[dict[str, Any]]) -> tuple[int, int]:
     return from_enkad, from_calc
 
 
+def validate_graph_census(
+    facilities: list[dict[str, Any]],
+    items: list[dict[str, Any]],
+    recipes: list[dict[str, Any]],
+) -> None:
+    import sys
+    from collections import defaultdict
+
+    sys.setrecursionlimit(max(sys.getrecursionlimit(), 10000))
+
+    def tarjan_sccs(nodes: list[str], adj: dict[str, set[str]]) -> list[list[str]]:
+        idx_counter = [0]
+        indices: dict[str, int] = {}
+        lowlink: dict[str, int] = {}
+        on_stack: set[str] = set()
+        stack: list[str] = []
+        sccs: list[list[str]] = []
+
+        def dfs(v: str) -> None:
+            indices[v] = lowlink[v] = idx_counter[0]
+            idx_counter[0] += 1
+            stack.append(v)
+            on_stack.add(v)
+            for w in adj.get(v, ()):
+                if w not in indices:
+                    dfs(w)
+                    lowlink[v] = min(lowlink[v], lowlink[w])
+                elif w in on_stack:
+                    lowlink[v] = min(lowlink[v], indices[w])
+            if lowlink[v] == indices[v]:
+                comp: list[str] = []
+                while True:
+                    w = stack.pop()
+                    on_stack.remove(w)
+                    comp.append(w)
+                    if w == v:
+                        break
+                sccs.append(comp)
+
+        for v in nodes:
+            if v not in indices:
+                dfs(v)
+        return sccs
+
+    def bridges_and_aps(nodes: set[str], adj: dict[str, set[str]]) -> tuple[int, int]:
+        timer = [0]
+        disc: dict[str, int] = {}
+        low: dict[str, int] = {}
+        bridges = [0]
+        aps: set[str] = set()
+
+        def dfs(u: str, parent: str | None) -> None:
+            disc[u] = low[u] = timer[0]
+            timer[0] += 1
+            children = 0
+            for v in adj.get(u, ()):
+                if v == parent:
+                    continue
+                if v not in disc:
+                    children += 1
+                    dfs(v, u)
+                    low[u] = min(low[u], low[v])
+                    if low[v] > disc[u]:
+                        bridges[0] += 1
+                    if parent is not None and low[v] >= disc[u]:
+                        aps.add(u)
+                else:
+                    low[u] = min(low[u], disc[v])
+            if parent is None and children > 1:
+                aps.add(u)
+
+        for v in sorted(nodes):
+            if v not in disc:
+                dfs(v, None)
+        return bridges[0], len(aps)
+
+    assert len(items) == 210, f"Expected 210 items, got {len(items)}"
+    assert len(recipes) == 320, f"Expected 320 recipes, got {len(recipes)}"
+    assert len(facilities) == 50, f"Expected 50 facilities, got {len(facilities)}"
+    facs_with_recipes = {r["facilityId"] for r in recipes}
+    assert len(facs_with_recipes) == 19, f"Expected 19 facilities with recipes, got {len(facs_with_recipes)}"
+
+    max_in = max(len(f.get("conveyorInputPorts", [])) + len(f.get("waterPipeInputPorts", [])) for f in facilities)
+    max_out = max(len(f.get("conveyorOutputPorts", [])) + len(f.get("waterPipeOutputPorts", [])) for f in facilities)
+    max_total = max(
+        len(f.get("conveyorInputPorts", []))
+        + len(f.get("waterPipeInputPorts", []))
+        + len(f.get("conveyorOutputPorts", []))
+        + len(f.get("waterPipeOutputPorts", []))
+        for f in facilities
+    )
+    assert (max_in, max_out, max_total) == (14, 7, 20), f"Unexpected port maxima: {(max_in, max_out, max_total)}"
+
+    item_ids = [it["id"] for it in items]
+    item_adj: dict[str, set[str]] = defaultdict(set)
+    produced: set[str] = set()
+    consumed: set[str] = set()
+    producers: dict[str, list[str]] = defaultdict(list)
+    for r in recipes:
+        for o in r["outputs"]:
+            produced.add(o["itemId"])
+            producers[o["itemId"]].append(r["id"])
+        for inp in r["inputs"]:
+            consumed.add(inp["itemId"])
+            for o in r["outputs"]:
+                if inp["itemId"] != o["itemId"]:
+                    item_adj[inp["itemId"]].add(o["itemId"])
+
+    item_sccs = tarjan_sccs(item_ids, item_adj)
+    item_nt = sorted([len(c) for c in item_sccs if len(c) > 1], reverse=True)
+    assert len(item_sccs) == 84 and item_nt == [119] + [2] * 8, (
+        f"Unexpected item SCCs: total={len(item_sccs)}, nontrivial={item_nt}"
+    )
+
+    recipe_ids = [r["id"] for r in recipes]
+    recipe_adj: dict[str, set[str]] = defaultdict(set)
+    for r in recipes:
+        for inp in r["inputs"]:
+            for p in producers.get(inp["itemId"], ()):
+                recipe_adj[p].add(r["id"])
+    recipe_nt = sorted([len(c) for c in tarjan_sccs(recipe_ids, recipe_adj) if len(c) > 1], reverse=True)
+    assert recipe_nt == [218] + [2] * 8, f"Unexpected recipe SCCs: {recipe_nt}"
+
+    nodis = [r for r in recipes if r["facilityId"] != "ITEM_PORT_DISMANTLER_1"]
+    nodis_producers: dict[str, list[str]] = defaultdict(list)
+    for r in nodis:
+        for o in r["outputs"]:
+            nodis_producers[o["itemId"]].append(r["id"])
+    nodis_adj: dict[str, set[str]] = defaultdict(set)
+    for r in nodis:
+        for inp in r["inputs"]:
+            for p in nodis_producers.get(inp["itemId"], ()):
+                nodis_adj[p].add(r["id"])
+    nodis_nt = sorted([len(c) for c in tarjan_sccs([r["id"] for r in nodis], nodis_adj) if len(c) > 1], reverse=True)
+    assert nodis_nt == [49, 6] + [2] * 9, f"Unexpected non-dismantler recipe SCCs: {nodis_nt}"
+
+    mid_items = produced & consumed
+    assert len(mid_items) == 167, f"Expected 167 produced-and-consumed items, got {len(mid_items)}"
+    undir: dict[str, set[str]] = defaultdict(set)
+    edges: set[tuple[str, str]] = set()
+    for u, nbrs in item_adj.items():
+        if u not in mid_items:
+            continue
+        for v in nbrs:
+            if v in mid_items and u != v:
+                undir[u].add(v)
+                undir[v].add(u)
+                edges.add((u, v) if u < v else (v, u))
+    n_bridges, n_aps = bridges_and_aps(mid_items, undir)
+    assert (len(edges), n_bridges, n_aps) == (283, 19, 17), (
+        f"Unexpected induced 167-item graph: edges={len(edges)}, bridges={n_bridges}, aps={n_aps}"
+    )
+
+
 def validate_facility_images(facilities: list[dict[str, Any]]) -> int:
     missing: list[str] = []
     invalid: list[str] = []
@@ -542,6 +696,11 @@ def main() -> int:
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--check", action="store_true", help="Validate local data/*.json, data/lang/*.json, and images.")
     group.add_argument(
+        "--check-graph",
+        action="store_true",
+        help="Validate committed recipe/item graph SCC and port census invariants.",
+    )
+    group.add_argument(
         "--sync-lang",
         action="store_true",
         help="Fetch upstream translations into data/lang/*.json for the existing local data/*.json.",
@@ -552,6 +711,14 @@ def main() -> int:
         help="Fetch upstream facility PNG icons into web/public/images/facilities/.",
     )
     args = parser.parse_args()
+
+    if args.check_graph:
+        facilities = json.loads((DATA_DIR / "facilities.json").read_text(encoding="utf-8"))
+        items = json.loads((DATA_DIR / "items.json").read_text(encoding="utf-8"))
+        recipes = json.loads((DATA_DIR / "recipes.json").read_text(encoding="utf-8"))
+        validate_graph_census(facilities, items, recipes)
+        print("[OK] Validated graph census invariants (items=210, recipes=320, facilities=50/19)")
+        return 0
 
     if args.check:
         facilities = json.loads((DATA_DIR / "facilities.json").read_text(encoding="utf-8"))

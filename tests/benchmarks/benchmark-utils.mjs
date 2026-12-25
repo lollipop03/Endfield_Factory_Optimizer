@@ -19,6 +19,51 @@ export function computeMedian(values) {
 }
 
 /**
+ * Computes a nearest-rank percentile (e.g. p=50 or p=95) of a numeric array.
+ */
+export function computePercentile(values, p) {
+  if (!Array.isArray(values) || values.length === 0) return NaN;
+  const sorted = [...values].sort((a, b) => a - b);
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
+  return sorted[idx];
+}
+
+/**
+ * Derives an independent per-trial seed from a base seed (-1 keeps runs random).
+ */
+export function deriveTrialSeed(baseSeed, trialIdx) {
+  return baseSeed >= 0 ? baseSeed + trialIdx : -1;
+}
+
+/**
+ * Computes tight footprint bounding-box area across all facility nodes.
+ */
+export function computeTightBBoxArea(nodes) {
+  if (!Array.isArray(nodes) || nodes.length === 0) return 0;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const n of nodes) {
+    const w = n.rotation === 90 || n.rotation === 270 ? n.baseH : n.baseW;
+    const h = n.rotation === 90 || n.rotation === 270 ? n.baseW : n.baseH;
+    minX = Math.min(minX, n.x);
+    minY = Math.min(minY, n.y);
+    maxX = Math.max(maxX, n.x + w);
+    maxY = Math.max(maxY, n.y + h);
+  }
+  return Math.max(0, maxX - minX) * Math.max(0, maxY - minY);
+}
+
+export function computeTotalRoutedLength(routes) {
+  return (routes ?? []).reduce((sum, r) => sum + (r.success ? (r.length ?? 0) : 0), 0);
+}
+
+export function computeTotalBends(routes) {
+  return (routes ?? []).reduce((sum, r) => sum + (r.success ? (r.bends ?? 0) : 0), 0);
+}
+
+/**
  * Verifies that every Valley IV Depot Loader/Unloader sits along an enabled
  * North or West IO line with its long edge aligned to that boundary.
  */

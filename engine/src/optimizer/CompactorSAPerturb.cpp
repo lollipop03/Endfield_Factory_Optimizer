@@ -345,7 +345,7 @@ bool CompactorSA::tryDepotIOPoolMove(ThreadState& state,
             /*allowOnlineAStarCap=*/!allowFallback);
         nextUnrouted = incRes.unrouted;
         nextBends = incRes.bends;
-    } else if (hasGrid && !state.nets.empty()) {
+    } else if (config.epsilon > 0 && hasGrid && !state.nets.empty()) {
         if (routeCacheOverride != nullptr) {
             for (int k = 0; k < changedCount; ++k) {
                 routeCacheOverride->invalidateNet(changedNetIndices[k]);
@@ -640,7 +640,7 @@ bool CompactorSA::tryRigidClusterMove(ThreadState& state,
             /*allowOnlineAStarCap=*/!allowFallback);
         nextUnrouted = incRes.unrouted;
         nextBends = incRes.bends;
-    } else if (!state.nets.empty()) {
+    } else if (config.epsilon > 0 && !state.nets.empty()) {
         if (routeCacheOverride != nullptr) {
             for (int cIdx : cluster) {
                 for (int netIdx : state.nodeIdxToNets[cIdx]) {
@@ -796,7 +796,7 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
     RouterOptions routerOpts;
     routerOpts.bendWeight = static_cast<float>(config.zeta);
     routerOpts.enableDynamicPorts = config.enableDynamicPorts;
-    const bool useIncRouter = hasGrid && !state.nets.empty() && routeCacheOverride == nullptr;
+    const bool useIncRouter = hasGrid && !state.nets.empty() && routeCacheOverride == nullptr && config.epsilon > 0;
     if (useIncRouter && !state.incRouter.matchesConfig(localGrid.width, localGrid.height,
                                                        state.nodes.size(), state.nets.size(),
                                                        routerOpts.bendWeight,
@@ -1229,7 +1229,7 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
                                                          /*allowOnlineAStarCap=*/!allowFallback);
         nextUnrouted = incRes.unrouted;
         nextBends = incRes.bends;
-    } else if (hasGrid && !state.nets.empty()) {
+    } else if (config.epsilon > 0 && hasGrid && !state.nets.empty()) {
         std::vector<int> changedNodeIndices;
         changedNodeIndices.push_back(idxA);
         if (action == 0 && idxA != idxB) changedNodeIndices.push_back(idxB);

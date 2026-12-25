@@ -77,6 +77,9 @@ Arguments parseArguments(int argc, char* argv[]) {
         else if (arg == "--strict") {
             args.strict = true;
         }
+        else if (arg == "--allow-invalid") {
+            args.strict = false;
+        }
         else if (arg == "--port-exit-guard" && i + 1 < argc) {
             const std::string mode = argv[++i];
             if (mode == "off" || mode == "reject" || mode == "retry") {
@@ -131,6 +134,13 @@ Arguments parseArguments(int argc, char* argv[]) {
                 }
             } catch (const std::exception&) {
                 std::cerr << "WARNING: Invalid seed value, using random seed\n";
+            }
+        }
+        else if (arg == "--budget-ms" && i + 1 < argc) {
+            try {
+                args.budgetMs = std::max(0, std::stoi(argv[++i]));
+            } catch (const std::exception&) {
+                std::cerr << "WARNING: Invalid budget-ms value, using 0 (unlimited)\n";
             }
         }
         else if (arg == "--north-io" && i + 1 < argc) {
@@ -206,7 +216,8 @@ void printHelp() {
               << "] (default: " << COOLING_RATE << ")\n";
     std::cout << "  --width W                 Grid width (default: " << GRID_WIDTH << ")\n";
     std::cout << "  --height H                Grid height (default: " << GRID_HEIGHT << ")\n";
-    std::cout << "  --strict                  Refuse to save a layout that violates a hard constraint\n";
+    std::cout << "  --strict                  Refuse to save a layout that violates a hard constraint (exit 2)\n";
+    std::cout << "  --allow-invalid           Allow saving an invalid layout with exit 0 (default)\n";
     std::cout << "  --port-exit-guard MODE    Pre-routing placement exit guard: off|reject|retry (default: off)\n";
     std::cout << "  --auto-shrink             Enable automatic grid shrinking (default)\n";
     std::cout << "  --no-auto-shrink          Disable automatic grid shrinking\n";
@@ -219,6 +230,7 @@ void printHelp() {
     std::cout << "  --threads N               Use MT-SA with N threads (default: 0 = ST-SA in headless; GUI default: "
               << DEFAULT_GUI_THREADS << ")\n";
     std::cout << "  --seed N                  Deterministic ST-SA seed / MT worker base seed (default: random)\n";
+    std::cout << "  --budget-ms N             In-engine wall-clock SA budget in ms (default: 0 = unlimited)\n";
     std::cout << "  --north-io N              Set North IO line length [" << MIN_IO_LENGTH << ".." << MAX_IO_LENGTH
               << "] (overrides JSON)\n";
     std::cout << "  --west-io N               Set West IO line length [" << MIN_IO_LENGTH << ".." << MAX_IO_LENGTH

@@ -21,6 +21,7 @@ int run(const CLI::Arguments& args) {
     session.autoManagePylons = args.autoManagePylons;
     session.maxIterations = args.iterations;
     session.randomSeed = args.seed;
+    session.budgetMs = args.budgetMs;
 
     CompactorSA::SAConfig config;
     config.initialTemp = args.initialTemp;
@@ -48,6 +49,7 @@ int run(const CLI::Arguments& args) {
     std::cout << "Temperature: " << config.initialTemp << " (cooling: " << config.coolingRate << ")\n";
     std::cout << "Threads: " << (args.threads > 0 ? std::to_string(args.threads) + " (MT-SA)" : "1 (ST-SA)") << "\n";
     if (args.seed >= 0) std::cout << "Seed: " << args.seed << "\n";
+    if (args.budgetMs > 0) std::cout << "Budget: " << args.budgetMs << " ms\n";
     std::cout << "Auto-shrink: " << (session.autoShrink ? "enabled" : "disabled") << "\n";
     std::cout << "LP compaction: " << (session.enableLP ? "enabled" : "disabled") << "\n";
     std::cout << "Dynamic ports: " << (config.enableDynamicPorts ? "enabled" : "disabled") << "\n";
@@ -113,6 +115,7 @@ int run(const CLI::Arguments& args) {
         }
     };
 
+    const auto tSaStart = std::chrono::steady_clock::now();
     if (args.threads > 0) {
         std::cout << "Using MT-SA with " << args.threads << " threads\n";
         session.startParallel(config, args.threads, args.iterations);
@@ -129,7 +132,9 @@ int run(const CLI::Arguments& args) {
         }
     }
 
+    const auto tFinStart = std::chrono::steady_clock::now();
     const OptimizerHelpers::FinishSummary summary = session.finishOptimization();
+    const auto tFinEnd = std::chrono::steady_clock::now();
 
     std::cout << "\nOptimization complete!\n";
     std::cout << "Total iterations: " << session.sa.iterationCount.load() << "\n";
@@ -154,24 +159,42 @@ int run(const CLI::Arguments& args) {
                   << " added, -" << summary.pylonsRemoved << " removed\n";
     }
 
-    // Hard-constraint gate: a layout that violates power/IO/routing/overlap constraints must not
-    // be written as if it were a result. Without --strict the previous behaviour (save, print
-    // FAIL, exit 0) is preserved for scripts that post-process invalid layouts.
+    // Build exact export artifact first so --strict verifies what would actually be written
+    // (buildExportLayout refreshes routes, commits dynamic ports, and syncs optimizer metadata).
+    const auto tExpStart = std::chrono::steady_clock::now();
+    const BlueprintParser::Layout exportLayout = session.buildExportLayout();
+    const auto tExpEnd = std::chrono::steady_clock::now();
+    const auto saMs = std::chrono::duration_cast<std::chrono::milliseconds>(tFinStart - tSaStart).count();
+    const auto finalizeMs = std::chrono::duration_cast<std::chrono::milliseconds>(tFinEnd - tFinStart).count();
+    const auto exportMs = std::chrono::duration_cast<std::chrono::milliseconds>(tExpEnd - tExpStart).count();
+    std::cout << "  Phase timing: SA=" << saMs << "ms, Finalize=" << finalizeMs << "ms, Export=" << exportMs << "ms\n";
     const auto& st = session.sa.currentState;
-    if (args.strict && !st.isValid()) {
-        std::cerr << "Error: layout violates hard constraints (--strict); not saving "
-                  << args.outputFile << "\n";
-        std::cerr << "  Overlap: " << st.curOverlap << "\n";
-        std::cerr << "  Out of bounds: " << st.curOOB << "\n";
-        std::cerr << "  Unrouted nets: " << st.curUnrouted << " / " << session.nets.size() << "\n";
-        std::cerr << "  Unpowered penalty: " << st.curPowerPenalty << "\n";
-        std::cerr << "  IO Line penalty: " << st.curIOLinePenalty << "\n";
-        return 2;
+    if (args.strict) {
+        const auto ver = Router::verifyRouting(session.nodes, session.nets, session.routedNets,
+                                               session.grid.width, session.grid.height,
+                                               session.sa.config.enableDynamicPorts);
+        const bool stateOk = st.validateState(session.sa);
+        if (!st.isValid() || !ver.valid || !stateOk) {
+            std::cerr << "Error: exported layout violates hard constraints (--strict); not saving "
+                      << args.outputFile << "\n";
+            std::cerr << "  Overlap: " << st.curOverlap << "\n";
+            std::cerr << "  Out of bounds: " << st.curOOB << "\n";
+            std::cerr << "  Unrouted nets: " << st.curUnrouted << " / " << session.nets.size() << "\n";
+            std::cerr << "  Unpowered penalty: " << st.curPowerPenalty << "\n";
+            std::cerr << "  IO Line penalty: " << st.curIOLinePenalty << "\n";
+            if (!ver.valid) {
+                std::cerr << "  verifyRouting failed: " << ver.error << "\n";
+            }
+            if (!stateOk) {
+                std::cerr << "  validateState failed\n";
+            }
+            return 2;
+        }
     }
 
-    // Save result (also guarantees exact uncached route/port/metadata sync, matching GUI)
+    // Save exact verified artifact without re-mutating session state.
     std::cout << "\nSaving result to " << args.outputFile << "...\n";
-    if (!session.saveLayout(args.outputFile)) {
+    if (!BlueprintParser::saveLayout(exportLayout, args.outputFile)) {
         std::cerr << "Error: Failed to save output file: " << args.outputFile << "\n";
         return 1;
     }

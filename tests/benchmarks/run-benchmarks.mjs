@@ -8,6 +8,10 @@ import {
   checkPinnedPreserved,
   checkValleyIOLongSide,
   computeMedian,
+  computePercentile,
+  computeTotalBends,
+  computeTotalRoutedLength,
+  deriveTrialSeed,
   loadGameCatalog,
   resolveMinValidTrials,
   validateCaseRecipeIntegrity,
@@ -21,6 +25,8 @@ function parseArgs(argv) {
   let nativeCliPath = null;
   let caseFilter = null;
   let trialsOverride = null;
+  let seedOverride = null;
+  let benchmarkJsonPath = null;
   let timeScale = 1;
 
   for (let i = 0; i < argv.length; i++) {
@@ -33,15 +39,20 @@ function parseArgs(argv) {
     } else if (argv[i] === '--trials' && argv[i + 1]) {
       const parsed = Number.parseInt(argv[++i], 10);
       if (!Number.isNaN(parsed) && parsed >= 1) trialsOverride = parsed;
+    } else if (argv[i] === '--seed' && argv[i + 1]) {
+      const parsed = Number.parseInt(argv[++i], 10);
+      if (!Number.isNaN(parsed) && parsed >= 0) seedOverride = parsed;
+    } else if (argv[i] === '--benchmark-json' && argv[i + 1]) {
+      benchmarkJsonPath = path.resolve(argv[++i]);
     } else if (argv[i] === '--time-scale' && argv[i + 1]) {
       const parsed = Number.parseFloat(argv[++i]);
       if (!Number.isNaN(parsed) && parsed > 0) timeScale = parsed;
     }
   }
-  return { suitePath, nativeCliPath, caseFilter, trialsOverride, timeScale };
+  return { suitePath, nativeCliPath, caseFilter, trialsOverride, seedOverride, benchmarkJsonPath, timeScale };
 }
 
-function verifyNativeRoundTrip(nativeCliPath, exportedJson, caseName, inputNodes) {
+function verifyNativeRoundTrip(nativeCliPath, exportedJson, caseName, inputNodes, wasmArea) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `efo-bench-${caseName}-`));
   const inFile = path.join(tmpDir, 'wasm_out.json');
   const outFile = path.join(tmpDir, 'cli_out.json');
@@ -49,12 +60,17 @@ function verifyNativeRoundTrip(nativeCliPath, exportedJson, caseName, inputNodes
     fs.writeFileSync(inFile, exportedJson, 'utf8');
     execFileSync(
       nativeCliPath,
-      ['--headless', '--input', inFile, '--output', outFile, '--iterations', '100'],
+      ['--headless', '--allow-invalid', '--input', inFile, '--output', outFile, '--iterations', '100'],
       { cwd: repoRoot, stdio: 'pipe', timeout: 20000 },
     );
     const cliResult = JSON.parse(fs.readFileSync(outFile, 'utf8'));
-    const valid = Boolean(cliResult?.optimizerState?.currentState?.isValid);
+    const cur = cliResult?.optimizerState?.currentState ?? {};
+    const valid = Boolean(cur.isValid);
     if (!valid) return { ok: false, detail: 'CLI output invalid' };
+    const cliArea = (cur.gridWidth ?? 0) * (cur.gridHeight ?? 0);
+    if (wasmArea > 0 && cliArea > wasmArea) {
+      return { ok: false, detail: `CLI area ${cliArea} > WASM area ${wasmArea}` };
+    }
     const pinCheck = checkPinnedPreserved(inputNodes, cliResult.nodes);
     if (!pinCheck.ok) return { ok: false, detail: pinCheck.detail };
     return { ok: true, detail: 'OK' };
@@ -66,7 +82,7 @@ function verifyNativeRoundTrip(nativeCliPath, exportedJson, caseName, inputNodes
 }
 
 async function main() {
-  const { suitePath, nativeCliPath, caseFilter, trialsOverride, timeScale } = parseArgs(
+  const { suitePath, nativeCliPath, caseFilter, trialsOverride, seedOverride, benchmarkJsonPath, timeScale } = parseArgs(
     process.argv.slice(2),
   );
   const suite = JSON.parse(fs.readFileSync(suitePath, 'utf8'));
@@ -84,6 +100,7 @@ async function main() {
   const opt = new mod.WasmOptimizer();
 
   const rows = [];
+  const jsonResults = [];
   let failures = 0;
 
   try {
@@ -120,7 +137,8 @@ async function main() {
 
         // Restore initial grid dimensions (loadLayoutJson uses saved grid if present)
         opt.setGridDimensions(tc.initialGrid.width, tc.initialGrid.height, false);
-        opt.setOptionsJson(JSON.stringify(tc.options));
+        const caseSeed = deriveTrialSeed(seedOverride ?? tc.options?.seed ?? -1, t);
+        opt.setOptionsJson(JSON.stringify(caseSeed >= 0 ? { ...tc.options, seed: caseSeed } : tc.options));
 
         const startMs = performance.now();
         const deadlineMs = startMs + effectiveTimeLimitMs;
@@ -182,6 +200,7 @@ async function main() {
 
         const exportedJson = nativeCliPath ? opt.exportLayoutJson() : null;
         trialResults.push({
+          seed: caseSeed,
           elapsedMs,
           timedOut,
           iterations: stats.iteration,
@@ -190,6 +209,8 @@ async function main() {
           width: grid.width,
           height: grid.height,
           area,
+          routedLength: computeTotalRoutedLength(routedNets),
+          bends: computeTotalBends(routedNets),
           boxOk,
           timeOk,
           reasons,
@@ -256,6 +277,7 @@ async function main() {
           cliTrial.exportedJson,
           tc.name,
           tc.layout.nodes,
+          cliTrial.area,
         );
         cliOk = cliRes.ok;
         cliLabel = cliRes.ok ? 'PASS' : `FAIL (${cliRes.detail})`;
@@ -299,6 +321,21 @@ async function main() {
         cliCheck: cliLabel,
         status: passed ? 'PASS' : `FAIL: ${reasons.join('; ')}`,
       });
+      jsonResults.push({
+        name: tc.name,
+        trials,
+        validCount,
+        validTrialRate: trials > 0 ? validCount / trials : 0,
+        passed,
+        seeds: trialResults.map((r) => r.seed),
+        p50TimeMs: computePercentile(trialResults.map((r) => r.elapsedMs), 50),
+        p95TimeMs: computePercentile(trialResults.map((r) => r.elapsedMs), 95),
+        p50Area: computePercentile(trialResults.map((r) => r.area), 50),
+        p95Area: computePercentile(trialResults.map((r) => r.area), 95),
+        worstArea,
+        p50RoutedLength: computePercentile(trialResults.map((r) => r.routedLength), 50),
+        p50Bends: computePercentile(trialResults.map((r) => r.bends), 50),
+      });
     }
   } finally {
     opt.delete();
@@ -306,6 +343,25 @@ async function main() {
 
   console.log('\n=== Endfield WASM Optimization Benchmark Report ===');
   console.table(rows);
+
+  if (benchmarkJsonPath) {
+    fs.mkdirSync(path.dirname(benchmarkJsonPath), { recursive: true });
+    fs.writeFileSync(
+      benchmarkJsonPath,
+      JSON.stringify(
+        {
+          timestamp: new Date().toISOString(),
+          suite: path.relative(repoRoot, suitePath),
+          host: { cpus: os.cpus().length, totalMemBytes: os.totalmem() },
+          results: jsonResults,
+        },
+        null,
+        2,
+      ) + '\n',
+      'utf8',
+    );
+    console.log(`\nWrote benchmark JSON to ${benchmarkJsonPath}`);
+  }
 
   if (failures > 0) {
     console.error(`\nBenchmark FAILED: ${failures}/${rows.length} case(s) failed.`);

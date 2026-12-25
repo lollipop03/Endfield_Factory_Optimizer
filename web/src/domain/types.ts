@@ -154,6 +154,8 @@ export interface OptimizerOptions {
   enableDynamicPorts: boolean;
   autoManagePylons: boolean;
   maxIterations: number;
+  seed?: number;
+  budgetMs?: number;
 }
 
 export interface OptimizerStats {
@@ -185,6 +187,8 @@ export interface OptimizerStats {
   isOptimizing: boolean;
   canUndo: boolean;
   supportsParallel: boolean;
+  phase?: string;
+  progressPercent?: number;
 }
 
 export interface FinishSummary {

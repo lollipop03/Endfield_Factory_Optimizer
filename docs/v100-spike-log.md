@@ -83,3 +83,35 @@ Do **not** put forward-looking roadmaps or duplicate status tables here — link
 | E3 | Port / exit-guard / effort policy (accepted-trajectory seeded SA A/B) | Valid/success `≥` baseline `-1%`, bends `≤+5%`, length `≤+3%`, wall `≥20%` or expansions `≥30%` better | No gain without `>2%` route loss | **Partial** (rollback-only run only) |
 | E4 | Cluster extraction / boundary sensitivity on real presets | 2–5 clusters, cut `≤20%`, stitched valid `≥4/5`, area `≤+5%`, wall `≤0.67×` | Cut `>30%`, area `>+10%`, valid `<4/5` | **Open** |
 | E5 | Offline OR-Tools CP-SAT/MIP spike (pylon/IO/depot) | 20-fac `≤60 s / ≤2 GB`, `≥3%` gain or rescue | Otherwise drop | **Open** |
+
+---
+
+## E1-v75 — GUI Starter Presets & Tightly Coupled `V≈75` Falsification (`2026-12-25`)
+
+- **Commit / Date:** `1a92740` (engine Phase 0 fixes applied; before `c357b0d` phase-timing print), `2026-12-25`.
+- **Host:** `8` CPUs, `4,106,444,800` bytes (`~3.82 GiB`) RAM.
+- **Seeds:** `12345, 12346, 12347` (`3` independent trials per mode).
+- **Commands:**
+  ```bash
+  node tests/benchmarks/run-scale-benchmarks.mjs --suite tests/benchmarks/preset-cases.json --benchmark-json <out.json>
+  node tests/benchmarks/run-scale-benchmarks.mjs --suite tests/benchmarks/coupled-v75-case.json --benchmark-json <out.json>
+  ```
+
+### GUI Starter Preset Results (`tests/benchmarks/preset-cases.json`, `required: false`)
+
+| Case | Size | Mode | Valid | P50 / P95 ms | P50 / P95 Area | P50 TightBBox | P50 Len | P50 Bends |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| `preset_valley_starter` | 8n / 6e | ST | 3/3 (`1.0`) | 257 / 276 | 132 / 154 | 132 | 39 | 8 |
+| `preset_valley_dual_line` | 11n / 9e | ST | 3/3 (`1.0`) | 351 / 423 | 272 / 289 | 256 | 75 | 12 |
+| `preset_wolong_fluid` | 11n / 8e | ST | 3/3 (`1.0`) | 256 / 384 | 228 / 270 | 255 | 59 | 11 |
+
+### Tightly Coupled `V≈75` Results (`tests/benchmarks/coupled-v75-case.json`, `required: false`)
+
+Single-component `75` nodes / `85` nets sharing **one** `SP_SUB_HUB` (`0`), **one** Depot Bus (`1,2`), **one** exterior pump (`7`), and shared water splitter (`11→57`), `1`-row spacing, initial grid `55×57 = 3,135` cells (`maxArea=3,135`, `maxMedianArea=2,950`).
+
+| Mode | Valid | P50 / P95 ms | P50 / P95 Area | P50 TightBBox | P50 Len | P50 Bends | Failure reasons per seed (`12345 / 12346 / 12347`) |
+|---|---:|---:|---:|---:|---:|---:|---|
+| ST | `0/3` (`0.00`) | 13,099 / 18,235 | 3,135 / 3,135 | 3,135 | 2,159 | 237 | `unr=6,pwr=4` / `unr=0,pwr=7` / `unr=0,pwr=6` |
+| MT-4 | `1/3` (`0.33`) | 8,629 / 9,918 | 3,135 / 3,135 | 3,025 | 1,661 | 199 | `unr=1,pwr=2` / `valid (53×56=2,968)` / `unr=1,pwr=1` |
+
+- **Decision outcome:** **Unmodified engine FAILS tightly coupled `V≈75`** (`0/3` ST, `1/3` MT-4; zero ST shrinkage). The dominant failure is **`powerPenalty` (`pwr=1..7`)**, followed by residual **`unrouted` (`0..6`)** — confirming Phase 2 should prioritize pylon placement/coverage and coupled search/exit quality before negotiated congestion or multilevel hierarchy.
