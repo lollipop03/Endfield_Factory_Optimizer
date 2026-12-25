@@ -252,6 +252,17 @@ public:
         const auto snap = session_.sa.getStatsSnapshot();
         const auto diag = OptimizerGeometry::analyzeLayoutDiagnostics(
             session_.nodes, session_.grid.width, session_.grid.height, &session_.ioLineConfig, &session_.nets);
+        json paretoJson = json::array();
+        for (const auto& p : session_.sa.getParetoFrontier()) {
+            paretoJson.push_back({
+                {"gridW", p.gridW},
+                {"gridH", p.gridH},
+                {"area", p.area},
+                {"routedLength", p.routedLength},
+                {"bends", p.bends},
+                {"energy", p.energy}
+            });
+        }
         json out = {
             {"grid", {{"width", session_.grid.width}, {"height", session_.grid.height}}},
             {"ioLines", {
@@ -285,7 +296,8 @@ public:
                 {"invalidBusNodeIds", diag.invalidBusNodeIds},
                 {"invalidWaterNodeIds", diag.invalidWaterNodeIds},
                 {"invalidConduitNetIndices", diag.invalidConduitNetIndices}
-            }}
+            }},
+            {"paretoFrontier", std::move(paretoJson)}
         };
         return out.dump();
     }

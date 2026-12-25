@@ -186,6 +186,7 @@ void CompactorSA::init(const std::vector<FacilityNode>& nodes,
     lastLPAttemptSignature_ = 0;
     lastShrinkFailIter_ = -1000000;
     lastShrinkFailSig_ = 0;
+    paretoFrontier_.clear();
 }
 
 void CompactorSA::getLatestNodes(std::vector<FacilityNode>& outNodes) const {
@@ -235,6 +236,7 @@ void CompactorSA::prepareParallelRun() {
     lastLPAttemptSignature_ = 0;
     lastShrinkFailIter_ = -1000000;
     lastShrinkFailSig_ = 0;
+    paretoFrontier_.clear();
     refreshStateUnlocked();
     if (!pendingSnapshot_.empty()) {
         snapshotState = std::move(pendingSnapshot_);
@@ -314,6 +316,7 @@ void CompactorSA::reset() {
     lastLPAttemptSignature_ = 0;
     lastShrinkFailIter_ = -1000000;
     lastShrinkFailSig_ = 0;
+    paretoFrontier_.clear();
     
     rebuildNetIndicesUnlocked();
     refreshStateUnlocked();
@@ -341,6 +344,69 @@ void CompactorSA::restoreSnapshot() {
 bool CompactorSA::hasBestValidState() const {
     std::shared_lock<std::shared_mutex> lock(stateMutex_);
     return !bestValidState.nodes.empty() && bestValidState.isValid();
+}
+
+std::vector<CompactorSA::ParetoPoint> CompactorSA::getParetoFrontier() const {
+    std::shared_lock<std::shared_mutex> lock(stateMutex_);
+    return paretoFrontier_;
+}
+
+void CompactorSA::recordCurrentValidParetoPoint() {
+    std::unique_lock<std::shared_mutex> lock(stateMutex_);
+    recordParetoPointUnlocked(currentState);
+}
+
+void CompactorSA::recordParetoPointUnlocked(const LayoutState& candidate) {
+    if (!candidate.isValid() || candidate.gridW <= 0 || candidate.gridH <= 0) {
+        return;
+    }
+    constexpr size_t kMaxParetoPoints = 16;
+
+    ParetoPoint pt;
+    pt.gridW = candidate.gridW;
+    pt.gridH = candidate.gridH;
+    pt.area = candidate.gridW * candidate.gridH;
+    pt.bends = candidate.curBends;
+    pt.energy = candidate.energy;
+    for (const auto& r : candidate.routing) {
+        if (r.success) pt.routedLength += r.length;
+    }
+
+    for (const auto& e : paretoFrontier_) {
+        if (e.area <= pt.area && e.routedLength <= pt.routedLength &&
+            (e.area < pt.area || e.routedLength < pt.routedLength ||
+             e.bends < pt.bends || (e.bends == pt.bends && e.energy <= pt.energy))) {
+            return;
+        }
+    }
+
+    paretoFrontier_.erase(
+        std::remove_if(paretoFrontier_.begin(), paretoFrontier_.end(),
+                       [&](const ParetoPoint& e) {
+                           return pt.area <= e.area && pt.routedLength <= e.routedLength &&
+                                  (pt.area < e.area || pt.routedLength < e.routedLength ||
+                                   pt.bends < e.bends || (pt.bends == e.bends && pt.energy < e.energy));
+                       }),
+        paretoFrontier_.end());
+    paretoFrontier_.push_back(pt);
+    std::sort(paretoFrontier_.begin(), paretoFrontier_.end(),
+              [](const ParetoPoint& a, const ParetoPoint& b) {
+                  if (a.area != b.area) return a.area < b.area;
+                  return a.routedLength < b.routedLength;
+              });
+
+    while (paretoFrontier_.size() > kMaxParetoPoints) {
+        size_t dropIdx = 1;
+        int minGap = std::numeric_limits<int>::max();
+        for (size_t i = 1; i + 1 < paretoFrontier_.size(); ++i) {
+            const int gap = paretoFrontier_[i + 1].area - paretoFrontier_[i - 1].area;
+            if (gap < minGap) {
+                minGap = gap;
+                dropIdx = i;
+            }
+        }
+        paretoFrontier_.erase(paretoFrontier_.begin() + static_cast<ptrdiff_t>(dropIdx));
+    }
 }
 
 void CompactorSA::syncState(const std::vector<FacilityNode>& externalNodes,
@@ -452,6 +518,7 @@ void CompactorSA::updateBestStatesUnlocked(const LayoutState& candidate) {
         if (updateValid) {
             bestValidState = candidate;
         }
+        recordParetoPointUnlocked(candidate);
     }
 }
 

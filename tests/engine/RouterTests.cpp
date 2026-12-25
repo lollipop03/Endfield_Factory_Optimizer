@@ -1859,6 +1859,39 @@ void testAutoShrinkCooldownAndClusterRotate90() {
     std::cout << "[PASS] testAutoShrinkCooldownAndClusterRotate90\n";
 }
 
+void testParetoFrontierNonDominance() {
+    OptimizerHelpers::OptimizerSession session;
+    session.initEmpty(18, 14);
+    session.ioLineConfig.region = RegionMode::ValleyIV;
+    session.ioLineConfig.lengths[IOLineConfig::DIR_N] = 18;
+    session.ioLineConfig.lengths[IOLineConfig::DIR_W] = 14;
+    session.addFacility("ITEM_PORT_POWER_DIFFUSER_1", 2, 2);
+    const int src1 = session.addFacility("ITEM_PORT_FURNANCE_1", 4, 2);
+    const int dst1 = session.addFacility("ITEM_PORT_GRINDER_1", 10, 2);
+    const int src2 = session.addFacility("ITEM_PORT_FURNANCE_1", 4, 7);
+    const int dst2 = session.addFacility("ITEM_PORT_GRINDER_1", 10, 7);
+    session.addConnection(src1, 0, dst1, 0);
+    session.addConnection(src2, 0, dst2, 0);
+    session.maxIterations = 120;
+    session.randomSeed = 12345;
+    session.autoShrink = true;
+    session.enableLP = true;
+    session.startSingleThread(session.sa.config);
+    while (session.isOptimizing()) {
+        session.stepOptimization(20, false);
+    }
+    session.finishOptimization();
+
+    const auto frontier = session.sa.getParetoFrontier();
+    CHECK(!frontier.empty());
+    CHECK(frontier.size() <= 16u);
+    for (size_t i = 0; i + 1 < frontier.size(); ++i) {
+        CHECK(frontier[i].area < frontier[i + 1].area);
+        CHECK(frontier[i].routedLength > frontier[i + 1].routedLength);
+    }
+    std::cout << "[PASS] testParetoFrontierNonDominance (" << frontier.size() << " pts)\n";
+}
+
 } // namespace
 
 int main() {
@@ -1890,6 +1923,7 @@ int main() {
     testBudgetMsStopsPromptly();
     testStage3FallbackAcceptThenRollbackAndFailedNetIndex();
     testAutoShrinkCooldownAndClusterRotate90();
+    testParetoFrontierNonDominance();
     std::cout << "All RouterTests passed.\n";
     return 0;
 }

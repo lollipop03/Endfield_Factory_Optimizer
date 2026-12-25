@@ -787,6 +787,7 @@ void OptimizerSession::applyLPAndFinalize(FinishSummary& summary) {
     } else {
         updateBestStatesFromCurrent(/*syncSamePlacement=*/true);
     }
+    sa.recordCurrentValidParetoPoint();
 }
 
 void OptimizerSession::updateBestStatesFromCurrent(bool syncSamePlacement) {

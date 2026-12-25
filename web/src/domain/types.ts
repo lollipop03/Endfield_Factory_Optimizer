@@ -214,6 +214,15 @@ export interface LayoutDiagnostics {
   invalidConduitNetIndices: number[];
 }
 
+export interface ParetoPoint {
+  gridW: number;
+  gridH: number;
+  area: number;
+  routedLength: number;
+  bends: number;
+  energy: number;
+}
+
 export interface SessionState {
   grid: { width: number; height: number };
   ioLines: IOLineConfig;
@@ -223,6 +232,7 @@ export interface SessionState {
   options: OptimizerOptions;
   stats: OptimizerStats;
   diagnostics?: LayoutDiagnostics;
+  paretoFrontier?: ParetoPoint[];
 }
 
 /** Live-frame update emitted at ~25 Hz during active SA with poses, nets, routing, and stats. */

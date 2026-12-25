@@ -68,6 +68,15 @@ public:
         PortExitGuardMode portExitGuardMode = PortExitGuardMode::Off; // opt-in pre-routing placement guard
     };
 
+    struct ParetoPoint {
+        int gridW = 0;
+        int gridH = 0;
+        int area = 0;
+        int routedLength = 0;
+        int bends = 0;
+        int64_t energy = 0;
+    };
+
     struct LayoutState {
         std::vector<FacilityNode> nodes;
         std::vector<LogicNet> nets;      // Per-state net topology (tracks Depot IO pool reassignments)
@@ -227,6 +236,10 @@ public:
 
     /** @brief Checks if a valid bestValidState exists. */
     [[nodiscard]] bool hasBestValidState() const;
+    /** @brief Returns bounded non-dominated (area, routedLength) valid solutions seen during optimization. */
+    [[nodiscard]] std::vector<ParetoPoint> getParetoFrontier() const;
+    /** @brief Records currentState into the Pareto frontier if valid (thread-safe). */
+    void recordCurrentValidParetoPoint();
 
     /** @brief Synchronizes the internal state with external nodes, routing, and optional updated nets. */
     void syncState(const std::vector<FacilityNode>& externalNodes,
@@ -384,6 +397,7 @@ private:
     void rebuildStaticNodeMetaUnlocked();
     void refreshStateUnlocked();
     void updateBestStatesUnlocked(const LayoutState& candidate);
+    void recordParetoPointUnlocked(const LayoutState& candidate);
     [[nodiscard]] bool isNodePoweredFast(const FacilityNode& node,
                                            const std::vector<FacilityNode>& nodes) const noexcept;
     [[nodiscard]] int calcPowerPenaltyFast(const std::vector<FacilityNode>& nodes) const noexcept;
@@ -431,4 +445,5 @@ private:
     uint64_t lastLPAttemptSignature_ = 0;
     int lastShrinkFailIter_ = -1000000;
     uint64_t lastShrinkFailSig_ = 0;
+    std::vector<ParetoPoint> paretoFrontier_;
 };

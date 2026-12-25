@@ -218,6 +218,17 @@ int run(const CLI::Arguments& args) {
     std::cout << "  Unpowered penalty: " << st.curPowerPenalty << "\n";
     std::cout << "  IO Line penalty: " << st.curIOLinePenalty << "\n";
     std::cout << "  Grid dimensions: " << session.grid.width << "x" << session.grid.height << "\n";
+    const auto frontier = session.sa.getParetoFrontier();
+    if (!frontier.empty()) {
+        std::cout << "  Pareto frontier: " << frontier.size() << " point(s) [";
+        for (size_t i = 0; i < frontier.size(); ++i) {
+            if (i > 0) std::cout << ", ";
+            const auto& p = frontier[i];
+            std::cout << p.gridW << "x" << p.gridH << "=" << p.area
+                      << "/len=" << p.routedLength << "/bends=" << p.bends;
+        }
+        std::cout << "]\n";
+    }
 
     std::cout << "\nDone!\n";
     return 0;
