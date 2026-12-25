@@ -1865,7 +1865,7 @@ void testParetoFrontierNonDominance() {
     session.ioLineConfig.region = RegionMode::ValleyIV;
     session.ioLineConfig.lengths[IOLineConfig::DIR_N] = 18;
     session.ioLineConfig.lengths[IOLineConfig::DIR_W] = 14;
-    session.addFacility("ITEM_PORT_POWER_DIFFUSER_1", 2, 2);
+    session.addFacility("ITEM_PORT_POWER_DIFFUSER_1", 7, 5);
     const int src1 = session.addFacility("ITEM_PORT_FURNANCE_1", 4, 2);
     const int dst1 = session.addFacility("ITEM_PORT_GRINDER_1", 10, 2);
     const int src2 = session.addFacility("ITEM_PORT_FURNANCE_1", 4, 7);
