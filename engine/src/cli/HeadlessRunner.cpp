@@ -159,7 +159,7 @@ int run(const CLI::Arguments& args) {
                   << " added, -" << summary.pylonsRemoved << " removed\n";
     }
 
-    // Build exact export artifact first so --strict verifies what would actually be written
+    // Build exact export artifact first so the strict export gate verifies what would actually be written
     // (buildExportLayout refreshes routes, commits dynamic ports, and syncs optimizer metadata).
     const auto tExpStart = std::chrono::steady_clock::now();
     const BlueprintParser::Layout exportLayout = session.buildExportLayout();
@@ -175,8 +175,8 @@ int run(const CLI::Arguments& args) {
                                                session.sa.config.enableDynamicPorts);
         const bool stateOk = st.validateState(session.sa);
         if (!st.isValid() || !ver.valid || !stateOk) {
-            std::cerr << "Error: exported layout violates hard constraints (--strict); not saving "
-                      << args.outputFile << "\n";
+            std::cerr << "Error: exported layout violates hard constraints; not saving "
+                      << args.outputFile << " (pass --allow-invalid to save anyway)\n";
             std::cerr << "  Overlap: " << st.curOverlap << "\n";
             std::cerr << "  Out of bounds: " << st.curOOB << "\n";
             std::cerr << "  Unrouted nets: " << st.curUnrouted << " / " << session.nets.size() << "\n";

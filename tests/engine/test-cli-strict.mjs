@@ -32,7 +32,21 @@ try {
   const allowOut = path.join(tmpDir, 'allow_out.json');
   fs.writeFileSync(invalidIn, JSON.stringify(invalidLayout), 'utf8');
 
-  // 1) --strict must exit 2 and refuse to write output file.
+  // 1) Default (no strict flag) must exit 2 and refuse to write output file.
+  let defaultExit = 0;
+  try {
+    execFileSync(
+      cliPath,
+      ['--headless', '--input', invalidIn, '--output', strictOut, '--width', '12', '--height', '12', '--iterations', '10', '--no-auto-shrink', '--disable-lp'],
+      { cwd: repoRoot, stdio: 'pipe', timeout: 15000 },
+    );
+  } catch (err) {
+    defaultExit = err?.status ?? -1;
+  }
+  assert.equal(defaultExit, 2, `expected exit 2 by default, got ${defaultExit}`);
+  assert.equal(fs.existsSync(strictOut), false, 'default strict mode must not write invalid output file');
+
+  // 1b) Explicit --strict alias must also exit 2 and refuse to write output file.
   let strictExit = 0;
   try {
     execFileSync(
@@ -54,7 +68,7 @@ try {
   );
   assert.equal(fs.existsSync(allowOut), true, '--allow-invalid must write output file');
 
-  // 3) Valid layout with --strict --seed 12345 twice must exit 0 and match byte-identically.
+  // 3) Valid layout with default strict and --seed 12345 twice must exit 0 and match byte-identically.
   const validLayout = {
     nodes: [
       { id: 0, typeId: 'ITEM_PORT_POWER_DIFFUSER_1', baseW: 2, baseH: 2, x: 2, y: 2, rotation: 0, recipeId: '' },
@@ -69,7 +83,7 @@ try {
   fs.writeFileSync(validIn, JSON.stringify(validLayout), 'utf8');
 
   const detArgs = (outFile) => [
-    '--headless', '--strict', '--seed', '12345',
+    '--headless', '--seed', '12345',
     '--input', validIn, '--output', outFile,
     '--width', '12', '--height', '12', '--iterations', '50',
   ];
@@ -78,10 +92,10 @@ try {
   assert.equal(
     fs.readFileSync(detOut1, 'utf8'),
     fs.readFileSync(detOut2, 'utf8'),
-    'seeded ST --strict runs must produce byte-identical output',
+    'seeded ST default-strict runs must produce byte-identical output',
   );
 
-  console.log('[OK] CLI --strict / --allow-invalid / ST --seed determinism checks passed');
+  console.log('[OK] CLI default --strict / alias / --allow-invalid / ST --seed determinism checks passed');
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }
