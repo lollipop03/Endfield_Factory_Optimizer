@@ -117,7 +117,9 @@ json statsToJson(const CompactorSA::StatsSnapshot& snap,
         {"isParallelRunning", session.isParallelRunning()},
         {"isOptimizing", session.isOptimizing()},
         {"canUndo", !session.sa.snapshotState.empty()},
-        {"supportsParallel", OptimizerSession::supportsParallel()}
+        {"supportsParallel", OptimizerSession::supportsParallel()},
+        {"phase", session.phase},
+        {"progressPercent", session.progressPercent()}
     };
 }
 
@@ -446,6 +448,9 @@ public:
             if (j.contains("seed")) {
                 const int seed = j["seed"].get<int>();
                 session_.randomSeed = (seed < 0) ? -1 : seed;
+            }
+            if (j.contains("budgetMs")) {
+                session_.budgetMs = std::max(0, j["budgetMs"].get<int>());
             }
             return true;
         } catch (...) {

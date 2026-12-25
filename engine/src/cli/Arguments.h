@@ -51,6 +51,7 @@ struct Arguments {
     int threads = 0;  // 0 = single-SA in headless mode, >0 = MT-SA with N threads
     bool threadsSpecified = false;
     int seed = -1;    // -1 = random; >=0 = deterministic ST-SA seed / MT worker base seed
+    int budgetMs = 0; // 0 = unlimited; >0 = in-engine wall-clock SA budget (ms)
     
     // IO Line & Region configuration (overrides JSON)
     int northIO = -1;        // -1: use JSON, >=0: length [0..80]
@@ -80,6 +81,7 @@ struct Arguments {
         gridWidth = std::clamp(gridWidth, FixedOutlineGrid::MIN_DIMENSION, FixedOutlineGrid::MAX_DIMENSION);
         gridHeight = std::clamp(gridHeight, FixedOutlineGrid::MIN_DIMENSION, FixedOutlineGrid::MAX_DIMENSION);
         threads = std::max(0, threads);
+        budgetMs = std::max(0, budgetMs);
         if (northIO >= 0) {
             northIO = std::clamp(northIO,
                                  OptimizerHelpers::Defaults::MIN_IO_LENGTH,

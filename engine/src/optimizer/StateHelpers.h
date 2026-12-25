@@ -8,6 +8,7 @@
 #include "core/IOLineConfig.h"
 #include "core/LogicNet.h"
 #include <atomic>
+#include <chrono>
 #include <string>
 #include <thread>
 #include <vector>
@@ -169,6 +170,8 @@ public:
     int threadCount = Defaults::DEFAULT_GUI_THREADS;
     int maxIterations = Defaults::DEFAULT_ITERATIONS;
     int randomSeed = -1;  // -1 = random; >=0 = deterministic ST seed / MT worker base seed
+    int budgetMs = 0;     // 0 = unlimited; >0 = in-engine wall-clock SA budget (ms)
+    std::string phase = "idle"; // idle | sa | finalize | done
 
     OptimizerSession();
     ~OptimizerSession();
@@ -284,6 +287,7 @@ public:
     [[nodiscard]] bool isSingleThreadRunning() const noexcept { return sa.isRunning; }
     [[nodiscard]] bool isParallelRunning() const noexcept;
     [[nodiscard]] bool isOptimizing() const noexcept { return isSingleThreadRunning() || isParallelRunning(); }
+    [[nodiscard]] int progressPercent() const;
 
     /**
      * @brief Advances active ST-SA by up to batchSteps and performs auto-shrink for ST-SA / MT-SA.
@@ -334,6 +338,7 @@ private:
     std::atomic<bool> mtLaunched_{false};
     bool wasRunning_ = false;
     int runPylonsAdded_ = 0;
+    std::chrono::steady_clock::time_point runStartTime_{};
 };
 
 } // namespace OptimizerHelpers

@@ -1644,6 +1644,36 @@ void testEnergyDeltaMatchesRecomputeReplay() {
     std::cout << "[PASS] testEnergyDeltaMatchesRecomputeReplay\n";
 }
 
+void testBudgetMsStopsPromptly() {
+    OptimizerHelpers::OptimizerSession session;
+    session.initEmpty(16, 14);
+    session.ioLineConfig.region = RegionMode::ValleyIV;
+    session.ioLineConfig.lengths[IOLineConfig::DIR_N] = 16;
+    session.ioLineConfig.lengths[IOLineConfig::DIR_W] = 14;
+    session.addFacility("ITEM_PORT_POWER_DIFFUSER_1", 2, 2);
+    const int src = session.addFacility("ITEM_PORT_FURNANCE_1", 5, 2);
+    const int dst = session.addFacility("ITEM_PORT_GRINDER_1", 10, 2);
+    session.addConnection(src, 0, dst, 0);
+    session.maxIterations = 200000;
+    session.randomSeed = 12345;
+    session.budgetMs = 20;
+    CHECK_EQ(session.phase, std::string("idle"));
+    CHECK_EQ(session.progressPercent(), 0);
+    session.startSingleThread(session.sa.config);
+    CHECK_EQ(session.phase, std::string("sa"));
+    const auto t0 = std::chrono::steady_clock::now();
+    while (session.isOptimizing()) {
+        session.stepOptimization(10, false);
+    }
+    const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - t0).count();
+    CHECK(elapsedMs < 2000);
+    session.finishOptimization();
+    CHECK_EQ(session.phase, std::string("done"));
+    CHECK_EQ(session.progressPercent(), 100);
+    std::cout << "[PASS] testBudgetMsStopsPromptly (" << elapsedMs << "ms)\n";
+}
+
 } // namespace
 
 int main() {
@@ -1672,6 +1702,7 @@ int main() {
     testLPCommitRejectsInvalidCandidate();
     testSingleThreadSeedDeterminismAndCheckpointResume();
     testEnergyDeltaMatchesRecomputeReplay();
+    testBudgetMsStopsPromptly();
     std::cout << "All RouterTests passed.\n";
     return 0;
 }
