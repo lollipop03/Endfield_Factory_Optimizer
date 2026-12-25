@@ -44,7 +44,7 @@ struct Arguments {
     bool enableDynamicPorts = OptimizerHelpers::Defaults::ENABLE_DYNAMIC_PORTS;
     bool autoManagePylons = OptimizerHelpers::Defaults::AUTO_MANAGE_PYLONS;
     bool debugOutput = false;
-    bool strict = false;
+    bool strict = true; // default-on; --allow-invalid opts out
     std::string portExitGuardMode = "off"; // off | reject | retry
     
     // MT-SA configuration
