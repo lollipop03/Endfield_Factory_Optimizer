@@ -235,6 +235,26 @@ void IncrementalRoutingState::initTopology(const std::vector<FacilityNode>& node
     for (const auto& n : nodes) {
         applyBuildingDelta(n, +1, nullptr, nullptr);
     }
+    failedNets_.clear();
+    failedNetPos_.assign(nets.size(), -1);
+}
+
+void IncrementalRoutingState::markFailedNet(int netIdx) noexcept {
+    if (netIdx < 0 || netIdx >= static_cast<int>(failedNetPos_.size())) return;
+    if (failedNetPos_[netIdx] != -1) return;
+    failedNetPos_[netIdx] = static_cast<int>(failedNets_.size());
+    failedNets_.push_back(netIdx);
+}
+
+void IncrementalRoutingState::unmarkFailedNet(int netIdx) noexcept {
+    if (netIdx < 0 || netIdx >= static_cast<int>(failedNetPos_.size())) return;
+    const int pos = failedNetPos_[netIdx];
+    if (pos == -1) return;
+    const int last = failedNets_.back();
+    failedNets_[pos] = last;
+    failedNetPos_[last] = pos;
+    failedNets_.pop_back();
+    failedNetPos_[netIdx] = -1;
 }
 
 void IncrementalRoutingState::applyBuildingDelta(const FacilityNode& node, int delta,
@@ -299,6 +319,7 @@ void IncrementalRoutingState::commitRouteToGrid(int netIdx) {
 
     if (!r.success) {
         r.intersections = 0;
+        markFailedNet(netIdx);
         return;
     }
 
@@ -389,6 +410,7 @@ void IncrementalRoutingState::commitRouteToGrid(int netIdx) {
         }
     }
 
+    unmarkFailedNet(netIdx);
     unroutedCount_--;
     totalBends_ += r.bends;
 }
@@ -471,6 +493,7 @@ void IncrementalRoutingState::uncommitRouteFromGrid(int netIdx) {
     r.success = false;
     r.intersections = 0;
     netMeta_[netIdx] = NetMeta{};
+    markFailedNet(netIdx);
 }
 
 bool IncrementalRoutingState::routeSingleNet(int netIdx,
@@ -748,6 +771,25 @@ bool IncrementalRoutingState::routeSingleNet(int netIdx,
     return false;
 }
 
+void IncrementalRoutingState::finalizeSyncedRoutes(const std::vector<LogicNet>& nets) {
+    unroutedCount_ = static_cast<int>(nets.size());
+    totalBends_ = 0;
+    for (size_t i = 0; i < nets.size(); ++i) {
+        routes_[i].netIdx = static_cast<int>(i);
+        routes_[i].transport = nets[i].transport;
+        if (routes_[i].success) {
+            commitRouteToGrid(static_cast<int>(i));
+        } else {
+            markFailedNet(static_cast<int>(i));
+            netMeta_[i].failKind = RouteFailReason::Unknown;
+            if (routes_[i].failReason == RouteFailReason::None) {
+                routes_[i].failReason = RouteFailReason::Unknown;
+            }
+        }
+    }
+    initialized_ = true;
+}
+
 void IncrementalRoutingState::syncFromRoutes(const std::vector<FacilityNode>& nodes,
                                              const std::vector<LogicNet>& nets,
                                              const std::vector<RoutedNet>& existingRoutes,
@@ -755,31 +797,23 @@ void IncrementalRoutingState::syncFromRoutes(const std::vector<FacilityNode>& no
                                              const RouterOptions& options) {
     initTopology(nodes, nets, gridW, gridH, options);
     routes_.resize(nets.size());
-    unroutedCount_ = static_cast<int>(nets.size());
-    totalBends_ = 0;
-
     for (size_t i = 0; i < nets.size(); ++i) {
-        if (i < existingRoutes.size()) {
-            routes_[i] = existingRoutes[i];
-            routes_[i].netIdx = static_cast<int>(i);
-            routes_[i].transport = nets[i].transport;
-            if (routes_[i].success) {
-                commitRouteToGrid(static_cast<int>(i));
-            } else {
-                netMeta_[i].failKind = RouteFailReason::Unknown;
-                if (routes_[i].failReason == RouteFailReason::None) {
-                    routes_[i].failReason = RouteFailReason::Unknown;
-                }
-            }
-        } else {
-            routes_[i] = RoutedNet{};
-            routes_[i].netIdx = static_cast<int>(i);
-            routes_[i].transport = nets[i].transport;
-            routes_[i].failReason = RouteFailReason::Unknown;
-            netMeta_[i].failKind = RouteFailReason::Unknown;
-        }
+        routes_[i] = (i < existingRoutes.size()) ? existingRoutes[i] : RoutedNet{};
     }
-    initialized_ = true;
+    finalizeSyncedRoutes(nets);
+}
+
+void IncrementalRoutingState::syncFromRoutesMove(const std::vector<FacilityNode>& nodes,
+                                                 const std::vector<LogicNet>& nets,
+                                                 std::vector<RoutedNet>&& existingRoutes,
+                                                 int gridW, int gridH,
+                                                 const RouterOptions& options) {
+    initTopology(nodes, nets, gridW, gridH, options);
+    routes_.resize(nets.size());
+    for (size_t i = 0; i < nets.size(); ++i) {
+        routes_[i] = (i < existingRoutes.size()) ? std::move(existingRoutes[i]) : RoutedNet{};
+    }
+    finalizeSyncedRoutes(nets);
 }
 
 void IncrementalRoutingState::rebuildFull(const std::vector<FacilityNode>& nodes,
@@ -788,7 +822,7 @@ void IncrementalRoutingState::rebuildFull(const std::vector<FacilityNode>& nodes
                                           const RouterOptions& options,
                                           RouterWorkspace& workspace) {
     auto fresh = Router::routeAll(nodes, nets, gridW, gridH, options, nullptr, &workspace);
-    syncFromRoutes(nodes, nets, fresh, gridW, gridH, options);
+    syncFromRoutesMove(nodes, nets, std::move(fresh), gridW, gridH, options);
 }
 
 IncrementalMoveResult IncrementalRoutingState::evaluateMove(const std::vector<FacilityNode>& nodes,
@@ -903,31 +937,31 @@ IncrementalMoveResult IncrementalRoutingState::evaluateMove(const std::vector<Fa
 
     // Stage 1c: Previously failed nets pruned via exact failure reason + explored cut bounding box.
     if (unroutedCount_ > 0) {
-        for (size_t i = 0; i < netCount_; ++i) {
-            if (routes_[i].success || netAffectedStamp_[i] == gen) continue;
-            const auto& meta = netMeta_[i];
+        for (int netIdx : failedNets_) {
+            if (netAffectedStamp_[netIdx] == gen) continue;
+            const auto& meta = netMeta_[netIdx];
             if (meta.failKind == NetMeta::FailKind::Unknown ||
                 meta.failKind == NetMeta::FailKind::None) {
-                markAffected(static_cast<int>(i));
+                markAffected(netIdx);
                 continue;
             }
             if (meta.failKind == NetMeta::FailKind::CappedByBudget && allowFullFallbackIfBlocked) {
-                markAffected(static_cast<int>(i));
+                markAffected(netIdx);
                 continue;
             }
-            const auto [sIdx, dIdx] = netNodeIndices_[i];
+            const auto [sIdx, dIdx] = netNodeIndices_[netIdx];
             const bool endpointTouched =
                 (sIdx >= 0 && sIdx < static_cast<int>(nodeTouchedStamp_.size()) && nodeTouchedStamp_[sIdx] == gen) ||
                 (dIdx >= 0 && dIdx < static_cast<int>(nodeTouchedStamp_.size()) && nodeTouchedStamp_[dIdx] == gen);
             if (endpointTouched) {
-                markAffected(static_cast<int>(i));
+                markAffected(netIdx);
                 continue;
             }
             if (meta.failKind == NetMeta::FailKind::PortsInvalid) {
                 continue;
             }
             if (meta.failMaxX < meta.failMinX) {
-                markAffected(static_cast<int>(i));
+                markAffected(netIdx);
                 continue;
             }
             bool intersectsCut = false;
@@ -950,7 +984,7 @@ IncrementalMoveResult IncrementalRoutingState::evaluateMove(const std::vector<Fa
                 }
             }
             if (intersectsCut) {
-                markAffected(static_cast<int>(i));
+                markAffected(netIdx);
             }
         }
     }
@@ -1026,9 +1060,7 @@ IncrementalMoveResult IncrementalRoutingState::evaluateMove(const std::vector<Fa
         maxAcceptableRoutingEnergy >= 0 &&
         (!trackRoutingBudget || minStage3Energy <= maxAcceptableRoutingEnergy)) {
         totalFullFallbackAttempts_++;
-        RouterOptions fallbackOpts = options_;
-        fallbackOpts.netOrderingMode = NetOrderingMode::ConstrainedFirst;
-        auto fullRoutes = Router::routeAll(nodes, nets, gridW_, gridH_, fallbackOpts, nullptr, &workspace);
+        auto fullRoutes = Router::routeAll(nodes, nets, gridW_, gridH_, options_, nullptr, &workspace);
         int fullUnrouted = 0;
         int fullBends = 0;
         for (const auto& r : fullRoutes) {
@@ -1043,7 +1075,7 @@ IncrementalMoveResult IncrementalRoutingState::evaluateMove(const std::vector<Fa
                 fallbackBackupRoutes_[saved.netIdx] = std::move(saved.route);
             }
             std::vector<PendingNodeChange> savedChanges = std::move(pendingNodes_);
-            syncFromRoutes(nodes, nets, fullRoutes, gridW_, gridH_, options_);
+            syncFromRoutesMove(nodes, nets, std::move(fullRoutes), gridW_, gridH_, options_);
             pendingNodes_ = std::move(savedChanges);
             pendingActive_ = true;
             pendingUsedFullFallback_ = true;
@@ -1127,35 +1159,35 @@ IncrementalMoveResult IncrementalRoutingState::evaluateNetEndpointMove(
 
     // Stage 1c: Previously failed nets whose endpoints or cut bboxes may now be unblocked.
     if (unroutedCount_ > 0) {
-        for (size_t i = 0; i < netCount_; ++i) {
-            if (routes_[i].success || netAffectedStamp_[i] == gen) continue;
-            const auto& meta = netMeta_[i];
+        for (int netIdx : failedNets_) {
+            if (netAffectedStamp_[netIdx] == gen) continue;
+            const auto& meta = netMeta_[netIdx];
             if (meta.failKind == NetMeta::FailKind::Unknown ||
                 meta.failKind == NetMeta::FailKind::None) {
-                markAffected(static_cast<int>(i));
+                markAffected(netIdx);
                 continue;
             }
             if (meta.failKind == NetMeta::FailKind::CappedByBudget && allowFullFallbackIfBlocked) {
-                markAffected(static_cast<int>(i));
+                markAffected(netIdx);
                 continue;
             }
-            const auto [sIdx, dIdx] = netNodeIndices_[i];
+            const auto [sIdx, dIdx] = netNodeIndices_[netIdx];
             const bool endpointTouched =
                 (sIdx >= 0 && sIdx < static_cast<int>(nodeTouchedStamp_.size()) && nodeTouchedStamp_[sIdx] == gen) ||
                 (dIdx >= 0 && dIdx < static_cast<int>(nodeTouchedStamp_.size()) && nodeTouchedStamp_[dIdx] == gen);
             if (endpointTouched) {
-                markAffected(static_cast<int>(i));
+                markAffected(netIdx);
                 continue;
             }
             if (meta.failKind == NetMeta::FailKind::PortsInvalid) continue;
             if (meta.failMaxX < meta.failMinX) {
-                markAffected(static_cast<int>(i));
+                markAffected(netIdx);
                 continue;
             }
             for (const auto& ub : uncommittedBBoxes_) {
                 if (ub.maxX >= meta.failMinX && ub.minX <= meta.failMaxX &&
                     ub.maxY >= meta.failMinY && ub.minY <= meta.failMaxY) {
-                    markAffected(static_cast<int>(i));
+                    markAffected(netIdx);
                     break;
                 }
             }
@@ -1261,9 +1293,7 @@ IncrementalMoveResult IncrementalRoutingState::evaluateNetEndpointMove(
         maxAcceptableRoutingEnergy >= 0 &&
         (!trackRoutingBudget || minStage3Energy <= maxAcceptableRoutingEnergy)) {
         totalFullFallbackAttempts_++;
-        RouterOptions fallbackOpts = options_;
-        fallbackOpts.netOrderingMode = NetOrderingMode::ConstrainedFirst;
-        auto fullRoutes = Router::routeAll(nodes, nets, gridW_, gridH_, fallbackOpts, nullptr, &workspace);
+        auto fullRoutes = Router::routeAll(nodes, nets, gridW_, gridH_, options_, nullptr, &workspace);
         int fullUnrouted = 0;
         int fullBends = 0;
         for (const auto& r : fullRoutes) {
@@ -1271,12 +1301,12 @@ IncrementalMoveResult IncrementalRoutingState::evaluateNetEndpointMove(
             else fullUnrouted++;
         }
         if (fullUnrouted < unroutedCount_ || (fullUnrouted == unroutedCount_ && fullBends < totalBends_)) {
-            // Accepted fallback snapshots exact pre-move routes before syncFromRoutes rebuilds state.
+            // Accepted fallback snapshots exact pre-move routes before syncFromRoutesMove rebuilds state.
             fallbackBackupRoutes_ = std::move(routes_);
             for (auto& saved : undoSavedNets_) {
                 fallbackBackupRoutes_[saved.netIdx] = std::move(saved.route);
             }
-            syncFromRoutes(nodes, nets, fullRoutes, gridW_, gridH_, options_);
+            syncFromRoutesMove(nodes, nets, std::move(fullRoutes), gridW_, gridH_, options_);
             pendingActive_ = true;
             pendingUsedFullFallback_ = true;
             totalFullFallbacks_++;
@@ -1309,7 +1339,7 @@ void IncrementalRoutingState::rollbackPendingMove(const std::vector<FacilityNode
     if (!pendingActive_) return;
 
     if (pendingUsedFullFallback_) {
-        syncFromRoutes(restoredNodes, nets, fallbackBackupRoutes_, gridW_, gridH_, options_);
+        syncFromRoutesMove(restoredNodes, nets, std::move(fallbackBackupRoutes_), gridW_, gridH_, options_);
         fallbackBackupRoutes_.clear();
         pendingActive_ = false;
         pendingUsedFullFallback_ = false;

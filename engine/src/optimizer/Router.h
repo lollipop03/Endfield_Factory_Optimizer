@@ -368,6 +368,24 @@ public:
 
     [[nodiscard]] bool matchesConfig(int gridW, int gridH,
                                      size_t nodeCount, size_t netCount,
+                                     const RouterOptions& opts) const noexcept {
+        return initialized_ &&
+               gridW_ == gridW && gridH_ == gridH &&
+               nodeCount_ == nodeCount && netCount_ == netCount &&
+               options_.bendWeight == opts.bendWeight &&
+               options_.enableDynamicPorts == opts.enableDynamicPorts &&
+               options_.portSearchMode == opts.portSearchMode &&
+               options_.netOrderingMode == opts.netOrderingMode &&
+               options_.maxPairwiseAttempts == opts.maxPairwiseAttempts &&
+               options_.maxFailFirstRetries == opts.maxFailFirstRetries &&
+               options_.enableAdaptiveExpansion == opts.enableAdaptiveExpansion &&
+               options_.adaptivePhase1MaxExpansions == opts.adaptivePhase1MaxExpansions &&
+               options_.adaptivePhase2MaxExpansions == opts.adaptivePhase2MaxExpansions &&
+               options_.incrementalPortScarcity == opts.incrementalPortScarcity;
+    }
+
+    [[nodiscard]] bool matchesConfig(int gridW, int gridH,
+                                     size_t nodeCount, size_t netCount,
                                      float bendWeight, bool enableDynamicPorts) const noexcept {
         return initialized_ &&
                gridW_ == gridW && gridH_ == gridH &&
@@ -382,6 +400,13 @@ public:
                         const std::vector<RoutedNet>& existingRoutes,
                         int gridW, int gridH,
                         const RouterOptions& options);
+
+    /** @brief Initializes incremental state by moving route paths out of `existingRoutes`. */
+    void syncFromRoutesMove(const std::vector<FacilityNode>& nodes,
+                            const std::vector<LogicNet>& nets,
+                            std::vector<RoutedNet>&& existingRoutes,
+                            int gridW, int gridH,
+                            const RouterOptions& options);
 
     /** @brief Full rebuild via Router::routeAll followed by grid/owner sync. */
     void rebuildFull(const std::vector<FacilityNode>& nodes,
@@ -429,6 +454,7 @@ public:
     [[nodiscard]] bool isInitialized() const noexcept { return initialized_; }
     [[nodiscard]] const std::vector<RoutedNet>& routes() const noexcept { return routes_; }
     [[nodiscard]] int unroutedCount() const noexcept { return unroutedCount_; }
+    [[nodiscard]] size_t failedNetCount() const noexcept { return failedNets_.size(); }
     [[nodiscard]] int totalBends() const noexcept { return totalBends_; }
     [[nodiscard]] uint64_t totalIncrementalSteps() const noexcept { return totalIncrementalSteps_; }
     [[nodiscard]] uint64_t totalAffectedNetsRerouted() const noexcept { return totalAffectedNetsRerouted_; }
@@ -475,6 +501,9 @@ private:
                             std::vector<int>* outNewlyBlockedCells);
     void commitRouteToGrid(int netIdx);
     void uncommitRouteFromGrid(int netIdx);
+    void markFailedNet(int netIdx) noexcept;
+    void unmarkFailedNet(int netIdx) noexcept;
+    void finalizeSyncedRoutes(const std::vector<LogicNet>& nets);
     bool routeSingleNet(int netIdx,
                         const std::vector<FacilityNode>& nodes,
                         const std::vector<LogicNet>& nets,
@@ -519,6 +548,8 @@ private:
 
     int unroutedCount_ = 0;
     int totalBends_ = 0;
+    std::vector<int> failedNets_;
+    std::vector<int> failedNetPos_;
 
     // Generation-stamped scratch & undo log (reused across moves without allocations)
     uint32_t affectedGen_ = 0;

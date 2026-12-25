@@ -6,10 +6,11 @@
  * evaluation: affected nets, A* expansions, Stage-3 fallbacks, and failure
  * reason taxonomy. Diagnostic only; does not modify production behavior.
  *
- * Usage: endfield_scale_bench <layout.json> <gridW> <gridH> [moves] [seed] [order] [commitEvery] [guard]
+ * Usage: endfield_scale_bench <layout.json> <gridW> <gridH> [moves] [seed] [order] [commitEvery] [guard] [adaptiveExp]
  *        order: shortest (default), constrained, adaptive, incscarcity
  *        commitEvery: commit 1 of N moves (default 10); 0 = rollback every move (valid state stays intact)
  *        guard: off (default) | reject (pre-filter candidate moves with placement exit guard)
+ *        adaptiveExp: off (default) | on (enable opt-in Phase 1->2 adaptive A* expansion)
  */
 
 #include "core/BlueprintParser.h"
@@ -85,7 +86,8 @@ int main(int argc, char** argv) {
     if (argc < 4) {
         std::cerr << "Usage: " << argv[0]
                   << " <layout.json> <gridW> <gridH> [moves=500] [seed=12345]"
-                  << " [order=shortest|constrained|adaptive|incscarcity] [commitEvery=10] [guard=off|reject]\n";
+                  << " [order=shortest|constrained|adaptive|incscarcity] [commitEvery=10]"
+                  << " [guard=off|reject] [adaptiveExp=off|on]\n";
         return 2;
     }
 
@@ -98,6 +100,8 @@ int main(int argc, char** argv) {
     const int commitEvery = (argc >= 8) ? std::max(0, std::atoi(argv[7])) : 10;
     const std::string guardMode = (argc >= 9) ? argv[8] : "off";
     const bool guardEnabled = (guardMode == "reject");
+    const std::string adaptiveExpMode = (argc >= 10) ? argv[9] : "off";
+    const bool adaptiveExpEnabled = (adaptiveExpMode == "on");
 
     if (GameData::instance().getFacilityTypes().empty()) {
         std::cerr << "ERROR: GameData not loaded (run from repository root)\n";
@@ -114,7 +118,8 @@ int main(int argc, char** argv) {
     std::cout << "layout=" << layoutPath << " nodes=" << layout.nodes.size()
               << " nets=" << layout.nets.size() << " grid=" << gridW << "x" << gridH
               << " moves=" << moves << " seed=" << seed << " order=" << orderName
-              << " commitEvery=" << commitEvery << " guard=" << guardMode << "\n";
+              << " commitEvery=" << commitEvery << " guard=" << guardMode
+              << " adaptiveExp=" << adaptiveExpMode << "\n";
 
     RouterOptions opts;
     opts.bendWeight = 10.0f;
@@ -123,11 +128,13 @@ int main(int argc, char** argv) {
     if (orderName == "constrained") opts.netOrderingMode = NetOrderingMode::ConstrainedFirst;
     else if (orderName == "adaptive") opts.netOrderingMode = NetOrderingMode::AdaptiveFailFirst;
     else if (orderName == "incscarcity") opts.incrementalPortScarcity = true;
+    if (adaptiveExpEnabled) opts.enableAdaptiveExpansion = true;
 
-    // 1. Full routeAll on the initial layout.
+    // 1. Full routeAll on the initial layout (also seeds RouteCache probe).
     RouterWorkspace ws;
+    RouteCache probeCache;
     const auto fullStart = std::chrono::steady_clock::now();
-    auto fullRoutes = Router::routeAll(layout.nodes, layout.nets, gridW, gridH, opts, nullptr, &ws);
+    auto fullRoutes = Router::routeAll(layout.nodes, layout.nets, gridW, gridH, opts, &probeCache, &ws);
     const auto fullEnd = std::chrono::steady_clock::now();
     const double fullMs = std::chrono::duration<double, std::milli>(fullEnd - fullStart).count();
     const uint64_t fullExpansions = ws.lastExpandedNodes;
@@ -257,6 +264,12 @@ int main(int argc, char** argv) {
     printHistogram("failure_snapshots_overlap_moves", stepFailOverlap);
     printHistogram("new_failures_non_overlap_moves", newFailNonOverlap);
     printHistogram("new_failures_overlap_moves", newFailOverlap);
+
+    // 3. Probe RouteCache hit rate on final perturbed layout (warmed by initial full routeAll).
+    (void)Router::routeAll(nodes, nets, gridW, gridH, opts, &probeCache, &ws);
+    std::cout << "route_cache_probe: hit_rate=" << std::fixed << std::setprecision(4)
+              << probeCache.getHitRate() << " hits=" << probeCache.getHits()
+              << " misses=" << probeCache.getMisses() << "\n";
 
     return 0;
 }

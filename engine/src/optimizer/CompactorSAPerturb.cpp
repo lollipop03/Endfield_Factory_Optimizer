@@ -799,8 +799,7 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
     const bool useIncRouter = hasGrid && !state.nets.empty() && routeCacheOverride == nullptr && config.epsilon > 0;
     if (useIncRouter && !state.incRouter.matchesConfig(localGrid.width, localGrid.height,
                                                        state.nodes.size(), state.nets.size(),
-                                                       routerOpts.bendWeight,
-                                                       routerOpts.enableDynamicPorts)) {
+                                                       routerOpts)) {
         if (state.routing.size() == state.nets.size() &&
             state.gridW == localGrid.width && state.gridH == localGrid.height) {
             state.incRouter.syncFromRoutes(state.nodes, state.nets, state.routing,
