@@ -50,7 +50,8 @@ int repairStarvation(std::vector<FacilityNode>& nodes,
                      FixedOutlineGrid& grid,
                      const IOLineConfig* ioCfg,
                      const RouterOptions& routerOpts,
-                     std::vector<RoutedNet>* routedNets = nullptr);
+                     std::vector<RoutedNet>* routedNets = nullptr,
+                     bool allowGridExpand = true);
 
 /**
  * @brief Post-SA / Post-LP excess pylon pruning and set-cover consolidation.

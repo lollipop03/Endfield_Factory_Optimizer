@@ -674,7 +674,8 @@ void OptimizerSession::applyLPAndFinalize(FinishSummary& summary) {
     if (autoManagePylons) {
         if (sa.currentState.curPowerPenalty > 0) {
             const int added = PylonManager::repairStarvation(
-                nodes, nets, grid, &ioLineConfig, makeRouteOpts(), &routedNets);
+                nodes, nets, grid, &ioLineConfig, makeRouteOpts(), &routedNets,
+                /*allowGridExpand=*/false);
             if (added > 0) {
                 summary.pylonsAdded += added;
                 pylonsAdjusted = true;

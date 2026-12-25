@@ -1182,6 +1182,18 @@ void testAutoPylonManagement() {
         CHECK_EQ(OptimizerGeometry::calcOverlapArea(packed), 0);
         CHECK_EQ(grid.calcOutOfBoundsPenalty(packed), 0);
         CHECK(grid.width > 6 || grid.height > 3);
+
+        // With allowGridExpand=false, a completely packed grid must never grow.
+        std::vector<FacilityNode> packedNoExpand = {
+            makeFacilityNode(0, "ITEM_PORT_FURNANCE_1", 0, 0, 0),
+            makeFacilityNode(1, "ITEM_PORT_GRINDER_1", 3, 0, 0),
+        };
+        FixedOutlineGrid gridNoExpand(6, 3);
+        const int repairedNoExpand = PylonManager::repairStarvation(
+            packedNoExpand, emptyNets, gridNoExpand, nullptr, rOpts, nullptr, /*allowGridExpand=*/false);
+        CHECK_EQ(repairedNoExpand, 0);
+        CHECK_EQ(gridNoExpand.width, 6);
+        CHECK_EQ(gridNoExpand.height, 3);
     }
 
     // 7. MT-SA parallel run with autoManagePylons=true and Undo.

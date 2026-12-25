@@ -491,7 +491,8 @@ int repairStarvation(std::vector<FacilityNode>& nodes,
                      FixedOutlineGrid& grid,
                      const IOLineConfig* ioCfg,
                      const RouterOptions& routerOpts,
-                     std::vector<RoutedNet>* routedNets) {
+                     std::vector<RoutedNet>* routedNets,
+                     bool allowGridExpand) {
     const int origPowerPenalty = calcPowerPenalty(nodes, ioCfg);
     if (origPowerPenalty == 0) return 0;
 
@@ -575,7 +576,8 @@ int repairStarvation(std::vector<FacilityNode>& nodes,
 
         const bool needExpandForSpace = !chosen.found;
         const bool needExpandForRouting = origAllRouted && chosen.found && bestUnrouted > 0;
-        if ((needExpandForSpace || needExpandForRouting) && expansionRounds < kMaxGridExpansionRounds) {
+        if (allowGridExpand && (needExpandForSpace || needExpandForRouting) &&
+            expansionRounds < kMaxGridExpansionRounds) {
             const bool canExpandW = !pinnedEastPump && (candGrid.width + 2 <= FixedOutlineGrid::MAX_DIMENSION);
             const bool canExpandH = !pinnedSouthPump && (candGrid.height + 2 <= FixedOutlineGrid::MAX_DIMENSION);
             if (canExpandW || canExpandH) {
