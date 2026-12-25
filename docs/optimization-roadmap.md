@@ -1,6 +1,6 @@
 # Endfield Factory Optimizer — Optimization Roadmap
 
-**Last verified:** `309aab0` (2026-12-25) · **Status:** Single canonical roadmap replacing the legacy dual plans.
+**Last verified:** `cb3457c` (2026-12-25) · **Status:** Single canonical roadmap replacing the legacy dual plans.
 **Evidence log:** Append-only benchmark and spike records live in [v100-spike-log.md](v100-spike-log.md).
 
 **Status badges:** `[SHIPPED @sha]` · `[PARTIAL @sha]` · `[OPEN]` · `[DEFERRED: gate]` · `[CUT: reason]`
@@ -77,25 +77,25 @@ Measured directly from `data/*.json` and committed benchmark layouts:
 
 | Item | Badge | Seam / Evidence | Gate / Kill |
 |---|---|---|---|
-| Export-time strict contract: (1) validate post-`buildExportLayout()` output before writing, (2) add `--allow-invalid`, (3) update both runners (`run-benchmarks.mjs:52-56`, `run-scale-benchmarks.mjs:65-96,198-203`), (4) decide default-on exit 2 | `[OPEN]` | CLI (`HeadlessRunner.cpp:157-174`, `StateHelpers.cpp:417-431`) | Unpowered / split-bus / double-conduit / refresh-broken exports fail exit 2; runners stay green with `--allow-invalid` |
-| Recompute/assert `curOverlap`/`curOOB`/`curUnrouted` in LP commit using one `snapIO`/`snapCfg` snapshot | `[OPEN]` | LP/SA (`CompactorSA.cpp:605-637`) | Broken candidate rejected 100%; no snapshot skew |
-| Unify 32-destination truncation in `RouterInternal.h:331,510` with explicit refusal/assert matching `IncrementalRouter.cpp:535-556` | `[OPEN]` | Router (`RouterInternal.h:328-331,510-527`) | 33/40-port synthetic test produces uniform refusal, zero silent truncation; defer `PortBitSet` |
-| Fix latent `epsilon <= 0` contradiction uniformly across `validateState`, `syncState`, and perturb paths (default `500`, unreachable via CLI/WASM) | `[OPEN]` | SA (`CompactorSA.cpp:662-672,761-789`, `CompactorSAPerturb.cpp:344-1255`) | `epsilon=0` refresh + SA + `validateState` + save agree |
-| WASM ST `-sMAXIMUM_MEMORY` ceiling (threads branch caps 512 MiB) + align `PTHREAD_POOL_SIZE` fallback (`4`) with TS `maxBound` (`8`) | `[OPEN]` | WASM (`engine/CMakeLists.txt:89-110`, `web/src/domain/stateTransforms.ts:19-21`) | ST and MT builds link with explicit memory caps and matching thread bounds |
-| Engine/worker `exportLayoutJson` guard + one-command-at-a-time queue + WASM `seed` exposure | `[OPEN]` | WASM/Web (`WasmBindings.cpp:329-335,407-447`, `workerClient.ts:65-75`, `optimizer.worker.ts:154-156`) | Export rejected/stopped during active run; two seeded browser runs match |
-| Missing Phase 0 tests: `--strict`, `epsilon=0`, broken LP commit, 33/40-port refusal, ST seeded determinism ctest, `tests/web` covering `web/src/engine/*` | `[OPEN]` | Tests (`tests/engine/`, `tests/web/`) | All tests green in CI |
+| Export-time strict contract: (1) validate post-`buildExportLayout()` output before writing, (2) add `--allow-invalid`, (3) update both runners (`run-benchmarks.mjs:52-56`, `run-scale-benchmarks.mjs:65-96,198-203`), (4) decide default-on exit 2 | `[PARTIAL @2bcaed9]` | CLI (`HeadlessRunner.cpp`, `StateHelpers.h`, `Arguments.cpp`) | Post-export verify + `--allow-invalid` + runners shipped; default remains opt-in pending owner flip |
+| Recompute/assert `curOverlap`/`curOOB`/`curUnrouted` in LP commit using one `snapIOVal`/`snapCfg` snapshot | `[SHIPPED @2bcaed9]` | LP/SA (`CompactorSA.cpp`) | Broken/stale IO candidates rejected; zero hardcoded zeros |
+| Unify 32-destination truncation in `RouterInternal.h` with explicit refusal matching `IncrementalRouter.cpp:535-556` | `[SHIPPED @2bcaed9]` | Router (`RouterInternal.h`) | Uniform refusal for `>32` dsts; `testPortLimit32UniformRefusal` green; `PortBitSet` deferred |
+| Fix latent `epsilon <= 0` contradiction uniformly across `validateState`, `syncState`, and perturb paths (default `500`, unreachable via CLI/WASM) | `[SHIPPED @2bcaed9]` | SA (`CompactorSA.cpp`, `CompactorSAPerturb.cpp`) | `testEpsilonZeroConsistency` green |
+| WASM ST `-sMAXIMUM_MEMORY` ceiling (512 MiB) + align `resolveThreadLimits` fallback (`4`) with `PTHREAD_POOL_SIZE` | `[SHIPPED @34a46ec]` | WASM (`engine/CMakeLists.txt`, `web/src/domain/stateTransforms.ts`) | ST/MT share 512 MiB cap; thread fallback aligned (WASM link verified in CI) |
+| Engine/worker `exportLayoutJson` guard + one-command-at-a-time queue + WASM `seed` exposure | `[SHIPPED @34a46ec]` | WASM/Web (`WasmBindings.cpp`, `workerClient.ts`, `optimizer.worker.ts`, `types.ts`) | Export rejected while running; queue tested in `workerClient.test.ts` |
+| Missing Phase 0 tests: `--strict`, `epsilon=0`, broken LP commit, 33/40-port refusal, ST seeded determinism ctest, `tests/web` covering `web/src/engine/*` | `[SHIPPED @1a92740]` | Tests (`RouterTests.cpp`, `test-cli-strict.mjs`, `workerClient.test.ts`) | All tests green locally; CI `test:cli` step deferred (`workflow` scope) |
 
 ### Phase 1 — Now: Honest Measurement, Replay & Falsification
 
 | Item | Badge | Seam / Evidence | Gate / Kill |
 |---|---|---|---|
-| `--benchmark-json` (P50/P95, `validTrialRate`, seed list, host CPU/RAM) + distinct per-trial seeds (`run-scale-benchmarks.mjs:179`) | `[OPEN]` | Bench (`tests/benchmarks/`) | Valid JSON for all 5 required cases; zero stdout scraping |
-| `check:data:graph` asserting exact committed census (§3) — no `167/217/60/41` tuple | `[OPEN]` | Data (`scripts/`, `package.json:17`) | Reproduces §3 census byte-identically |
-| WASM binary size gate + small-case numeric ST/MT/native parity check (energy/area/unrouted) | `[OPEN]` | CI (`.github/workflows/web-wasm.yml`) | Size regression caught in PR; parity case green |
-| `Δ == recompute` property test + 10-layout replay baseline + explicit objective/selection contract (`useSimplifiedWireLength` vs LP `calcValidEnergy` vs lexicographic `(area, energy)`) | `[OPEN]` | Energy/LP (`CompactorSA.h:67`, `CompactorLP.cpp:51-65`, `CompactorSA.cpp:432-443`) | **No big-bang `EnergyModel` rewrite** unless replay shows wrong final accept/reject |
-| User-shaped blueprint fixtures (consuming GUI starter presets in `web/src/domain/starterPresets.ts`), tight-bbox area, routed length, bends, buildability round-trip | `[OPEN]` | Bench/Product | Preset round-trip metrics emitted alongside synthetic scale cases |
-| Tightly coupled `V≈75/100` falsification fixture (single component, shared hubs/resources, tighter-than-initial area gate, independent seeds) + E2 per-phase timing | `[OPEN]` | Bench (`scale-cases-v100.json` stays `required: false`) | **Kill:** if unmodified engine solves coupled fixture valid inside budget, delete `V≈100` architecture proposals |
-| In-engine `budgetMs`/`--budget-ms`, atomic best-valid checkpoint/resume, progress phase/percent | `[OPEN]` | Session/CLI/WASM (`Arguments.cpp`, `WasmBindings.cpp`, `protocol.ts`) | Budget respected without external process kill; resume preserves validity |
+| `--benchmark-json` (P50/P95, `validTrialRate`, seed list, host CPU/RAM) + distinct per-trial seeds | `[SHIPPED @72a82a3]` | Bench (`benchmark-utils.mjs`, `run-scale-benchmarks.mjs`, `run-benchmarks.mjs`) | Verified on `preset-cases.json` and `coupled-v75-case.json` |
+| `check:data:graph` asserting exact committed census (§3) — no `167/217/60/41` tuple | `[SHIPPED @72a82a3]` | Data (`scripts/sync_game_data.py`, `package.json`) | Passing locally; CI `--check-graph` step deferred (`workflow` scope) |
+| WASM binary size gate (`<4 MiB`) + small-case numeric ST/MT/native parity check (`cliArea <= wasmArea`) | `[PARTIAL @72a82a3]` | `run-benchmarks.mjs` (CI size step deferred) | `cliArea <= wasmArea` shipped; `.github/workflows/web-wasm.yml` size step pending `workflow` scope |
+| `Δ == recompute` property test + replay baseline + objective/selection contract (`useSimplifiedWireLength` vs LP `calcValidEnergy` vs `(area, energy)`) | `[PARTIAL @1a92740]` | Energy/Tests (`RouterTests.cpp`: `testEnergyDeltaMatchesRecomputeReplay`) | Multi-step both-mode replay green; **no big-bang `EnergyModel` rewrite** |
+| User-shaped blueprint fixtures (GUI starter presets), tight-bbox area, routed length, bends, buildability round-trip | `[SHIPPED @72a82a3]` | Bench (`tests/benchmarks/preset-cases.json`) | 3/3 valid on all 3 presets ([v100-spike-log.md](v100-spike-log.md)) |
+| Tightly coupled `V≈75/100` falsification fixture (single component, shared hub/bus/water, tighter-than-initial area gate, independent seeds) + E2 phase timing | `[SHIPPED @cb3457c]` | Bench (`tests/benchmarks/coupled-v75-case.json`, `HeadlessRunner.cpp`) | **Falsified:** `0/3` ST, `1/3` MT-4 valid; dominant failure is `powerPenalty` + residual `unrouted` (see [v100-spike-log.md](v100-spike-log.md)) |
+| In-engine `budgetMs`/`--budget-ms`, atomic best-valid checkpoint/resume, progress phase/percent | `[PARTIAL @cb3457c]` | Session/CLI/WASM (`StateHelpers.*`, `Arguments.*`, `WasmBindings.cpp`, `types.ts`) | `budgetMs`, `phase`/`progressPercent`, and checkpoint save/load test shipped (`testBudgetMsStopsPromptly`) |
 
 ### Phase 2 — Next: Targeted Router, Shrink & SA Experiments
 
