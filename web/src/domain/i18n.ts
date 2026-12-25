@@ -133,6 +133,17 @@ export interface UiMessages {
   statWaterEntryPenalty: string;
   statConduitPenalty: string;
   statNodesNets: string;
+  seed: string;
+  seedRandomPlaceholder: string;
+  budgetMs: string;
+  budgetUnlimitedPlaceholder: string;
+  statPhase: string;
+  statProgress: string;
+  statPareto: string;
+  sectionRemoteRefine: string;
+  remoteRefineUrlPlaceholder: string;
+  remoteRefineButton: string;
+  remoteRefiningButton: string;
   // Status notes
   formatStatusNote: (note: StatusNoteState) => string;
   // Canvas & HUD
@@ -297,6 +308,17 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     statWaterEntryPenalty: 'Water Entry Penalty',
     statConduitPenalty: 'Conduit Penalty',
     statNodesNets: 'Nodes | Nets',
+    seed: 'Seed',
+    seedRandomPlaceholder: 'Random',
+    budgetMs: 'Budget (ms)',
+    budgetUnlimitedPlaceholder: 'Unlimited',
+    statPhase: 'Phase',
+    statProgress: 'Progress',
+    statPareto: 'Pareto',
+    sectionRemoteRefine: 'Remote Refine',
+    remoteRefineUrlPlaceholder: 'http://127.0.0.1:8787/refine',
+    remoteRefineButton: 'Refine',
+    remoteRefiningButton: 'Refining...',
     formatStatusNote: (note) => {
       switch (note.kind) {
         case 'loaded':
@@ -503,6 +525,17 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     statWaterEntryPenalty: '수자원 경계 페널티',
     statConduitPenalty: '매립 파이프 페널티',
     statNodesNets: '시설 | 연결',
+    seed: '시드',
+    seedRandomPlaceholder: '무작위',
+    budgetMs: '시간 제한 (ms)',
+    budgetUnlimitedPlaceholder: '무제한',
+    statPhase: '단계',
+    statProgress: '진행률',
+    statPareto: '파레토',
+    sectionRemoteRefine: '원격 최적화',
+    remoteRefineUrlPlaceholder: 'http://127.0.0.1:8787/refine',
+    remoteRefineButton: '최적화',
+    remoteRefiningButton: '최적화 중...',
     formatStatusNote: (note) => {
       switch (note.kind) {
         case 'loaded':
@@ -709,6 +742,17 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     statWaterEntryPenalty: '水源境界ペナルティ',
     statConduitPenalty: '地下配管ペナルティ',
     statNodesNets: '施設 | 接続',
+    seed: 'シード',
+    seedRandomPlaceholder: 'ランダム',
+    budgetMs: '時間制限 (ms)',
+    budgetUnlimitedPlaceholder: '無制限',
+    statPhase: 'フェーズ',
+    statProgress: '進捗',
+    statPareto: 'パレート',
+    sectionRemoteRefine: 'リモート最適化',
+    remoteRefineUrlPlaceholder: 'http://127.0.0.1:8787/refine',
+    remoteRefineButton: '最適化',
+    remoteRefiningButton: '最適化中...',
     formatStatusNote: (note) => {
       switch (note.kind) {
         case 'loaded':
@@ -915,6 +959,17 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     statWaterEntryPenalty: '水源边界惩罚',
     statConduitPenalty: '暗管惩罚',
     statNodesNets: '设施 | 连线',
+    seed: '随机种子',
+    seedRandomPlaceholder: '随机',
+    budgetMs: '时间预算 (ms)',
+    budgetUnlimitedPlaceholder: '不限',
+    statPhase: '阶段',
+    statProgress: '进度',
+    statPareto: '帕累托',
+    sectionRemoteRefine: '远程优化',
+    remoteRefineUrlPlaceholder: 'http://127.0.0.1:8787/refine',
+    remoteRefineButton: '优化',
+    remoteRefiningButton: '优化中...',
     formatStatusNote: (note) => {
       switch (note.kind) {
         case 'loaded':
@@ -1121,6 +1176,17 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     statWaterEntryPenalty: '水源邊界懲罰',
     statConduitPenalty: '暗管懲罰',
     statNodesNets: '設施 | 連線',
+    seed: '隨機種子',
+    seedRandomPlaceholder: '隨機',
+    budgetMs: '時間預算 (ms)',
+    budgetUnlimitedPlaceholder: '不限',
+    statPhase: '階段',
+    statProgress: '進度',
+    statPareto: '柏拉圖',
+    sectionRemoteRefine: '遠端最佳化',
+    remoteRefineUrlPlaceholder: 'http://127.0.0.1:8787/refine',
+    remoteRefineButton: '最佳化',
+    remoteRefiningButton: '最佳化中...',
     formatStatusNote: (note) => {
       switch (note.kind) {
         case 'loaded':

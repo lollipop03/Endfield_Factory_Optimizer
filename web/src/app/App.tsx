@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { createOptimizerBackend, type OptimizerBackend } from '@/engine';
+import { createOptimizerBackend, RemoteRefineClient, type OptimizerBackend } from '@/engine';
 import { FactoryCanvas } from '@/features/canvas/FactoryCanvas';
 import { exportLayoutToPng } from '@/features/canvas/exportPng';
 import { isExternalFluidExtractorType } from '@/features/canvas/viewportGeometry';
@@ -48,6 +48,8 @@ export default function App() {
   const [selectedNodeId, setSelectedNodeId] = useState<number | null>(null);
   const [draggingFacilityType, setDraggingFacilityType] = useState<string | null>(null);
   const [statusNote, setStatusNote] = useState<StatusNoteState | null>(null);
+  const [isRefining, setIsRefining] = useState(false);
+  const [remoteRefineError, setRemoteRefineError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -516,6 +518,34 @@ export default function App() {
     backendRef.current?.applyBestValid().then((state) => applyFullState(state, false));
   }, [applyFullState]);
 
+  const handleRemoteRefine = useCallback(
+    async (url: string) => {
+      const backend = backendRef.current;
+      if (!backend || !session || liveStats?.isOptimizing || isRefining) return;
+      setIsRefining(true);
+      setRemoteRefineError(null);
+      try {
+        const seed = (session.options.seed ?? -1) >= 0 ? session.options.seed : undefined;
+        const budgetMs = (session.options.budgetMs ?? 0) > 0 ? session.options.budgetMs : undefined;
+        const timeoutMs = Math.min(330_000, (budgetMs ?? 120_000) + 30_000);
+        const client = new RemoteRefineClient(url);
+        const next = await client.refine(backend, {
+          seed,
+          budgetMs,
+          options: session.options,
+          timeoutMs,
+        });
+        applyFullState(next, false);
+        setFitTrigger((n) => n + 1);
+      } catch (err) {
+        setRemoteRefineError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setIsRefining(false);
+      }
+    },
+    [applyFullState, isRefining, liveStats?.isOptimizing, session],
+  );
+
   const t = UI_MESSAGES[lang];
 
   if (error) {
@@ -550,6 +580,9 @@ export default function App() {
         threadCount={threadCount}
         maxThreads={maxThreads}
         statusNote={statusNote ? t.formatStatusNote(statusNote) : null}
+        isRefining={isRefining}
+        remoteRefineError={remoteRefineError}
+        onRemoteRefine={handleRemoteRefine}
         onStartFacilityDrag={setDraggingFacilityType}
         onEndFacilityDrag={() => setDraggingFacilityType(null)}
         onQuickAddFacility={handleQuickAddFacility}

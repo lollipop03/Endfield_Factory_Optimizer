@@ -31,6 +31,9 @@ export interface SidebarProps {
   threadCount: number;
   maxThreads: number;
   statusNote: string | null;
+  isRefining: boolean;
+  remoteRefineError: string | null;
+  onRemoteRefine: (url: string) => void;
   onStartFacilityDrag: (typeId: string) => void;
   onEndFacilityDrag: () => void;
   onQuickAddFacility: (typeId: string) => void;
@@ -156,6 +159,9 @@ export const Sidebar = forwardRef<HTMLElement, SidebarProps>(function Sidebar(pr
             threadCount={props.threadCount}
             maxThreads={props.maxThreads}
             statusNote={props.statusNote}
+            isRefining={props.isRefining}
+            remoteRefineError={props.remoteRefineError}
+            onRemoteRefine={props.onRemoteRefine}
             onImportJson={props.onImportJson}
             onExportJson={props.onExportJson}
             onExportPng={props.onExportPng}

@@ -283,7 +283,9 @@ public:
                 {"enableLP", session_.enableLP},
                 {"enableDynamicPorts", saConfig_.enableDynamicPorts},
                 {"autoManagePylons", session_.autoManagePylons},
-                {"maxIterations", session_.maxIterations}
+                {"maxIterations", session_.maxIterations},
+                {"seed", session_.randomSeed},
+                {"budgetMs", session_.budgetMs}
             }},
             {"stats", statsToJson(snap, session_, session_.nodes, session_.nets)},
             {"diagnostics", {

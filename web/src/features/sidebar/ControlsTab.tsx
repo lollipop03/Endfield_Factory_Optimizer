@@ -1,4 +1,4 @@
-import { useRef, type ChangeEvent } from 'react';
+import { useRef, useState, type ChangeEvent } from 'react';
 import {
   STARTER_PRESETS,
   UI_MESSAGES,
@@ -21,6 +21,9 @@ export interface ControlsTabProps {
   threadCount: number;
   maxThreads: number;
   statusNote: string | null;
+  isRefining: boolean;
+  remoteRefineError: string | null;
+  onRemoteRefine: (url: string) => void;
   onImportJson: (jsonText: string, filename: string) => void;
   onExportJson: () => void;
   onExportPng: () => void;
@@ -50,6 +53,9 @@ export function ControlsTab({
   threadCount,
   maxThreads,
   statusNote,
+  isRefining,
+  remoteRefineError,
+  onRemoteRefine,
   onImportJson,
   onExportJson,
   onExportPng,
@@ -68,6 +74,7 @@ export function ControlsTab({
   onApplyBestValid,
 }: ControlsTabProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [refineUrl, setRefineUrl] = useState('http://127.0.0.1:8787/refine');
   const { defaults } = catalog;
   const { options } = session;
   const optimizing = liveStats.isOptimizing;
@@ -269,6 +276,60 @@ export function ControlsTab({
         </label>
       )}
 
+      <label className="field-row">
+        <span>{t.seed}</span>
+        <input
+          type="number"
+          className="text-input mono"
+          min={0}
+          max={2147483647}
+          step={1}
+          disabled={optimizing || isRefining}
+          placeholder={t.seedRandomPlaceholder}
+          value={(options.seed ?? -1) >= 0 ? String(options.seed) : ''}
+          onChange={(e) => {
+            const raw = e.target.value.trim();
+            if (!raw) {
+              onOptionsChange({ seed: -1 });
+              return;
+            }
+            const parsed = Number(raw);
+            if (!Number.isFinite(parsed) || parsed < 0) {
+              onOptionsChange({ seed: -1 });
+              return;
+            }
+            onOptionsChange({ seed: Math.min(2147483647, Math.floor(parsed)) });
+          }}
+        />
+      </label>
+
+      <label className="field-row">
+        <span>{t.budgetMs}</span>
+        <input
+          type="number"
+          className="text-input mono"
+          min={0}
+          max={600000}
+          step={500}
+          disabled={optimizing || isRefining}
+          placeholder={t.budgetUnlimitedPlaceholder}
+          value={(options.budgetMs ?? 0) > 0 ? String(options.budgetMs) : ''}
+          onChange={(e) => {
+            const raw = e.target.value.trim();
+            if (!raw) {
+              onOptionsChange({ budgetMs: 0 });
+              return;
+            }
+            const parsed = Number(raw);
+            if (!Number.isFinite(parsed) || parsed <= 0) {
+              onOptionsChange({ budgetMs: 0 });
+              return;
+            }
+            onOptionsChange({ budgetMs: Math.min(600000, Math.floor(parsed)) });
+          }}
+        />
+      </label>
+
       {/* Controls */}
       <div className="section-label">{t.sectionControls}</div>
       <div className="checkbox-group">
@@ -355,6 +416,29 @@ export function ControlsTab({
           {bestGridDiffers ? ` (${liveStats.bestValidGridW}x${liveStats.bestValidGridH})` : ''}
         </button>
       )}
+
+      {/* Remote Refine */}
+      <div className="section-label">{t.sectionRemoteRefine}</div>
+      <div className="btn-row refine-row">
+        <input
+          type="url"
+          className="text-input mono"
+          aria-label={t.sectionRemoteRefine}
+          placeholder={t.remoteRefineUrlPlaceholder}
+          disabled={optimizing || isRefining}
+          value={refineUrl}
+          onChange={(e) => setRefineUrl(e.target.value)}
+        />
+        <button
+          type="button"
+          className="btn"
+          disabled={optimizing || isRefining || session.nodes.length === 0 || !refineUrl.trim()}
+          onClick={() => onRemoteRefine(refineUrl.trim())}
+        >
+          {isRefining ? t.remoteRefiningButton : t.remoteRefineButton}
+        </button>
+      </div>
+      {remoteRefineError && <div className="status-note status-err">{remoteRefineError}</div>}
 
       {/* Stats */}
       <div className="section-label">{t.sectionStats}</div>
@@ -453,6 +537,36 @@ export function ControlsTab({
             {session.nodes.length} | {session.nets.length}
           </span>
         </div>
+        <div className="stat-row stat-sub">
+          <span>{t.statPhase}</span>
+          <span>{liveStats.phase ?? 'idle'}</span>
+        </div>
+        <div className="stat-row stat-sub">
+          <span>{t.statProgress}</span>
+          <span>{Math.round(liveStats.progressPercent ?? 0)}%</span>
+        </div>
+        {(session.paretoFrontier?.length ?? 0) > 0 && (
+          <>
+            <div className="stat-divider" />
+            <div className="stat-row stat-sub">
+              <span>{t.statPareto}</span>
+              <span>{session.paretoFrontier!.length}</span>
+            </div>
+            {session.paretoFrontier!.slice(0, 3).map((pt) => (
+              <div
+                key={`${pt.gridW}x${pt.gridH}-${pt.routedLength}-${pt.bends}`}
+                className="stat-row stat-sub"
+              >
+                <span>
+                  &nbsp;&nbsp;{pt.gridW}&times;{pt.gridH} ({pt.area})
+                </span>
+                <span>
+                  L={pt.routedLength} B={pt.bends}
+                </span>
+              </div>
+            ))}
+          </>
+        )}
       </div>
     </div>
   );
