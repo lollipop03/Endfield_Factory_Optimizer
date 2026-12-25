@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import fsPromises from 'node:fs/promises';
 import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { buildCliArgs, createRefineServer } from '../../scripts/refine-server.mjs';
@@ -90,6 +89,9 @@ describe('refine-server', () => {
       '--enable-dynamic-ports',
       '--no-auto-pylons',
     ]);
+
+    const unlimitedArgs = buildCliArgs({ budgetMs: 0 }, '/tmp/in.json', '/tmp/out.json');
+    assert.equal(unlimitedArgs.includes('--budget-ms'), false);
   });
 
   it('handles 200 happy path, cleans temp dir, and handles CORS preflight', async () => {
@@ -227,9 +229,8 @@ describe('refine-server', () => {
   });
 
   it('refines a real minimal layout end-to-end when headless CLI binary exists', async (t) => {
-    const cliBin = path.resolve(os.homedir(), 'Endfield_Factory_Optimizer/build/headless/Endfield_Factory_Optimizer');
     const localBin = path.resolve('build/headless/Endfield_Factory_Optimizer');
-    const bin = fs.existsSync(localBin) ? localBin : fs.existsSync(cliBin) ? cliBin : null;
+    const bin = fs.existsSync(localBin) ? localBin : null;
     if (!bin) {
       t.skip('headless CLI binary not built');
       return;

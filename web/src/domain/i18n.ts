@@ -1182,7 +1182,7 @@ export const UI_MESSAGES: Record<Language, UiMessages> = {
     budgetUnlimitedPlaceholder: '不限',
     statPhase: '階段',
     statProgress: '進度',
-    statPareto: '柏拉圖',
+    statPareto: '帕累托',
     sectionRemoteRefine: '遠端最佳化',
     remoteRefineUrlPlaceholder: 'http://127.0.0.1:8787/refine',
     remoteRefineButton: '最佳化',

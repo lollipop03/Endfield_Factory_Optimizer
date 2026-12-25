@@ -131,18 +131,18 @@ export function ControlsTab({
         <button
           type="button"
           className="btn"
-          disabled={optimizing}
+          disabled={optimizing || isRefining}
           onClick={() => fileInputRef.current?.click()}
         >
           {t.importJson}
         </button>
-        <button type="button" className="btn" disabled={optimizing} onClick={onExportJson}>
+        <button type="button" className="btn" disabled={optimizing || isRefining} onClick={onExportJson}>
           {t.exportJson}
         </button>
         <button
           type="button"
           className="btn btn-subtle"
-          disabled={optimizing}
+          disabled={optimizing || isRefining}
           onClick={onClearLayout}
           title={t.clearLayoutTooltip}
         >
@@ -150,17 +150,17 @@ export function ControlsTab({
         </button>
       </div>
       <div className="btn-row">
-        <button type="button" className="btn" disabled={optimizing} onClick={onExportPng}>
+        <button type="button" className="btn" disabled={optimizing || isRefining} onClick={onExportPng}>
           {t.exportPng}
         </button>
-        <button type="button" className="btn" disabled={optimizing} onClick={onShareLink}>
+        <button type="button" className="btn" disabled={optimizing || isRefining} onClick={onShareLink}>
           {t.shareLink}
         </button>
       </div>
       <select
         className="preset-select"
         aria-label={t.loadPresetPlaceholder}
-        disabled={optimizing}
+        disabled={optimizing || isRefining}
         value=""
         onChange={(e) => {
           const presetId = e.target.value as StarterPresetId | '';
@@ -309,7 +309,7 @@ export function ControlsTab({
           type="number"
           className="text-input mono"
           min={0}
-          max={600000}
+          max={300000}
           step={500}
           disabled={optimizing || isRefining}
           placeholder={t.budgetUnlimitedPlaceholder}
@@ -325,7 +325,7 @@ export function ControlsTab({
               onOptionsChange({ budgetMs: 0 });
               return;
             }
-            onOptionsChange({ budgetMs: Math.min(600000, Math.floor(parsed)) });
+            onOptionsChange({ budgetMs: Math.min(300000, Math.floor(parsed)) });
           }}
         />
       </label>
@@ -374,7 +374,7 @@ export function ControlsTab({
             <button
               type="button"
               className="btn btn-primary"
-              disabled={session.nodes.length === 0}
+              disabled={isRefining || session.nodes.length === 0}
               onClick={onStartSingleThread}
             >
               {t.startSTSA}
@@ -382,7 +382,7 @@ export function ControlsTab({
             <button
               type="button"
               className="btn"
-              disabled={!catalog.supportsParallel || session.nodes.length === 0}
+              disabled={isRefining || !catalog.supportsParallel || session.nodes.length === 0}
               onClick={onStartParallel}
               title={
                 catalog.supportsParallel
@@ -394,12 +394,12 @@ export function ControlsTab({
             </button>
           </div>
           {liveStats.canUndo && (
-            <button type="button" className="btn" onClick={onUndo}>
+            <button type="button" className="btn" disabled={isRefining} onClick={onUndo}>
               {t.undoOptimization}
             </button>
           )}
           {session.nodes.length > 0 && (
-            <button type="button" className="btn btn-subtle" onClick={onReset}>
+            <button type="button" className="btn btn-subtle" disabled={isRefining} onClick={onReset}>
               {t.resetPositions}
             </button>
           )}
@@ -411,7 +411,7 @@ export function ControlsTab({
       )}
 
       {liveStats.hasBestValid && !optimizing && (
-        <button type="button" className="btn btn-ok" onClick={onApplyBestValid}>
+        <button type="button" className="btn btn-ok" disabled={isRefining} onClick={onApplyBestValid}>
           {t.applyBestValid}
           {bestGridDiffers ? ` (${liveStats.bestValidGridW}x${liveStats.bestValidGridH})` : ''}
         </button>
@@ -552,9 +552,9 @@ export function ControlsTab({
               <span>{t.statPareto}</span>
               <span>{session.paretoFrontier!.length}</span>
             </div>
-            {session.paretoFrontier!.slice(0, 3).map((pt) => (
+            {session.paretoFrontier!.slice(0, 3).map((pt, idx) => (
               <div
-                key={`${pt.gridW}x${pt.gridH}-${pt.routedLength}-${pt.bends}`}
+                key={`${pt.gridW}x${pt.gridH}-${idx}`}
                 className="stat-row stat-sub"
               >
                 <span>

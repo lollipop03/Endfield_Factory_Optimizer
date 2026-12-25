@@ -330,7 +330,7 @@ export function createRefineServer(config = {}) {
       activeChild = null;
       busy = false;
       if (tmpDir) {
-        await fs.rm(tmpDir, { recursive: true, force: true });
+        await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
       }
     }
     sendJson(res, responseStatus, responsePayload, corsHeaders);

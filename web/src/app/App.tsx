@@ -526,8 +526,8 @@ export default function App() {
       setRemoteRefineError(null);
       try {
         const seed = (session.options.seed ?? -1) >= 0 ? session.options.seed : undefined;
-        const budgetMs = (session.options.budgetMs ?? 0) > 0 ? session.options.budgetMs : undefined;
-        const timeoutMs = Math.min(330_000, (budgetMs ?? 120_000) + 30_000);
+        const budgetMs = (session.options.budgetMs ?? 0) > 0 ? session.options.budgetMs! : 0;
+        const timeoutMs = Math.min(330_000, (budgetMs > 0 ? budgetMs : 120_000) + 30_000);
         const client = new RemoteRefineClient(url);
         const next = await client.refine(backend, {
           seed,
