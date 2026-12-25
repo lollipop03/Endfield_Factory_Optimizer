@@ -394,24 +394,29 @@ std::vector<RoutedNet> Router::routeAll(const std::vector<FacilityNode>& nodes,
 
             // Filter to ports whose exit/entry cells are open on the current grid.
             routableSrcs.clear();
+            bool srcHasBuildingFreeExit = false;
             for (const auto& s : validSrcs) {
                 if (s.exitX < 0 || s.exitY < 0 || s.exitX >= maxW || s.exitY >= maxH) continue;
                 const auto& cell = gridMap[cellIdx(s.exitX, s.exitY)];
-                if (cell.hasBuilding(netKind) || cell.hasTurn(netKind) ||
-                    hasSameAxisLine(cell, netKind, s.dir)) continue;
+                if (cell.hasBuilding(netKind)) continue;
+                srcHasBuildingFreeExit = true;
+                if (cell.hasTurn(netKind) || hasSameAxisLine(cell, netKind, s.dir)) continue;
                 routableSrcs.push_back(s);
             }
             routableDsts.clear();
+            bool dstHasBuildingFreeExit = false;
             for (const auto& d : validDsts) {
                 if (d.exitX < 0 || d.exitY < 0 || d.exitX >= maxW || d.exitY >= maxH) continue;
                 const auto& cell = gridMap[cellIdx(d.exitX, d.exitY)];
-                if (cell.hasBuilding(netKind) || cell.hasTurn(netKind) ||
-                    hasSameAxisLine(cell, netKind, d.dir)) continue;
+                if (cell.hasBuilding(netKind)) continue;
+                dstHasBuildingFreeExit = true;
+                if (cell.hasTurn(netKind) || hasSameAxisLine(cell, netKind, d.dir)) continue;
                 routableDsts.push_back(d);
             }
 
             if (routableSrcs.empty() || routableDsts.empty()) {
-                currentRoute.failReason = RouteFailReason::ExitsBlocked;
+                currentRoute.failReason = (srcHasBuildingFreeExit && dstHasBuildingFreeExit)
+                    ? RouteFailReason::ExitsBlocked : RouteFailReason::ExitsBlockedByPlacement;
                 continue;
             }
             if (runMultiSourceTargetAStar(ws, gridMap, maxW, maxH, netKind, bendWeight,

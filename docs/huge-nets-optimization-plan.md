@@ -82,7 +82,8 @@ Interpretation and caveats:
   two stacked `wolong_aic_wuling_53` modules linked by two cross-module conveyor nets; generated
   by `tests/benchmarks/generate-v100-cases.mjs`; active net graph connected).
 - Added `--seed` (CLI + scale runner pass-through) and `RoutedNet::failReason`
-  (`PortsInvalid`, `ExitsBlocked`, `MidGridBlocked`, `CappedByBudget`, `Unknown`).
+  (`PortsInvalid`, `ExitsBlocked`, `ExitsBlockedByPlacement`, `MidGridBlocked`,
+  `CappedByBudget`, `Unknown`).
 - Added `endfield_scale_bench` (`tests/benchmarks/ScalingBenchmark.cpp`) for E1 telemetry.
   On `wolong_coupled_v100` (55×96, 500 random moves, seed 12345): full `routeAll` 1.29 ms,
   110/110 routed, 12,773 A* expansions; incremental 108 ms, ~4,623 moves/s, avg 5.38 affected
@@ -90,15 +91,30 @@ Interpretation and caveats:
   moves: `ExitsBlocked=2258`, `MidGridBlocked=236`; on overlap moves: `ExitsBlocked=520`,
   `MidGridBlocked=51`, `CappedByBudget=21`.
 - CLI diagnostic case passes (`ST 17.5 s / MT-4 3.9 s` single seeded run; valid, area 5,022 / 4,836;
-  existing required scale cases also pass). This confirms **ExitsBlocked/port-building contention**
-  dominates over mid-grid congestion in current random-move sampling; net ordering/port assignment
-  and exit geometry deserve priority over cell negotiation.
+  existing required scale cases also pass).
 - Implemented early P1 slice: failure-reason telemetry, deterministic seeds (ST and MT base),
   temperature-adaptive local MOVE radius, connected-cluster rigid moves, opt-in adaptive
-  expansion escalation (Phase 1→2 on capped A* failures), GUI grid cap 100. Remaining P1/P2 work:
-  Stage-1c spatial index, route-policy benchmark (E3), joint port assignment / ordering,
-  ILS/reheat outer loop, H1/H2 multilevel hierarchy (gated by E4), and negotiated/targeted
-  rip-up-reroute at coarse cadence (gated by failure taxonomy/E5).
+  expansion escalation (Phase 1→2 on capped A* failures), GUI grid cap 100.
+
+### 2.1c E3 port-contention spike (done; ordering/avoidance rejected as default)
+
+- Split `ExitsBlocked` into route-occupied exits vs `ExitsBlockedByPlacement` (neighbor building or
+  out-of-bounds exit), and extended `endfield_scale_bench` with newly-failed histograms,
+  rollback-only sampling (`commitEvery=0`), ordering modes, and the opt-in incremental scarcity
+  policy. On rollback-only 1000-move sampling (median 3 seeds): coupled106 new failures are
+  `ExitsBlockedByPlacement=162`, `ExitsBlocked=36`, `MidGridBlocked=39`, `CappedByBudget=14`;
+  Wuling-53 is `171 / 31 / 47 / 9`. **Placement-blocked exits dominate (~60%), not route
+  contention (~10–13%)**; previous full-snapshot counts were inflated by committed failed nets.
+- Rejected as defaults: `ConstrainedFirst`/full-routeAll scarcity ordering lose initial routes
+  (108/110 and 54/55 on coupled106/Wuling-53) and raise unrouted sums; soft A* exit-cell penalty
+  increases expansions ~12–100% with no meaningful failure reduction. Existing E1 doc conclusion
+  was revised to **target placement-aware move generation/exit occupancy first**, not negotiation.
+- Kept opt-in `RouterOptions::incrementalPortScarcity` (default off): affected-net ordering by
+  fewest open exits preserves full-routeAll counts while reducing new `MidGridBlocked` failures
+  (39→26 coupled, 47→38 Wuling-53) and unrouted sum (~6%/3%) with similar wall time. Remaining
+  P1/P2 work: placement exit-occupancy guard in move generation, Stage-1c spatial index,
+  joint port assignment, ILS/reheat outer loop, H1/H2 hierarchy (gated by E4), negotiated/targeted
+  rip-up-reroute (gated by E5).
 
 ### 2.2 Topology reality (data + presets)
 

@@ -18,7 +18,8 @@ enum class RouteFailReason : uint8_t {
     None = 0,
     Unknown,
     PortsInvalid,
-    ExitsBlocked,
+    ExitsBlocked,            ///< Exits exist but are occupied by other routes (turns/same-axis)
+    ExitsBlockedByPlacement, ///< No building-free in-bounds exit (neighbor building or OOB)
     MidGridBlocked,
     CappedByBudget
 };
@@ -333,6 +334,7 @@ struct RouterOptions {
     bool enableAdaptiveExpansion = false;        ///< Opt-in Phase 1->2 search-effort escalation on capped failures
     uint32_t adaptivePhase1MaxExpansions = 0;    ///< 0 = existing online EWMA cap when allowOnlineCap
     uint32_t adaptivePhase2MaxExpansions = 1024; ///< 0 = uncapped; forced above phase 1 when > 0
+    bool incrementalPortScarcity = false;        ///< Opt-in: order affected incremental nets by open exits
 };
 
 /** @brief Per-cell owner tracking for O(1) incremental route uncommit & crossing accounting. */
@@ -477,6 +479,8 @@ private:
                         RouterWorkspace& workspace,
                         bool* outBlockedByRouteOnly = nullptr,
                         bool allowOnlineCap = false);
+    void sortAffectedNetsForRouting(const std::vector<FacilityNode>& nodes,
+                                    const std::vector<LogicNet>& nets);
 
     struct ScratchActivePort {
         Port port;

@@ -6,7 +6,9 @@
  * evaluation: affected nets, A* expansions, Stage-3 fallbacks, and failure
  * reason taxonomy. Diagnostic only; does not modify production behavior.
  *
- * Usage: endfield_scale_bench <layout.json> <gridW> <gridH> [moves] [seed]
+ * Usage: endfield_scale_bench <layout.json> <gridW> <gridH> [moves] [seed] [order] [commitEvery]
+ *        order: shortest (default), constrained, adaptive, incscarcity
+ *        commitEvery: commit 1 of N moves (default 10); 0 = rollback every move (valid state stays intact)
  */
 
 #include "core/BlueprintParser.h"
@@ -29,7 +31,7 @@
 
 namespace {
 
-constexpr int kFailReasonCount = 6;
+constexpr int kFailReasonCount = 7;
 
 const char* failReasonName(RouteFailReason reason) {
     switch (reason) {
@@ -37,6 +39,7 @@ const char* failReasonName(RouteFailReason reason) {
         case RouteFailReason::Unknown: return "Unknown";
         case RouteFailReason::PortsInvalid: return "PortsInvalid";
         case RouteFailReason::ExitsBlocked: return "ExitsBlocked";
+        case RouteFailReason::ExitsBlockedByPlacement: return "ExitsBlockedByPlacement";
         case RouteFailReason::MidGridBlocked: return "MidGridBlocked";
         case RouteFailReason::CappedByBudget: return "CappedByBudget";
     }
@@ -78,7 +81,9 @@ bool overlapsAnyOther(const std::vector<FacilityNode>& nodes, int idx) {
 
 int main(int argc, char** argv) {
     if (argc < 4) {
-        std::cerr << "Usage: " << argv[0] << " <layout.json> <gridW> <gridH> [moves=500] [seed=12345]\n";
+        std::cerr << "Usage: " << argv[0]
+                  << " <layout.json> <gridW> <gridH> [moves=500] [seed=12345]"
+                  << " [order=shortest|constrained|adaptive|incscarcity] [commitEvery=10]\n";
         return 2;
     }
 
@@ -87,6 +92,8 @@ int main(int argc, char** argv) {
     const int gridH = std::atoi(argv[3]);
     const int moves = (argc >= 5) ? std::max(0, std::atoi(argv[4])) : 500;
     const uint32_t seed = (argc >= 6) ? static_cast<uint32_t>(std::strtoul(argv[5], nullptr, 10)) : 12345u;
+    const std::string orderName = (argc >= 7) ? argv[6] : "shortest";
+    const int commitEvery = (argc >= 8) ? std::max(0, std::atoi(argv[7])) : 10;
 
     if (GameData::instance().getFacilityTypes().empty()) {
         std::cerr << "ERROR: GameData not loaded (run from repository root)\n";
@@ -102,12 +109,16 @@ int main(int argc, char** argv) {
     std::cout << "=== E1 Scaling / Failure-Taxonomy Telemetry ===\n";
     std::cout << "layout=" << layoutPath << " nodes=" << layout.nodes.size()
               << " nets=" << layout.nets.size() << " grid=" << gridW << "x" << gridH
-              << " moves=" << moves << " seed=" << seed << "\n";
+              << " moves=" << moves << " seed=" << seed << " order=" << orderName
+              << " commitEvery=" << commitEvery << "\n";
 
     RouterOptions opts;
     opts.bendWeight = 10.0f;
     opts.enableDynamicPorts = true;
     opts.portSearchMode = PortSearchMode::MultiSourceTarget;
+    if (orderName == "constrained") opts.netOrderingMode = NetOrderingMode::ConstrainedFirst;
+    else if (orderName == "adaptive") opts.netOrderingMode = NetOrderingMode::AdaptiveFailFirst;
+    else if (orderName == "incscarcity") opts.incrementalPortScarcity = true;
 
     // 1. Full routeAll on the initial layout.
     RouterWorkspace ws;
@@ -151,9 +162,15 @@ int main(int argc, char** argv) {
     uint64_t overlapSteps = 0;
     std::array<uint64_t, kFailReasonCount> stepFailNonOverlap{};
     std::array<uint64_t, kFailReasonCount> stepFailOverlap{};
+    std::array<uint64_t, kFailReasonCount> newFailNonOverlap{};
+    std::array<uint64_t, kFailReasonCount> newFailOverlap{};
+    std::vector<uint8_t> wasSuccess(nets.size(), 0);
 
     const auto moveStart = std::chrono::steady_clock::now();
     for (int step = 0; step < moves; ++step) {
+        for (size_t i = 0; i < inc.routes().size(); ++i) {
+            wasSuccess[i] = inc.routes()[i].success ? 1u : 0u;
+        }
         const int idx = movable[static_cast<size_t>(nodeDist(rng))];
         const FacilityNode oldNode = nodes[static_cast<size_t>(idx)];
         FacilityNode& cur = nodes[static_cast<size_t>(idx)];
@@ -179,14 +196,18 @@ int main(int argc, char** argv) {
         if (res.usedFullFallback) fallbackSteps++;
 
         auto& failHist = overlap ? stepFailOverlap : stepFailNonOverlap;
-        for (const auto& r : inc.routes()) {
+        auto& newFailHist = overlap ? newFailOverlap : newFailNonOverlap;
+        for (size_t i = 0; i < inc.routes().size(); ++i) {
+            const auto& r = inc.routes()[i];
             if (r.success) continue;
             const int ri = static_cast<int>(r.failReason);
-            if (ri >= 0 && ri < kFailReasonCount) failHist[static_cast<size_t>(ri)]++;
-            else failHist[static_cast<size_t>(RouteFailReason::Unknown)]++;
+            const size_t hIdx = (ri >= 0 && ri < kFailReasonCount)
+                ? static_cast<size_t>(ri) : static_cast<size_t>(RouteFailReason::Unknown);
+            failHist[hIdx]++;
+            if (wasSuccess[i]) newFailHist[hIdx]++;
         }
 
-        const bool accept = (step % 10 == 0);
+        const bool accept = (commitEvery > 0 && (step % commitEvery == 0));
         if (accept) {
             ++accepted;
             inc.commitPendingMove();
@@ -217,6 +238,8 @@ int main(int argc, char** argv) {
               << " | final_committed_bends=" << inc.totalBends() << "\n";
     printHistogram("failure_snapshots_non_overlap_moves", stepFailNonOverlap);
     printHistogram("failure_snapshots_overlap_moves", stepFailOverlap);
+    printHistogram("new_failures_non_overlap_moves", newFailNonOverlap);
+    printHistogram("new_failures_overlap_moves", newFailOverlap);
 
     return 0;
 }
