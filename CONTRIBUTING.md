@@ -17,7 +17,7 @@ See [README.md](README.md) and [package.json](package.json) for build, test, lin
 ## PR Checklist
 
 1. Relevant native, WASM, and/or Web builds and tests pass.
-2. Docs (`README.md`, `CHANGELOG.md`, `.github/copilot-instructions.md`) are updated if behavior or structure changed.
+2. Docs (`README.md`, `CHANGELOG.md`, `.github/copilot-instructions.md`) are updated if behavior or structure changed. If changing `engine/`, `web/src/engine/`, `tests/benchmarks/`, or `scripts/sync_game_data.py`, update matching status badges/evidence in [docs/optimization-roadmap.md](docs/optimization-roadmap.md) (or note no roadmap impact).
 3. No unrelated files are modified.
 
 Please follow the [Code of Conduct](CODE_OF_CONDUCT.md) in all project spaces.
