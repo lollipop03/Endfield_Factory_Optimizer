@@ -115,3 +115,65 @@ Single-component `75` nodes / `85` nets sharing **one** `SP_SUB_HUB` (`0`), **on
 | MT-4 | `1/3` (`0.33`) | 8,629 / 9,918 | 3,135 / 3,135 | 3,025 | 1,661 | 199 | `unr=1,pwr=2` / `valid (53×56=2,968)` / `unr=1,pwr=1` |
 
 - **Decision outcome:** **Unmodified engine FAILS tightly coupled `V≈75`** (`0/3` ST, `1/3` MT-4; zero ST shrinkage). The dominant failure is **`powerPenalty` (`pwr=1..7`)**, followed by residual **`unrouted` (`0..6`)** — confirming Phase 2 should prioritize pylon placement/coverage and coupled search/exit quality before negotiated congestion or multilevel hierarchy.
+
+---
+
+## Phase 2 — Router, Unlocked Auto-Shrink, Cluster `Rotate90`, LP/Pylon A/B (`2026-12-25`)
+
+- **Commit / Date:** `8e25b34` (after `3db11f2` router Stage-1c/Stage-3/`matchesConfig`/`RouteCache`, `1f6072c` unlocked auto-shrink + MT sync + cluster `Rotate90`, `8e25b34` LP route-reuse + axis-aware pylon pre-assignment + `allowGridExpand=false`), `2026-12-25`.
+- **Host:** `8` CPUs, `4,106,444,800` bytes (`~3.82 GiB`) RAM.
+- **Independent seeds:** `12345, 12346, 12347` (`3` trials per CLI config; `12345` for `endfield_scale_bench`).
+
+### Router Microbenchmark (`npm run benchmark:router`)
+
+- `MultiSourceTarget [reused ws]`: `52.8 us` (`10/10`, `bends=32`, `avgExpanded=626`).
+- `IncrementalRoutingState`: `69.8 ms` (`28,670 iters/s`, `avgAffected=2.97/10`, `unroutedSum=3,733`) vs `Full routeAll [reused ws]`: `133.9 ms` (`14,932 iters/s`, `unroutedSum=3,795`) → **`1.92×` speedup** (`2.05×` immediately post-`3db11f2`).
+
+### `endfield_scale_bench` (`wolong_aic_wuling_53`, `55×46`, `500` moves, seed `12345`, `commitEvery=10`)
+
+```bash
+./build/headless/engine/endfield_scale_bench <wuling53.json> 55 46 500 12345 shortest 10 <off|reject> <off|on>
+```
+
+| Guard | `adaptiveExp` | `moves/s` | `ms` | `avg_affected` | `avg_expansions` | `guard_rejected` | `eval_unrouted_sum` | `new_fail_overlap CappedByBudget` | `RouteCache` probe hit rate |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `off` | `off` | 3,730.46 | 134.03 | 4.85 / 55 | 1,388.72 | 0 | 2,429 | 28 | `0.0556` (`6/108`) |
+| `off` | `on` | 4,703.15 | 106.31 | 4.85 / 55 | 1,455.45 | 0 | 2,419 | 20 | `0.0556` (`6/108`) |
+| `reject` | `off` | 4,441.74 | 112.57 | 4.50 / 55 | 1,230.47 | 33 | 2,252 | 29 | `0.0556` (`6/108`) |
+
+- **Cache & adaptive decisions:** `RouteCache` hit rate is negligible (`5.56%`) → **do not fund cache-ladder work**. `enableAdaptiveExpansion` remains opt-in (`default false`): cuts overlap `CappedByBudget` failures `28→20` with `+4.8%` expansions and only `-0.4%` unrouted sum.
+
+### Accepted-Trajectory CLI A/B (`--headless --allow-invalid --auto-shrink --enable-lp --enable-dynamic-ports --seed <12345..12347>`)
+
+**`wolong_aic_wuling_53` (`55×46=2,530`, `22,000` iters, `T=70`, `cool=0.99935`):**
+
+| Mode | Guard | Valid | P50 / P95 ms | P50 SA / Fin ms | P50 / P95 Area | P50 Wire | P50 Bends | Per-seed outcome |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| ST | `off` | 3/3 | 3,925 / 4,018 | 3,836 / 41 | 2,322 / 2,322 | 679 | 135 | `54×43` ×3 |
+| ST | `reject` | 3/3 | 4,514 / 4,824 | 4,429 / 48 | 2,322 / 2,322 | 679 | 135 | `54×43` ×3 |
+| ST | `retry` | 3/3 | 4,557 / 5,054 | 4,464 / 41 | 2,322 / 2,322 | 679 | 135 | `54×43` ×3 |
+| MT-4 | `off` | 3/3 | 1,409 / 1,547 | 1,339 / 45 | 2,107 / 2,184 | 648 | 86 | `49×43` / `52×42` / `50×42` |
+| MT-4 | `reject` | 3/3 | 1,586 / 1,753 | 1,510 / 56 | 2,150 / 2,193 | 621 | 87 | `50×43` / `51×43` / `50×41` |
+| MT-4 | `retry` | 3/3 | 1,492 / 1,645 | 1,430 / 36 | 2,193 / 2,193 | 637 | 83 | `51×43` / `51×42` / `51×43` |
+
+**`wolong_tight_coupled_v75` (`55×57=3,135`, `22,000` iters, `T=70`, `cool=0.99935` unless noted):**
+
+| Mode | Guard / Flags | Valid | P50 / P95 ms | P50 SA / Fin ms | P50 / P95 Area | P50 Wire | P50 Bends | Per-seed outcome |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| ST | `off` | 0/3 | 7,299 / 8,553 | 7,235 / 17 | 3,135 / 3,135 | 1,934 | 209 | `unr=11,pwr=6` ×3 |
+| ST | `reject` | 0/3 | 6,275 / 7,468 | 6,208 / 35 | 3,135 / 3,135 | 1,908 | 221 | `unr=11,pwr=6` ×3 |
+| ST | `retry` | 0/3 | 8,714 / 8,952 | 8,648 / 21 | 3,135 / 3,135 | 1,944 | 212 | `unr=11,pwr=6` ×3 |
+| ST | `off`, `--auto-pylons` | 1/3 | 8,606 / 9,275 | 8,424 / 130 | 3,135 / 3,135 | 1,934 | 218 | `unr=11,pwr=6` ×2 / `ok(55×57)` |
+| ST | `off`, `--auto-pylons --cooling 0.9990` | 0/3 | 4,547 / 5,360 | 4,464 / 75 | 3,135 / 3,135 | 2,277 | 239 | `unr=11,pwr=6` ×3 |
+| ST | `off`, `--auto-pylons --cooling 0.9996` | 0/3 | 7,213 / 9,355 | 7,059 / 124 | 3,135 / 3,135 | 2,078 | 237 | `unr=11,pwr=6` ×3 |
+| MT-4 | `off` | 1/3 | 5,220 / 8,910 | 5,059 / 21 | 3,135 / 3,135 | 1,487 | 196 | `ok(53×57=3,021)` / `unr=11,pwr=6` ×2 |
+| MT-4 | `reject` | 0/3 | 6,157 / 7,741 | 6,093 / 17 | 3,135 / 3,135 | 1,529 | 202 | `unr=11,pwr=6` ×3 |
+| MT-4 | `retry` | 0/3 | 6,810 / 6,994 | 6,748 / 18 | 3,135 / 3,135 | 1,472 | 203 | `unr=11,pwr=6` ×3 |
+| MT-4 | `off`, `--auto-pylons` | **3/3** | 5,577 / 5,579 | 5,360 / 132 | **3,078** / 3,135 | 1,466 | 215 | `ok(54×56=3,024)` / `ok(54×57=3,078)` / `ok(55×57=3,135)` |
+
+- **Decision outcomes:**
+  1. **Phase 2 wall-clock win:** vs `1a92740` (`13,099 ms` ST / `8,629 ms` MT-4 on `v75`), Phase 2 cut P50 wall-clock by **`~44%` ST (`7,299 ms`)** and **`~40%` MT-4 (`5,220 ms`)**.
+  2. **Keep `portExitGuardMode = Off` as default:** `reject`/`retry` were slower on `wuling_53` (ST `+15–16%`, MT-4 `+6–13%`) with worse MT-4 P50 area (`2,150/2,193` vs `2,107`) and dropped `v75` MT-4 valid rate (`1/3 → 0/3`).
+  3. **`--auto-pylons` rescues tightly coupled `V≈75` under MT-4 without grid growth:** `3/3` valid, P50 area `3,078` (`allowGridExpand=false` in post-SA `repairStarvation`).
+  4. **Cooling sweep:** `0.99935` remains best on `v75` ST (`1/3` vs `0/3` at `0.9990` and `0.9996`).
+  5. **Note on ST `wuling_53` / `v75`:** ST plateaus early on these coupled layouts (`54×43` on all 3 `wuling_53` seeds; `unr=11,pwr=6` on all 3 `v75` seeds without `--auto-pylons`, though wire length varies per seed), whereas MT-4 escapes and shrinks reliably.
