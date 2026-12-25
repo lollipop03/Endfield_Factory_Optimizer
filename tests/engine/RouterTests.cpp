@@ -1889,6 +1889,57 @@ void testParetoFrontierNonDominance() {
         CHECK(frontier[i].area < frontier[i + 1].area);
         CHECK(frontier[i].routedLength > frontier[i + 1].routedLength);
     }
+
+    // (a) sa.start() clears stale frontier and seeds an initially valid layout.
+    std::vector<FacilityNode> nodes = {
+        makeNode(0, "ITEM_PORT_POWER_DIFFUSER_1", 7, 2, 0),
+        makeNode(1, "ITEM_PORT_FURNANCE_1", 4, 2, 0),
+        makeNode(2, "ITEM_PORT_GRINDER_1", 10, 2, 0),
+    };
+    std::vector<LogicNet> nets = {
+        {1, 2, "ITEM_IRON_NUGGET", 0, 0, TransportKind::Conveyor},
+    };
+    FixedOutlineGrid grid(18, 12);
+    IOLineConfig io;
+    io.region = RegionMode::ValleyIV;
+    io.lengths[IOLineConfig::DIR_N] = 18;
+    io.lengths[IOLineConfig::DIR_W] = 12;
+
+    CompactorSA sa;
+    sa.init(nodes, nets, grid, &io);
+    sa.start();
+    const auto seeded = sa.getParetoFrontier();
+    CHECK_EQ(seeded.size(), 1u);
+    CHECK_EQ(seeded[0].area, 18 * 12);
+
+    // (b) epsilon <= 0 records zero Pareto points (no bogus routedLength == 0 dominance).
+    CompactorSA saNoEps;
+    saNoEps.config.epsilon = 0;
+    saNoEps.init(nodes, nets, grid, &io);
+    saNoEps.start();
+    CHECK(saNoEps.getParetoFrontier().empty());
+
+    // (c) >16 non-dominated tradeoff points prune down to 16 preserving endpoints and strict ordering.
+    CompactorSA saCap;
+    saCap.init(nodes, nets, grid, &io);
+    for (int k = 0; k < 20; ++k) {
+        saCap.setGridDimensionsThreadSafe(14 + k, 12, false);
+        std::vector<RoutedNet> routes(1);
+        routes[0].netIdx = 0;
+        routes[0].success = true;
+        routes[0].length = 40 - k;
+        saCap.syncState(nodes, routes, &nets);
+        saCap.recordCurrentValidParetoPoint();
+    }
+    const auto capped = saCap.getParetoFrontier();
+    CHECK_EQ(capped.size(), 16u);
+    CHECK_EQ(capped.front().area, 14 * 12);
+    CHECK_EQ(capped.back().area, (14 + 19) * 12);
+    for (size_t i = 0; i + 1 < capped.size(); ++i) {
+        CHECK(capped[i].area < capped[i + 1].area);
+        CHECK(capped[i].routedLength > capped[i + 1].routedLength);
+    }
+
     std::cout << "[PASS] testParetoFrontierNonDominance (" << frontier.size() << " pts)\n";
 }
 

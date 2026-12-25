@@ -752,6 +752,11 @@ void CompactorSA::runBatch(int stepsPerFrame) {
                 }
                 std::unique_lock<std::shared_mutex> lock(stateMutex_);
                 updateBestStatesUnlocked(stWorkerState_);
+            } else if (stWorkerState_.isValid()) {
+                const std::vector<RoutedNet>* activeRoutes =
+                    stWorkerState_.incRouter.isInitialized() ? &stWorkerState_.incRouter.routes() : nullptr;
+                std::unique_lock<std::shared_mutex> lock(stateMutex_);
+                recordParetoPointUnlocked(stWorkerState_, activeRoutes);
             }
         }
         temperature *= config.coolingRate;

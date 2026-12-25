@@ -260,6 +260,10 @@ void CompactorSA::start() {
     lastLPAttemptSignature_ = 0;
     lastShrinkFailIter_ = -1000000;
     lastShrinkFailSig_ = 0;
+    {
+        std::unique_lock<std::shared_mutex> lock(stateMutex_);
+        paretoFrontier_.clear();
+    }
     
     // Don't clear if loaded from a saved layout (preserve user's work)
     if (bestState.nodes.empty()) bestState.clear();
@@ -272,6 +276,7 @@ void CompactorSA::start() {
     }
     
     if (currentState.isValid()) {
+        recordCurrentValidParetoPoint();
         bool updateValid = bestValidState.nodes.empty();
         if (!updateValid) {
             int curArea = currentState.gridW * currentState.gridH;
@@ -356,8 +361,13 @@ void CompactorSA::recordCurrentValidParetoPoint() {
     recordParetoPointUnlocked(currentState);
 }
 
-void CompactorSA::recordParetoPointUnlocked(const LayoutState& candidate) {
-    if (!candidate.isValid() || candidate.gridW <= 0 || candidate.gridH <= 0) {
+void CompactorSA::recordParetoPointUnlocked(const LayoutState& candidate,
+                                            const std::vector<RoutedNet>* routesOverride) {
+    if (!candidate.isValid() || candidate.gridW <= 0 || candidate.gridH <= 0 || config.epsilon <= 0) {
+        return;
+    }
+    const auto& activeRoutes = routesOverride ? *routesOverride : candidate.routing;
+    if (!activeNetsFor(candidate).empty() && activeRoutes.empty()) {
         return;
     }
     constexpr size_t kMaxParetoPoints = 16;
@@ -368,7 +378,7 @@ void CompactorSA::recordParetoPointUnlocked(const LayoutState& candidate) {
     pt.area = candidate.gridW * candidate.gridH;
     pt.bends = candidate.curBends;
     pt.energy = candidate.energy;
-    for (const auto& r : candidate.routing) {
+    for (const auto& r : activeRoutes) {
         if (r.success) pt.routedLength += r.length;
     }
 

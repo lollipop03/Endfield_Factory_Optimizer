@@ -207,5 +207,5 @@ Single-component `75` nodes / `85` nets sharing **one** `SP_SUB_HUB` (`0`), **on
 
 ### E2 LP Wall-Clock Gate (`Interval-sweep compact1D`)
 
-- From `0682d3f` / `8e25b34` Phase 2 `Finalize` timings (upper bound on LP wall-clock share): `v75` ST `17/7,252 ms (0.23%)`, `v75` MT-4 `21/5,080 ms (0.41%)`, `wuling_53` ST `41/3,877 ms (1.06%)`, `wuling_53` MT-4 `45/1,384 ms (3.25%)` (and `41/1,587 ms = 2.58%` on `ed84b43`).
+- From `0682d3f` / `8e25b34` Phase 2 `Finalize` timings (upper bound on LP wall-clock share; percentages relative to SA+Finalize P50, `≤3.19%` vs total P50 wall): `v75` ST `17/7,252 ms (0.23%)`, `v75` MT-4 `21/5,080 ms (0.41%)`, `wuling_53` ST `41/3,877 ms (1.06%)`, `wuling_53` MT-4 `45/1,384 ms (3.25%)` (and `41/1,587 ms = 2.58%` on `ed84b43`).
 - **Decision outcome:** `0.2%–3.3%` is well below the `>10%` gate → **defer `Interval-sweep compact1D`**. `ortools` is not installed locally → keep **offline OR-Tools oracle** deferred.

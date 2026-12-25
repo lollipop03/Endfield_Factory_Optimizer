@@ -118,7 +118,7 @@ Measured directly from `data/*.json` and committed benchmark layouts:
 | Pareto area-vs-routed-length exposure | `[SHIPPED @ed84b43]` | Bounded 16-pt frontier in `CompactorSA`, `StateHelpers`, CLI, WASM `getStateJson()`, `types.ts` ([v100-spike-log.md](v100-spike-log.md)) |
 | Interval-sweep `compact1D` (drop `O(W·H)` grids at `CompactorLP1D.cpp:465-560`) | `[DEFERRED: E2 LP 0.2-3.3% < 10% gate]` | Finalize (LP upper bound) is `0.2%–3.3%` wall-clock on `v75`/`wuling_53` ([v100-spike-log.md](v100-spike-log.md)) |
 | Offline OR-Tools oracle for pylon/IO/depot assignment (golden vectors only) | `[DEFERRED: E5 (ortools unavailable)]` | ≤60 s / ≤2 GB on 20-fac subproblem, ≥3% gain or rescue; never in `engine/`, CI-required, or WASM |
-| Optional local/remote refine service behind `OptimizerBackend` | `[SHIPPED @b57110b]` | `RemoteRefineClient` (`web/src/engine/remoteRefine.ts`, `tests/web/remoteRefine.test.ts`) |
+| Optional local/remote refine service behind `OptimizerBackend` | `[PARTIAL @b57110b]` | Client-side `RemoteRefineClient` shipped behind `OptimizerBackend` (`web/src/engine/remoteRefine.ts`, `tests/web/remoteRefine.test.ts`); server endpoint external/optional |
 
 ---
 

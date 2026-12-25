@@ -397,7 +397,8 @@ private:
     void rebuildStaticNodeMetaUnlocked();
     void refreshStateUnlocked();
     void updateBestStatesUnlocked(const LayoutState& candidate);
-    void recordParetoPointUnlocked(const LayoutState& candidate);
+    void recordParetoPointUnlocked(const LayoutState& candidate,
+                                   const std::vector<RoutedNet>* routesOverride = nullptr);
     [[nodiscard]] bool isNodePoweredFast(const FacilityNode& node,
                                            const std::vector<FacilityNode>& nodes) const noexcept;
     [[nodiscard]] int calcPowerPenaltyFast(const std::vector<FacilityNode>& nodes) const noexcept;

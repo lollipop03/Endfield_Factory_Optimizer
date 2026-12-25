@@ -110,4 +110,45 @@ describe('RemoteRefineClient', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
     expect(backend.loadLayoutJson).not.toHaveBeenCalled();
   });
+
+  it('throws cleanly when loadLayoutJson returns ok: false', async () => {
+    const backend = {
+      exportLayoutJson: vi.fn(async () => '{"nodes":[]}'),
+      loadLayoutJson: vi.fn(async () => ({ ok: false, state: makeFakeState(12) })),
+    } as unknown as OptimizerBackend;
+    const fetchImpl = vi.fn(
+      async () => new Response(JSON.stringify({ layoutJson: '{"nodes":[{"id":2}]}' }), { status: 200 }),
+    ) as typeof fetch;
+
+    const client = new RemoteRefineClient('http://localhost:8787/refine', fetchImpl);
+    await expect(client.refine(backend)).rejects.toThrow(/failed to load/i);
+    expect(backend.loadLayoutJson).toHaveBeenCalledWith('{"nodes":[{"id":2}]}');
+  });
+
+  it('rejects immediately on pre-aborted signal without calling fetch', async () => {
+    const backend = makeMockBackend('{"nodes":[]}');
+    const fetchImpl = vi.fn() as typeof fetch;
+    const controller = new AbortController();
+    controller.abort(new Error('cancelled by user'));
+
+    const client = new RemoteRefineClient('http://localhost:8787/refine', fetchImpl);
+    await expect(client.refine(backend, { signal: controller.signal })).rejects.toThrow(/cancelled by user/);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(backend.loadLayoutJson).not.toHaveBeenCalled();
+  });
+
+  it('aborts a stalled fetch when timeoutMs expires without calling loadLayoutJson', async () => {
+    const backend = makeMockBackend('{"nodes":[]}');
+    const fetchImpl = vi.fn((_url: string | URL | Request, init?: RequestInit) => {
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(init.signal?.reason instanceof Error ? init.signal.reason : new Error('aborted'));
+        });
+      });
+    }) as typeof fetch;
+
+    const client = new RemoteRefineClient('http://localhost:8787/refine', fetchImpl);
+    await expect(client.refine(backend, { timeoutMs: 25 })).rejects.toThrow(/timed out/i);
+    expect(backend.loadLayoutJson).not.toHaveBeenCalled();
+  });
 });
