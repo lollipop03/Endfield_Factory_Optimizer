@@ -16,9 +16,13 @@ export function resolveThreadLimits(
     typeof hardwareConcurrency === 'number' &&
     Number.isFinite(hardwareConcurrency) &&
     hardwareConcurrency >= 1;
+  const fallbackThreads = Math.min(
+    maxBound,
+    Math.max(minThreads, Math.floor(defaults.defaultThreads)),
+  );
   const maxThreads = hasValidHw
     ? Math.max(minThreads, Math.min(maxBound, Math.floor(hardwareConcurrency)))
-    : maxBound;
+    : fallbackThreads;
   const defaultThreads = Math.max(
     minThreads,
     Math.min(maxThreads, Math.floor(defaults.defaultThreads)),

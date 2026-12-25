@@ -154,6 +154,7 @@ export interface OptimizerOptions {
   enableDynamicPorts: boolean;
   autoManagePylons: boolean;
   maxIterations: number;
+  seed?: number;
 }
 
 export interface OptimizerStats {

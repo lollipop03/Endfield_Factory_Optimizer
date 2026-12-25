@@ -327,6 +327,9 @@ public:
     }
 
     std::string exportLayoutJson() {
+        if (session_.isOptimizing()) {
+            return "";
+        }
         std::string out;
         if (!session_.saveLayoutToJson(out, 2)) {
             return "";
@@ -439,6 +442,10 @@ public:
                 session_.maxIterations = (maxIter <= 0)
                     ? Defaults::DEFAULT_ITERATIONS
                     : std::clamp(maxIter, Defaults::MIN_EXPLICIT_ITERATIONS, Defaults::MAX_EXPLICIT_ITERATIONS);
+            }
+            if (j.contains("seed")) {
+                const int seed = j["seed"].get<int>();
+                session_.randomSeed = (seed < 0) ? -1 : seed;
             }
             return true;
         } catch (...) {

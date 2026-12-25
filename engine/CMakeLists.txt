@@ -94,6 +94,7 @@ if(EMSCRIPTEN)
         -sEXPORT_NAME=createEndfieldModule
         -sALLOW_MEMORY_GROWTH=1
         -sINITIAL_MEMORY=33554432
+        -sMAXIMUM_MEMORY=536870912
         -sENVIRONMENT=web,worker,node
         -sFILESYSTEM=1
         "--embed-file=${CMAKE_SOURCE_DIR}/data@/data"
@@ -106,7 +107,6 @@ if(EMSCRIPTEN)
         list(APPEND WASM_LINK_OPTIONS
             -pthread
             "-sPTHREAD_POOL_SIZE=Math.min(8,globalThis.navigator?.hardwareConcurrency||4)"
-            -sMAXIMUM_MEMORY=536870912
         )
         message(STATUS "Emscripten WASM pthreads enabled (requires COOP/COEP headers)")
     endif()

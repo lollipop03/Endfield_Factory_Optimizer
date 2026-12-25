@@ -23,13 +23,16 @@ export class WorkerWasmBackend implements OptimizerBackend {
   private worker: Worker;
   private nextId = 1;
   private pending = new Map<number, PendingRequest>();
+  private commandQueue: Promise<unknown> = Promise.resolve();
   private liveFrameListeners = new Set<(frame: LiveFrame) => void>();
   private stateListeners = new Set<(state: SessionState, summary?: FinishSummary) => void>();
 
-  constructor() {
-    this.worker = new Worker(new URL('./optimizer.worker.ts', import.meta.url), {
-      type: 'module',
-    });
+  constructor(workerFactory?: () => Worker) {
+    this.worker = workerFactory
+      ? workerFactory()
+      : new Worker(new URL('./optimizer.worker.ts', import.meta.url), {
+          type: 'module',
+        });
     this.worker.onmessage = (event: MessageEvent<WorkerInboundMessage>) => {
       const msg = event.data;
       if (msg.type === 'liveFrame') {
@@ -65,14 +68,19 @@ export class WorkerWasmBackend implements OptimizerBackend {
   private call<C extends WorkerCommandInput>(
     payload: C,
   ): Promise<WorkerCommandMap[C['type']]['result']> {
-    const id = this.nextId++;
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, {
-        resolve: (v) => resolve(v as WorkerCommandMap[C['type']]['result']),
-        reject,
+    const run = (): Promise<WorkerCommandMap[C['type']]['result']> => {
+      const id = this.nextId++;
+      return new Promise((resolve, reject) => {
+        this.pending.set(id, {
+          resolve: (v) => resolve(v as WorkerCommandMap[C['type']]['result']),
+          reject,
+        });
+        this.worker.postMessage({ ...payload, id });
       });
-      this.worker.postMessage({ ...payload, id });
-    });
+    };
+    const next = this.commandQueue.then(run, run);
+    this.commandQueue = next.catch(() => undefined);
+    return next;
   }
 
   init(): Promise<{ catalog: Catalog; state: SessionState }> {
