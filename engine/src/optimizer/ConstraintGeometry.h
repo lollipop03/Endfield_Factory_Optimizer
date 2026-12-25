@@ -256,4 +256,23 @@ struct LayoutDiagnostics {
     const IOLineConfig* ioCfg,
     const std::vector<LogicNet>* nets = nullptr);
 
+/**
+ * @brief Returns true when a placement change newly makes any active net endpoint have zero
+ *        building-free in-bounds exits for its transport layer (same predicate as routeSingleNet,
+ *        ignoring route occupancy and direct-attachment/conduit nets).
+ *
+ * `candidateNodes` already contains the moved/rotated/swapped poses; `oldNodes` holds the
+ * previous poses for the `changedCount` indices in `changedNodeIndices`.
+ */
+[[nodiscard]] bool placementExitGuardRejects(
+    const std::vector<FacilityNode>& candidateNodes,
+    const std::vector<LogicNet>& nets,
+    const int* changedNodeIndices,
+    const FacilityNode* oldNodes,
+    int changedCount,
+    int gridW,
+    int gridH,
+    bool enableDynamicPorts,
+    bool skipBothEndpointsChanged = false);
+
 } // namespace OptimizerGeometry

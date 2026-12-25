@@ -26,6 +26,9 @@ int run(const CLI::Arguments& args) {
     config.initialTemp = args.initialTemp;
     config.coolingRate = args.coolingRate;
     config.enableDynamicPorts = args.enableDynamicPorts;
+    if (args.portExitGuardMode == "reject") config.portExitGuardMode = CompactorSA::PortExitGuardMode::Reject;
+    else if (args.portExitGuardMode == "retry") config.portExitGuardMode = CompactorSA::PortExitGuardMode::Retry;
+    else config.portExitGuardMode = CompactorSA::PortExitGuardMode::Off;
     session.sa.config = config;
     session.sa.temperature = config.initialTemp;
 
@@ -48,6 +51,7 @@ int run(const CLI::Arguments& args) {
     std::cout << "Auto-shrink: " << (session.autoShrink ? "enabled" : "disabled") << "\n";
     std::cout << "LP compaction: " << (session.enableLP ? "enabled" : "disabled") << "\n";
     std::cout << "Dynamic ports: " << (config.enableDynamicPorts ? "enabled" : "disabled") << "\n";
+    std::cout << "Port exit guard: " << args.portExitGuardMode << "\n";
     std::cout << "Auto-manage pylons: " << (session.autoManagePylons ? "enabled" : "disabled") << "\n";
     std::cout << "\nLoading layout...\n";
 
@@ -174,6 +178,10 @@ int run(const CLI::Arguments& args) {
 
     // Final statistics (matching GUI Stats panel)
     std::cout << "\nFinal Statistics:\n";
+    if (config.portExitGuardMode != CompactorSA::PortExitGuardMode::Off) {
+        std::cout << "  Port exit guard rejections: " << session.sa.portExitGuardRejections()
+                  << " (retries: " << session.sa.portExitGuardRetriesUsed() << ")\n";
+    }
     std::cout << "  Status: " << (st.isValid() ? "SUCCESS" : "FAIL") << "\n";
     std::cout << "  Energy: " << st.energy << "\n";
     if (!session.sa.bestState.nodes.empty()) {

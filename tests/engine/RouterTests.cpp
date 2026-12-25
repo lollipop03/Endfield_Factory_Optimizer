@@ -9,6 +9,7 @@
 #include "core/LogicNet.h"
 #include "optimizer/CompactorMT.h"
 #include "optimizer/CompactorSA.h"
+#include "optimizer/ConstraintGeometry.h"
 #include "optimizer/FixedOutlineGrid.h"
 #include "optimizer/Router.h"
 
@@ -604,9 +605,12 @@ void testIncrementalRoutingStagesAndRollback() {
         }
     }
 
+    CHECK_EQ(inc.totalFullFallbackAttempts(),
+             inc.totalFullFallbacks() + inc.totalFullFallbackRejections());
     std::cout << "[PASS] testIncrementalRoutingStagesAndRollback (steps=" << inc.totalIncrementalSteps()
               << ", avgAffected=" << (static_cast<double>(inc.totalAffectedNetsRerouted()) / std::max<uint64_t>(1, inc.totalIncrementalSteps()))
-              << ", fallbacks=" << inc.totalFullFallbacks() << ")\n";
+              << ", fallbacks=" << inc.totalFullFallbacks()
+              << "/attempts=" << inc.totalFullFallbackAttempts() << ")\n";
 }
 
 void testNetOrderingModesAndAdaptiveFailFirst() {
@@ -679,6 +683,51 @@ void testNetOrderingModesAndAdaptiveFailFirst() {
     std::cout << "[PASS] testNetOrderingModesAndAdaptiveFailFirst (short=" << countOk(rShort)
               << "/2, constrained=" << countOk(rConstrained)
               << "/2, adaptive=" << countOk(rAdaptive) << "/2)\n";
+}
+
+void testPlacementExitGuard() {
+    std::vector<FacilityNode> candidate = {
+        makeNode(0, "ITEM_PORT_FURNANCE_1", 1, 5, 270),
+        makeNode(1, "ITEM_PORT_GRINDER_1", 11, 5, 270),
+        makeNode(2, "ITEM_PORT_STORAGER_1", 1, 12, 0),
+    };
+    const Port& srcPort = candidate[0].getWorldOutputs()[0];
+    const int exitX = srcPort.x + srcPort.dx;
+    const int exitY = srcPort.y + srcPort.dy;
+    LogicNet fixedNet{0, 1, "item_a", 0, 0, TransportKind::Conveyor};
+
+    // Blocking the only fixed source exit newly -> reject.
+    std::vector<FacilityNode> oldPoses = candidate;
+    std::vector<FacilityNode> blocked = candidate;
+    blocked[2] = makeNode(2, "ITEM_PORT_STORAGER_1", exitX, exitY, 0);
+    blocked[2].invalidatePortCache();
+    int changed[1] = {2};
+    CHECK(OptimizerGeometry::placementExitGuardRejects(
+        blocked, {fixedNet}, changed, &oldPoses[2], 1, 25, 22, false));
+
+    // Blocking only one of several dynamic exits does not reject.
+    LogicNet dynamicNet{0, 1, "item_a", -1, -1, TransportKind::Conveyor};
+    CHECK(!OptimizerGeometry::placementExitGuardRejects(
+        blocked, {dynamicNet}, changed, &oldPoses[2], 1, 25, 22, true));
+
+    // Escaping an already-blocked pose (old blocked, new free) is allowed.
+    std::vector<FacilityNode> escaped = candidate;
+    std::vector<FacilityNode> oldBlocked = candidate;
+    oldBlocked[2] = makeNode(2, "ITEM_PORT_STORAGER_1", exitX, exitY, 0);
+    oldBlocked[2].invalidatePortCache();
+    CHECK(!OptimizerGeometry::placementExitGuardRejects(
+        escaped, {fixedNet}, changed, &oldBlocked[2], 1, 25, 22, false));
+
+    // Skip internal cluster pairs when both endpoints are changed.
+    std::vector<FacilityNode> clusterOld = escaped;
+    const FacilityNode changedOldPoses[2] = {clusterOld[0], clusterOld[1]};
+    int clusterChanged[2] = {0, 1};
+    LogicNet internalNet{0, 1, "item_a", -1, -1, TransportKind::Conveyor};
+    CHECK(!OptimizerGeometry::placementExitGuardRejects(
+        escaped, {internalNet}, clusterChanged, changedOldPoses, 2, 25, 22, true, true));
+
+    CHECK(CompactorSA::SAConfig{}.portExitGuardMode == CompactorSA::PortExitGuardMode::Off);
+    std::cout << "[PASS] testPlacementExitGuard\n";
 }
 
 void testWolongExteriorPumpAndConduitIncrementalRouting() {
@@ -1438,6 +1487,7 @@ int main() {
     testMultiSourceTargetOptimalityAndCapBypass();
     testIncrementalRoutingStagesAndRollback();
     testNetOrderingModesAndAdaptiveFailFirst();
+    testPlacementExitGuard();
     testWolongExteriorPumpAndConduitIncrementalRouting();
     testCompactorMTConcurrencyStress();
     testPatternRouterMatchesExactAStar();

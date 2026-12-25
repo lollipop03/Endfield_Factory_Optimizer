@@ -77,6 +77,15 @@ Arguments parseArguments(int argc, char* argv[]) {
         else if (arg == "--strict") {
             args.strict = true;
         }
+        else if (arg == "--port-exit-guard" && i + 1 < argc) {
+            const std::string mode = argv[++i];
+            if (mode == "off" || mode == "reject" || mode == "retry") {
+                args.portExitGuardMode = mode;
+            } else {
+                std::cerr << "WARNING: Invalid --port-exit-guard mode, using off\n";
+                args.portExitGuardMode = "off";
+            }
+        }
         else if (arg == "--auto-shrink") {
             args.autoShrink = true;
         }
@@ -198,6 +207,7 @@ void printHelp() {
     std::cout << "  --width W                 Grid width (default: " << GRID_WIDTH << ")\n";
     std::cout << "  --height H                Grid height (default: " << GRID_HEIGHT << ")\n";
     std::cout << "  --strict                  Refuse to save a layout that violates a hard constraint\n";
+    std::cout << "  --port-exit-guard MODE    Pre-routing placement exit guard: off|reject|retry (default: off)\n";
     std::cout << "  --auto-shrink             Enable automatic grid shrinking (default)\n";
     std::cout << "  --no-auto-shrink          Disable automatic grid shrinking\n";
     std::cout << "  --enable-lp               Enable LP compaction during and after SA (default)\n";

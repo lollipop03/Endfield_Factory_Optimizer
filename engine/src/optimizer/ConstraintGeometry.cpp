@@ -4,8 +4,11 @@
  */
 
 #include "optimizer/ConstraintGeometry.h"
+#include "optimizer/Router.h"
+#include "optimizer/RouterInternal.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <limits>
 #include <unordered_map>
@@ -498,6 +501,164 @@ LayoutDiagnostics analyzeLayoutDiagnostics(const std::vector<FacilityNode>& node
     }
 
     return diag;
+}
+
+bool placementExitGuardRejects(const std::vector<FacilityNode>& candidateNodes,
+                               const std::vector<LogicNet>& nets,
+                               const int* changedNodeIndices,
+                               const FacilityNode* oldNodes,
+                               int changedCount,
+                               int gridW,
+                               int gridH,
+                               bool enableDynamicPorts,
+                               bool skipBothEndpointsChanged) {
+    if (changedCount <= 0 || gridW <= 0 || gridH <= 0 || candidateNodes.empty() || nets.empty()) {
+        return false;
+    }
+    const int nodeCount = static_cast<int>(candidateNodes.size());
+    std::vector<uint8_t> isChanged(static_cast<size_t>(nodeCount), 0);
+    std::vector<const FacilityNode*> oldPose(static_cast<size_t>(nodeCount), nullptr);
+    for (int i = 0; i < nodeCount; ++i) oldPose[i] = &candidateNodes[i];
+    for (int k = 0; k < changedCount; ++k) {
+        const int idx = changedNodeIndices[k];
+        if (idx < 0 || idx >= nodeCount || oldNodes == nullptr) continue;
+        isChanged[idx] = 1;
+        oldPose[idx] = &oldNodes[k];
+    }
+
+    std::unordered_map<int, int> idToIdx;
+    idToIdx.reserve(static_cast<size_t>(nodeCount) * 2 + 1);
+    for (int i = 0; i < nodeCount; ++i) idToIdx[candidateNodes[i].id] = i;
+
+    auto portKey = [](int nodeIdx, int portIdx) -> uint64_t {
+        return (static_cast<uint64_t>(static_cast<uint32_t>(nodeIdx)) << 32) |
+               static_cast<uint32_t>(portIdx);
+    };
+    std::unordered_map<uint64_t, const std::string*> srcPortItems;
+    std::unordered_map<uint64_t, const std::string*> dstPortItems;
+    srcPortItems.reserve(nets.size() * 2 + 1);
+    dstPortItems.reserve(nets.size() * 2 + 1);
+    for (const auto& net : nets) {
+        auto itS = idToIdx.find(net.srcId);
+        auto itD = idToIdx.find(net.dstId);
+        if (itS != idToIdx.end() && net.srcPortIdx >= 0) {
+            srcPortItems[portKey(itS->second, net.srcPortIdx)] = &net.itemId;
+        }
+        if (itD != idToIdx.end() && net.dstPortIdx >= 0) {
+            dstPortItems[portKey(itD->second, net.dstPortIdx)] = &net.itemId;
+        }
+    }
+
+    const size_t cellCount = static_cast<size_t>(gridW) * static_cast<size_t>(gridH);
+    thread_local std::vector<uint8_t> occOld;
+    thread_local std::vector<uint8_t> occNew;
+    auto markOccupancy = [&](const FacilityNode& n, std::vector<uint8_t>& occ) {
+        const uint8_t flag = static_cast<uint8_t>((isBeltBridgeType(n.typeId) ? 0 : 1) |
+                                                  (isPipeBridgeType(n.typeId) ? 0 : 2));
+        if (flag == 0) return;
+        const int x0 = std::max(0, n.x);
+        const int y0 = std::max(0, n.y);
+        const int x1 = std::min(gridW, n.x + n.getW());
+        const int y1 = std::min(gridH, n.y + n.getH());
+        for (int y = y0; y < y1; ++y) {
+            const size_t row = static_cast<size_t>(y) * static_cast<size_t>(gridW);
+            for (int x = x0; x < x1; ++x) occ[row + static_cast<size_t>(x)] |= flag;
+        }
+    };
+    occOld.assign(cellCount, 0);
+    for (const FacilityNode* np : oldPose) {
+        if (np != nullptr) markOccupancy(*np, occOld);
+    }
+    occNew.assign(cellCount, 0);
+    for (const FacilityNode& n : candidateNodes) markOccupancy(n, occNew);
+
+    auto exitBlocked = [&](const std::vector<uint8_t>& occ, int ex, int ey, uint8_t mask) -> bool {
+        if (ex < 0 || ey < 0 || ex >= gridW || ey >= gridH) return true;
+        return (occ[static_cast<size_t>(ey) * static_cast<size_t>(gridW) + static_cast<size_t>(ex)] & mask) != 0;
+    };
+
+    auto countFreeExits = [&](const FacilityNode& src,
+                              const FacilityNode& dst,
+                              const LogicNet& net,
+                              const std::unordered_map<uint64_t, const std::string*>& srcItems,
+                              const std::unordered_map<uint64_t, const std::string*>& dstItems,
+                              int sIdx,
+                              int dIdx,
+                              const std::vector<uint8_t>& occ) -> std::pair<int, int> {
+        const TransportKind kind = net.transport;
+        const uint8_t mask = (kind == TransportKind::Pipe) ? 2 : 1;
+        const bool ignoreSrcLock = enableDynamicPorts && isDepotOutputProviderType(src.typeId);
+        const bool ignoreDstLock = enableDynamicPorts && isDepotInputSinkType(dst.typeId);
+        int srcFree = 0;
+        const auto& outs = src.getWorldOutputs();
+        for (size_t i = 0; i < outs.size(); ++i) {
+            const auto& po = outs[i];
+            if (po.kind != kind) continue;
+            if (!enableDynamicPorts && net.srcPortIdx != -1 && net.srcPortIdx != static_cast<int>(i)) continue;
+            if (i >= RouterWorkspace::kMaxPortMaskBits) continue;
+            if (!ignoreSrcLock) {
+                auto it = srcItems.find(portKey(sIdx, static_cast<int>(i)));
+                if (it != srcItems.end() && *it->second != net.itemId) continue;
+            }
+            if (!RouterDetail::isSourcePortInBounds(src, po, gridW, gridH)) continue;
+            if (exitBlocked(occ, po.x + po.dx, po.y + po.dy, mask)) continue;
+            ++srcFree;
+        }
+        int dstFree = 0;
+        const auto& ins = dst.getWorldInputs();
+        for (size_t j = 0; j < ins.size(); ++j) {
+            const auto& pi = ins[j];
+            if (pi.kind != kind) continue;
+            if (!enableDynamicPorts && net.dstPortIdx != -1 && net.dstPortIdx != static_cast<int>(j)) continue;
+            if (j >= RouterWorkspace::kMaxPortMaskBits) continue;
+            if (!ignoreDstLock) {
+                auto it = dstItems.find(portKey(dIdx, static_cast<int>(j)));
+                if (it != dstItems.end() && *it->second != net.itemId) continue;
+            }
+            if (pi.x < 0 || pi.y < 0 || pi.x >= gridW || pi.y >= gridH) continue;
+            if (exitBlocked(occ, pi.x + pi.dx, pi.y + pi.dy, mask)) continue;
+            ++dstFree;
+        }
+        return {srcFree, dstFree};
+    };
+
+    for (const auto& net : nets) {
+        if (net.transport == TransportKind::UndergroundConduit) continue;
+        auto itS = idToIdx.find(net.srcId);
+        auto itD = idToIdx.find(net.dstId);
+        if (itS == idToIdx.end() || itD == idToIdx.end()) continue;
+        const int sIdx = itS->second;
+        const int dIdx = itD->second;
+        if (skipBothEndpointsChanged && isChanged[sIdx] && isChanged[dIdx]) continue;
+        const FacilityNode& srcNew = candidateNodes[sIdx];
+        const FacilityNode& dstNew = candidateNodes[dIdx];
+        bool directAttachPossible = false;
+        if (allowsDirectIOAttachment(srcNew.typeId, dstNew.typeId)) {
+            const auto& outs = srcNew.getWorldOutputs();
+            const auto& ins = dstNew.getWorldInputs();
+            for (const auto& po : outs) {
+                if (po.kind != net.transport) continue;
+                for (const auto& pi : ins) {
+                    if (pi.kind != net.transport) continue;
+                    if (RouterDetail::portsDirectlyAttached(srcNew, po, dstNew, pi)) {
+                        directAttachPossible = true;
+                        break;
+                    }
+                }
+                if (directAttachPossible) break;
+            }
+        }
+        if (directAttachPossible) continue;
+        const auto oldCounts = countFreeExits(*oldPose[sIdx], *oldPose[dIdx], net,
+                                              srcPortItems, dstPortItems, sIdx, dIdx, occOld);
+        const auto newCounts = countFreeExits(srcNew, dstNew, net,
+                                              srcPortItems, dstPortItems, sIdx, dIdx, occNew);
+        if ((oldCounts.first > 0 && newCounts.first == 0) ||
+            (oldCounts.second > 0 && newCounts.second == 0)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 } // namespace OptimizerGeometry
