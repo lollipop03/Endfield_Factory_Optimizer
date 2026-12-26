@@ -7,11 +7,25 @@ Release tags use `v<GAME_MAJOR>.<GAME_MINOR>.<PATCH>` synced with the bundled *A
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-26
+
 ### Added
-- **Opt-in automatic Electric/Xiranite Pylon management (`autoManagePylons`, default `false`)**: Added `PylonManager` with pre-SA starvation bootstrap, post-SA starvation repair, and compaction-time excess pylon pruning & `2×2` set-cover consolidation (preserving pinned pylons, region legality, and Undo/Reset fidelity), wired across CLI (`--auto-pylons` / `--no-auto-pylons`), WASM, Web GUI (5 locales), and legacy native GUI.
+- **Opt-in automatic Electric/Xiranite Pylon management (`autoManagePylons`, default `false`) (#64)**: Added `PylonManager` with pre-SA starvation bootstrap, post-SA starvation repair, and compaction-time excess pylon pruning & `2×2` set-cover consolidation (preserving pinned pylons, region legality, and Undo/Reset fidelity), wired across CLI (`--auto-pylons` / `--no-auto-pylons`), WASM, Web GUI (5 locales), and legacy native GUI.
+- **Multi-threaded SA (MT-SA) in WASM Web GUI (#71)**: Added `SharedArrayBuffer`/COOP-COEP threaded WASM build (`endfield_wasm_threads`) with automatic single-threaded fallback and thread-count control.
+- **Recipe-based & large AIC starter presets and tighter benchmark baselines (#65, #69)**: Added recipe-verified starter/large AIC layouts and tightened PR-calibrated benchmark gates.
+- **Depot IO symmetry and Wolong Bus Port mobility in SA (#73)**: Allowed SA moves to exploit depot IO symmetry and relocate Wolong bus ports.
+- **Web GUI seed/budget/progress/Pareto frontier controls & local HTTP refine server (#82, #83)**: Added `RemoteRefineClient`, zero-dependency loopback-only `scripts/refine-server.mjs` with `npm run test:refine-server`, non-dominated Pareto frontier tracking, and localized 5-locale Web GUI controls.
+- **Opt-in SA/CLI flags & router exit-failure taxonomy diagnostics (#76, #77, #78, #85, #87)**: Added `--seed`, `--budget-ms`, `--port-exit-guard`, and `--exit-aware-proposals` plus split router exit-failure reasons and E3 diagnostics.
+- **Optimization roadmap, spike log, scaling benchmark & workflow rules (#66, #74, #79, #80)**: Added canonical `docs/optimization-roadmap.md`, `docs/v100-spike-log.md`, `ScalingBenchmark`, and `AGENTS.md`.
 
 ### Changed
-- **Headless CLI `--strict` export gate is now default-on (PR #84)**: Bare `--headless` runs refuse to save layouts violating hard constraints and exit `2`; pass `--allow-invalid` to opt out (last flag wins).
+- **Headless CLI `--strict` export gate is now default-on (#75, #84, #86)**: Bare `--headless` runs verify the exact post-`buildExportLayout()` output and exit `2` without writing on hard-constraint violations; pass `--allow-invalid` to opt out (last flag wins).
+- **SA/router/LP throughput & default tuning (#70, #72, #81)**: Adjusted SA defaults, added live/failed route visualization during optimization, eliminated SA placement validation bottleneck, unlocked auto-shrink with failure cooldown, added cluster `Rotate90`, and added LP route-reuse fast path.
+
+### Fixed
+- **Wolong bus spanning, port legend & 0-gap water entry (#68, #72)**: Allowed Wolong depot loaders/unloaders to span multiple bus nodes, added a collapsible canvas port legend, and enabled 0-gap exterior water entry.
+- **Phase 0 engine & WASM correctness (#75, #80)**: Recomputed power/IO/overlap/OOB/unrouted metrics on the LP commit path, stopped counting unrouted nets when routing is unscored (`epsilon <= 0`), unified explicit 32-port mask refusal across `RouterInternal` and `IncrementalRouter`, and added ST WASM `-sMAXIMUM_MEMORY` & worker export guards.
+- **CI benchmark stability (#67)**: Recalibrated stochastic CI benchmark baselines and Wolong cooling budgets.
 
 ## [1.5.0] - 2026-12-06
 
