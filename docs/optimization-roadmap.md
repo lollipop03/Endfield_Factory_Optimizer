@@ -37,7 +37,7 @@ Interactive browser WASM (seconds, ST default)       Native CLI deep refine (min
 |---|---|---|
 | Reusable A* workspace + `MultiSourceTarget` port search | `[SHIPPED]` | `engine/src/optimizer/Router.h`, `RouterInternal.h` |
 | Dual-layer belt/pipe occupancy + LP difference constraints | `[SHIPPED]` | `RouterVerify.cpp`, `CompactorLP*.cpp` |
-| Default-on `--strict` exit-2 gate (`--allow-invalid` opt-out) | `[SHIPPED @93d3512]` | `Arguments.h:47`, `HeadlessRunner.cpp:162-190`; runs post-`buildExportLayout()` (`StateHelpers.cpp:417-431`) |
+| Default-on `--strict` exit-2 gate (`--allow-invalid` opt-out) | `[SHIPPED (PR #84)]` | `Arguments.h:47`, `HeadlessRunner.cpp:162-190`; runs post-`buildExportLayout()` (`StateHelpers.cpp:417-431`) |
 | LP commit power/IO penalty recompute | `[PARTIAL @62fd512]` | `CompactorSA.cpp:605-614`; `curOverlap`/`curOOB`/`curUnrouted` still hard-zeroed (`:631-635`) |
 | 32-port limit (kill path, not `PortBitSet`) | `[PARTIAL @62fd512]` | `kMaxPortMaskBits=32` (`Router.h:245`), `sync_game_data.py:430-438`; `RouterInternal.h:331,510` still truncates |
 | CLI `--seed` plumbing (ST deterministic; MT `baseSeed+i`) | `[SHIPPED @d94d354]` | `Arguments.cpp:124-133`, `StateHelpers.cpp:457,481-483`, `CompactorMT.cpp:57-65`; no determinism ctest or WASM seed |
@@ -77,7 +77,7 @@ Measured directly from `data/*.json` and committed benchmark layouts:
 
 | Item | Badge | Seam / Evidence | Gate / Kill |
 |---|---|---|---|
-| Export-time strict contract: (1) validate post-`buildExportLayout()` output before writing, (2) add `--allow-invalid`, (3) update both runners (`run-benchmarks.mjs:52-56`, `run-scale-benchmarks.mjs:65-96,198-203`), (4) default-on exit 2 | `[SHIPPED @93d3512]` | CLI (`HeadlessRunner.cpp`, `StateHelpers.h`, `Arguments.cpp`) | Post-export verify, `--allow-invalid`, runners, and default-on exit 2 shipped |
+| Export-time strict contract: (1) validate post-`buildExportLayout()` output before writing, (2) add `--allow-invalid`, (3) update both runners (`run-benchmarks.mjs:52-56`, `run-scale-benchmarks.mjs:65-96,198-203`), (4) default-on exit 2 | `[SHIPPED (PR #84)]` | CLI (`HeadlessRunner.cpp`, `StateHelpers.h`, `Arguments.cpp`) | Post-export verify, `--allow-invalid`, runners, and default-on exit 2 shipped |
 | Recompute/assert `curOverlap`/`curOOB`/`curUnrouted` in LP commit using one `snapIOVal`/`snapCfg` snapshot | `[SHIPPED @2bcaed9]` | LP/SA (`CompactorSA.cpp`) | Broken/stale IO candidates rejected; zero hardcoded zeros |
 | Unify 32-destination truncation in `RouterInternal.h` with explicit refusal matching `IncrementalRouter.cpp:535-556` | `[SHIPPED @2bcaed9]` | Router (`RouterInternal.h`) | Uniform refusal for `>32` dsts; `testPortLimit32UniformRefusal` green; `PortBitSet` deferred |
 | Fix latent `epsilon <= 0` contradiction uniformly across `validateState`, `syncState`, and perturb paths (default `500`, unreachable via CLI/WASM) | `[SHIPPED @2bcaed9]` | SA (`CompactorSA.cpp`, `CompactorSAPerturb.cpp`) | `testEpsilonZeroConsistency` green |
@@ -143,7 +143,7 @@ Measured directly from `data/*.json` and committed benchmark layouts:
 
 **Ranked Owner Decisions:**
 1. **Fund only Phase 0/1 now** — hold `V≈100` architecture spend until Phase 1 falsification evidence exists.
-2. **Export contract sequence** — post-`buildExportLayout()` verify → `--allow-invalid` → update both runners → default-on `--strict` exit 2 (shipped `@93d3512`); mirror guard in browser export.
+2. **Export contract sequence** — post-`buildExportLayout()` verify → `--allow-invalid` → update both runners → default-on `--strict` exit 2 (shipped in PR #84); mirror guard in browser export.
 3. **Keep `wolong_coupled_v100` diagnostic (`required: false`)** — promote only after a player-derived tightly coupled fixture with independent seeds and tighter-than-initial gates exists.
 4. **Docs governance** — keep this roadmap + [v100-spike-log.md](v100-spike-log.md) as the sole planning pair (legacy plans redirected; untracked `.agents/plan.md` tombstoned locally). Skip adding a CI freshness script unless drift recurs.
 5. **WASM safety before scaling** — ST `-sMAXIMUM_MEMORY`, worker queue/export guard, WASM `seed`; `budgetMs`/checkpoint/resume in Phase 1.
@@ -151,7 +151,7 @@ Measured directly from `data/*.json` and committed benchmark layouts:
 7. **Keep flow/`kappa` cut** until capacity/throughput data exists.
 
 **Key Risks:**
-- **Invalid exports:** default CLI now refuses invalid exports with exit 2 (`--allow-invalid` opts out); browser export guards active runs. Mitigated by Phase 0 + `@93d3512`.
+- **Invalid exports:** default CLI now refuses invalid exports with exit 2 (`--allow-invalid` opts out); browser export guards active runs. Mitigated by Phase 0 + PR #84.
 - **Latent >32 mismatch:** `RouterInternal.h` truncates while `IncrementalRouter` refuses. Mitigated by Phase 0 unification.
 - **Benchmark fool's gold:** weak `v100`, repeated seeds, loose `maxArea`, rollback-only E3, and external process timeouts can mask real regressions. Mitigated by Phase 1.
 - **Unbounded ST WASM memory & unseeded web bugs:** ST lacks `-sMAXIMUM_MEMORY` and `randomSeed` is always `-1` in browser runs. Mitigated by Phase 0.

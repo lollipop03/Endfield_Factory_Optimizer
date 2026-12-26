@@ -68,6 +68,29 @@ try {
   );
   assert.equal(fs.existsSync(allowOut), true, '--allow-invalid must write output file');
 
+  // 2b) Last-flag-wins precedence: --allow-invalid --strict exits 2; --strict --allow-invalid exits 0.
+  const allowThenStrictOut = path.join(tmpDir, 'allow_then_strict.json');
+  let allowThenStrictExit = 0;
+  try {
+    execFileSync(
+      cliPath,
+      ['--headless', '--allow-invalid', '--strict', '--input', invalidIn, '--output', allowThenStrictOut, '--width', '12', '--height', '12', '--iterations', '10', '--no-auto-shrink', '--disable-lp'],
+      { cwd: repoRoot, stdio: 'pipe', timeout: 15000 },
+    );
+  } catch (err) {
+    allowThenStrictExit = err?.status ?? -1;
+  }
+  assert.equal(allowThenStrictExit, 2, `expected exit 2 for --allow-invalid --strict, got ${allowThenStrictExit}`);
+  assert.equal(fs.existsSync(allowThenStrictOut), false, '--allow-invalid --strict must not write invalid output file');
+
+  const strictThenAllowOut = path.join(tmpDir, 'strict_then_allow.json');
+  execFileSync(
+    cliPath,
+    ['--headless', '--strict', '--allow-invalid', '--input', invalidIn, '--output', strictThenAllowOut, '--width', '12', '--height', '12', '--iterations', '10', '--no-auto-shrink', '--disable-lp'],
+    { cwd: repoRoot, stdio: 'pipe', timeout: 15000 },
+  );
+  assert.equal(fs.existsSync(strictThenAllowOut), true, '--strict --allow-invalid must write output file');
+
   // 3) Valid layout with default strict and --seed 12345 twice must exit 0 and match byte-identically.
   const validLayout = {
     nodes: [
@@ -95,7 +118,7 @@ try {
     'seeded ST default-strict runs must produce byte-identical output',
   );
 
-  console.log('[OK] CLI default --strict / alias / --allow-invalid / ST --seed determinism checks passed');
+  console.log('[OK] CLI default --strict / alias / --allow-invalid / precedence / ST --seed determinism checks passed');
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }
