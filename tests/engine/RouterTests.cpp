@@ -1974,6 +1974,109 @@ void testExitAwareProposalInvariants() {
         CHECK_EQ(blockedFull, 0);
     }
 
+    // Multi-net node sharing output/input ports (exercises per-port bitmask cache).
+    {
+        std::vector<FacilityNode> nodes = {
+            makeNode(0, "ITEM_PORT_FURNANCE_1", 6, 6, 0),
+            makeNode(1, "ITEM_PORT_GRINDER_1", 14, 6, 0),
+            makeNode(2, "ITEM_PORT_GRINDER_1", 14, 12, 0),
+        };
+        std::vector<LogicNet> nets = {
+            {0, 1, "ITEM_IRON_NUGGET", 0, 0, TransportKind::Conveyor},
+            {0, 2, "ITEM_IRON_NUGGET", 0, 0, TransportKind::Conveyor},
+            {1, 0, "ITEM_IRON_NUGGET", 0, 0, TransportKind::Conveyor},
+            {2, 0, "ITEM_IRON_NUGGET", 0, 0, TransportKind::Conveyor},
+        };
+        const std::vector<int> incident0 = {0, 1, 2, 3};
+        const int fullOpen = OptimizerGeometry::countOpenPortExits(nodes, nets, 0, 24, 24, true, nullptr);
+        const int incOpen = OptimizerGeometry::countOpenPortExits(nodes, nets, 0, 24, 24, true, &incident0);
+        CHECK_EQ(incOpen, fullOpen);
+        CHECK_EQ(fullOpen, 4);
+        CHECK_EQ(OptimizerGeometry::countOpenPortExits(nodes, nets, 0, 24, 24, false, &incident0),
+                 OptimizerGeometry::countOpenPortExits(nodes, nets, 0, 24, 24, false, nullptr));
+
+        // Block all output exits of node 0 while leaving input exits open.
+        const auto outs0 = nodes[0].getWorldOutputs();
+        for (const auto& po : outs0) {
+            if (po.kind != TransportKind::Conveyor) continue;
+            nodes.push_back(makeNode(10 + static_cast<int>(nodes.size()), "ITEM_LOG_SPLITTER", po.x + po.dx, po.y + po.dy, 0));
+        }
+        const int fullHalf = OptimizerGeometry::countOpenPortExits(nodes, nets, 0, 24, 24, true, nullptr);
+        const int incHalf = OptimizerGeometry::countOpenPortExits(nodes, nets, 0, 24, 24, true, &incident0);
+        CHECK_EQ(incHalf, fullHalf);
+        CHECK_EQ(fullHalf, 2);
+    }
+
+    // OOB avoidance: ROTATE on a non-square facility at the east edge must prefer the in-bounds
+    // rotation (rot=270, exits=0) over OOB rotations (rot=0/180, exits>0, zero overlap).
+    {
+        FacilityNode winder = makeNode(0, "ITEM_PORT_WINDER_1", 6, 2, 90);
+        FacilityNode sink = makeNode(1, "ITEM_PORT_GRINDER_1", 0, 0, 0);
+        sink.pinned = true;
+        std::vector<FacilityNode> nodes = {winder, sink};
+
+        FacilityNode probe270 = winder;
+        probe270.rotation = 270;
+        probe270.invalidatePortCache();
+        const auto outs270 = probe270.getWorldOutputs();
+        int nextId = 10;
+        for (const auto& po : outs270) {
+            if (po.kind != TransportKind::Conveyor) continue;
+            const int ex = po.x + po.dx;
+            const int ey = po.y + po.dy;
+            if (ex >= 0 && ex < 10 && ey >= 0 && ey < 10) {
+                FacilityNode blocker = makeNode(nextId++, "ITEM_LOG_SPLITTER", ex, ey, 0);
+                blocker.pinned = true;
+                nodes.push_back(blocker);
+            }
+        }
+        std::vector<LogicNet> nets = {
+            {0, 1, "ITEM_IRON_NUGGET", -1, -1, TransportKind::Conveyor},
+        };
+        // Sanity check precondition: rot=270 has 0 open exits and 0 OOB; rot=0 and rot=180 have >0 exits and >0 OOB.
+        FixedOutlineGrid grid(10, 10);
+        {
+            auto checkPose = [&](int rot, bool expectOOB, int expectMinExits, int expectMaxExits) {
+                auto tmp = nodes;
+                tmp[0].rotation = rot;
+                tmp[0].invalidatePortCache();
+                CHECK_EQ(grid.calcOutOfBoundsPenalty(tmp[0]) > 0, expectOOB);
+                const int exits = OptimizerGeometry::countOpenPortExits(tmp, nets, 0, 10, 10, true, nullptr);
+                CHECK(exits >= expectMinExits && exits <= expectMaxExits);
+            };
+            checkPose(270, false, 0, 0);
+            checkPose(0, true, 1, 1);
+            checkPose(180, true, 1, 1);
+        }
+
+        CompactorSA sa;
+        sa.config.enableExitAwareProposals = true;
+        sa.config.alpha = 0;
+        sa.config.beta = 0;
+        sa.config.gamma = 0;
+        sa.config.epsilon = 0;
+        sa.config.zeta = 0;
+        sa.config.theta = 0;
+        sa.config.iota = 0;
+        sa.config.initialTemp = 100.0f;
+        sa.init(nodes, nets, grid, nullptr);
+        sa.start();
+
+        CompactorSA::ThreadState ts;
+        ts.copyFrom(sa.currentState);
+        std::mt19937 rng(42);
+        int rotateHits = 0;
+        for (int attempt = 0; attempt < 200 && rotateHits < 10; ++attempt) {
+            ts.copyFrom(sa.currentState);
+            sa.perturbLocal(ts, 100.0f, rng, nullptr, false);
+            if (ts.nodes[0].x == 6 && ts.nodes[0].y == 2 && ts.nodes[0].rotation != 90) {
+                CHECK_EQ(ts.nodes[0].rotation, 270);
+                ++rotateHits;
+            }
+        }
+        CHECK(rotateHits == 10);
+    }
+
     auto runOnce = []() {
         std::vector<FacilityNode> nodes = {
             makeNode(0, "ITEM_PORT_POWER_DIFFUSER_1", 10, 8, 0),

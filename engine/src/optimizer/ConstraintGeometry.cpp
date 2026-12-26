@@ -688,7 +688,12 @@ int countOpenPortExits(const std::vector<FacilityNode>& nodes,
         return false;
     };
 
+    static_assert(RouterWorkspace::kMaxPortMaskBits <= 32, "per-port cache uses uint32_t bitmasks");
     int openCount = 0;
+    uint32_t outChecked = 0;
+    uint32_t outOpen = 0;
+    uint32_t inChecked = 0;
+    uint32_t inOpen = 0;
     const auto& outs = node.getWorldOutputs();
     const auto& ins = node.getWorldInputs();
     auto scoreNet = [&](const LogicNet& net) {
@@ -700,8 +705,15 @@ int countOpenPortExits(const std::vector<FacilityNode>& nodes,
                 if (po.kind != net.transport) continue;
                 if (!enableDynamicPorts && net.srcPortIdx != -1 && net.srcPortIdx != static_cast<int>(i)) continue;
                 if (i >= RouterWorkspace::kMaxPortMaskBits) continue;
-                if (!RouterDetail::isSourcePortInBounds(node, po, gridW, gridH)) continue;
-                if (!cellBlocked(po.x + po.dx, po.y + po.dy, net.transport)) {
+                const uint32_t bit = static_cast<uint32_t>(1u) << i;
+                if ((outChecked & bit) == 0) {
+                    outChecked |= bit;
+                    if (RouterDetail::isSourcePortInBounds(node, po, gridW, gridH) &&
+                        !cellBlocked(po.x + po.dx, po.y + po.dy, po.kind)) {
+                        outOpen |= bit;
+                    }
+                }
+                if ((outOpen & bit) != 0) {
                     found = true;
                     break;
                 }
@@ -715,8 +727,15 @@ int countOpenPortExits(const std::vector<FacilityNode>& nodes,
                 if (pi.kind != net.transport) continue;
                 if (!enableDynamicPorts && net.dstPortIdx != -1 && net.dstPortIdx != static_cast<int>(j)) continue;
                 if (j >= RouterWorkspace::kMaxPortMaskBits) continue;
-                if (pi.x < 0 || pi.y < 0 || pi.x >= gridW || pi.y >= gridH) continue;
-                if (!cellBlocked(pi.x + pi.dx, pi.y + pi.dy, net.transport)) {
+                const uint32_t bit = static_cast<uint32_t>(1u) << j;
+                if ((inChecked & bit) == 0) {
+                    inChecked |= bit;
+                    if (pi.x >= 0 && pi.y >= 0 && pi.x < gridW && pi.y < gridH &&
+                        !cellBlocked(pi.x + pi.dx, pi.y + pi.dy, pi.kind)) {
+                        inOpen |= bit;
+                    }
+                }
+                if ((inOpen & bit) != 0) {
                     found = true;
                     break;
                 }
