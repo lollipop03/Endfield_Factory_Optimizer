@@ -16,6 +16,7 @@ const DEFAULT_REPO_ROOT = path.resolve(__dirname, '..');
 const DEFAULT_BINARY = path.join(DEFAULT_REPO_ROOT, 'build/headless/Endfield_Factory_Optimizer');
 const DEFAULT_PORT = 8787;
 const DEFAULT_BUDGET_MS = 30_000;
+const UNLIMITED_BUDGET_CAP_MS = 105_000;
 const MAX_BUDGET_MS = 300_000;
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 const MAX_TIMEOUT_MS = 330_000;
@@ -29,6 +30,15 @@ function isAllowedHost(hostHeader) {
   if (typeof hostHeader !== 'string' || !hostHeader.trim()) return false;
   try {
     const parsed = new URL(`http://${hostHeader.trim()}`);
+    if (
+      parsed.username !== '' ||
+      parsed.password !== '' ||
+      parsed.pathname !== '/' ||
+      parsed.search !== '' ||
+      parsed.hash !== ''
+    ) {
+      return false;
+    }
     return LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase());
   } catch {
     return false;
@@ -63,9 +73,8 @@ export function buildCliArgs(body, inFile, outFile) {
   const args = ['--headless', '--allow-invalid', '--input', inFile, '--output', outFile];
 
   const budgetMs = resolveEffectiveBudgetMs(body);
-  if (budgetMs > 0) {
-    args.push('--budget-ms', String(budgetMs));
-  }
+  const cliBudgetMs = budgetMs > 0 ? budgetMs : UNLIMITED_BUDGET_CAP_MS;
+  args.push('--budget-ms', String(cliBudgetMs));
 
   if (
     typeof body?.seed === 'number' &&
@@ -109,6 +118,7 @@ export function buildCliArgs(body, inFile, outFile) {
 }
 
 function sendJson(res, status, payload, corsHeaders = {}) {
+  if (res.writableEnded || res.destroyed) return;
   const text = JSON.stringify(payload);
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
@@ -159,6 +169,13 @@ function readBodyLimited(req, maxBytes) {
       settled = true;
       reject(err);
     });
+    const onAbort = () => {
+      if (settled || req.complete) return;
+      settled = true;
+      reject(Object.assign(new Error('Request aborted'), { statusCode: 400 }));
+    };
+    req.on('aborted', onAbort);
+    req.on('close', onAbort);
   });
 }
 
@@ -203,12 +220,16 @@ export function createRefineServer(config = {}) {
       return;
     }
 
+    const allowPrivateNetwork =
+      req.method === 'OPTIONS' &&
+      String(req.headers['access-control-request-private-network'] ?? '').toLowerCase() === 'true';
     const corsHeaders = origin
       ? {
           'Access-Control-Allow-Origin': origin,
           Vary: 'Origin',
           'Access-Control-Allow-Methods': 'POST, OPTIONS',
           'Access-Control-Allow-Headers': 'Content-Type',
+          ...(allowPrivateNetwork ? { 'Access-Control-Allow-Private-Network': 'true' } : {}),
         }
       : {};
 
@@ -297,7 +318,10 @@ export function createRefineServer(config = {}) {
 
       const args = buildCliArgs(body, inFile, outFile);
       const budgetMs = resolveEffectiveBudgetMs(body);
-      const timeout = budgetMs > 0 ? Math.min(MAX_TIMEOUT_MS, budgetMs + 15_000) : 120_000;
+      const timeout =
+        budgetMs > 0
+          ? Math.min(MAX_TIMEOUT_MS, budgetMs + 15_000)
+          : UNLIMITED_BUDGET_CAP_MS + 15_000;
 
       await runCli(binary, args, {
         cwd: repoRoot,

@@ -91,7 +91,9 @@ describe('refine-server', () => {
     ]);
 
     const unlimitedArgs = buildCliArgs({ budgetMs: 0 }, '/tmp/in.json', '/tmp/out.json');
-    assert.equal(unlimitedArgs.includes('--budget-ms'), false);
+    const budgetIdx = unlimitedArgs.indexOf('--budget-ms');
+    assert.notEqual(budgetIdx, -1);
+    assert.equal(unlimitedArgs[budgetIdx + 1], '105000');
   });
 
   it('handles 200 happy path, cleans temp dir, and handles CORS preflight', async () => {
@@ -109,10 +111,14 @@ describe('refine-server', () => {
       const pre = await rawRequest({
         port: srv.port,
         method: 'OPTIONS',
-        headers: { Origin: 'http://localhost:5173' },
+        headers: {
+          Origin: 'http://localhost:5173',
+          'Access-Control-Request-Private-Network': 'true',
+        },
       });
       assert.equal(pre.status, 204);
       assert.equal(pre.headers['access-control-allow-origin'], 'http://localhost:5173');
+      assert.equal(pre.headers['access-control-allow-private-network'], 'true');
 
       const body = JSON.stringify({ layoutJson: '{"nodes":[],"nets":[]}', seed: 7, budgetMs: 500 });
       const ok = await rawRequest({
@@ -140,6 +146,18 @@ describe('refine-server', () => {
         headers: { Host: 'evil.example:8787' },
       });
       assert.equal(badHost.status, 403);
+
+      const userInfoHost = await rawRequest({
+        port: srv.port,
+        headers: { Host: 'user@127.0.0.1:8787' },
+      });
+      assert.equal(userInfoHost.status, 403);
+
+      const pathHost = await rawRequest({
+        port: srv.port,
+        headers: { Host: '127.0.0.1:8787/foo' },
+      });
+      assert.equal(pathHost.status, 403);
 
       const badOrigin = await rawRequest({
         port: srv.port,
