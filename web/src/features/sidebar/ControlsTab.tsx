@@ -1,4 +1,4 @@
-import { useRef, type ChangeEvent } from 'react';
+import { useRef, useState, type ChangeEvent } from 'react';
 import {
   STARTER_PRESETS,
   UI_MESSAGES,
@@ -21,6 +21,9 @@ export interface ControlsTabProps {
   threadCount: number;
   maxThreads: number;
   statusNote: string | null;
+  isRefining: boolean;
+  remoteRefineError: string | null;
+  onRemoteRefine: (url: string) => void;
   onImportJson: (jsonText: string, filename: string) => void;
   onExportJson: () => void;
   onExportPng: () => void;
@@ -50,6 +53,9 @@ export function ControlsTab({
   threadCount,
   maxThreads,
   statusNote,
+  isRefining,
+  remoteRefineError,
+  onRemoteRefine,
   onImportJson,
   onExportJson,
   onExportPng,
@@ -68,9 +74,42 @@ export function ControlsTab({
   onApplyBestValid,
 }: ControlsTabProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [refineUrl, setRefineUrl] = useState('http://127.0.0.1:8787/refine');
+  const [seedDraft, setSeedDraft] = useState<string | null>(null);
+  const [budgetDraft, setBudgetDraft] = useState<string | null>(null);
   const { defaults } = catalog;
   const { options } = session;
   const optimizing = liveStats.isOptimizing;
+
+  const commitSeed = () => {
+    if (seedDraft === null) return;
+    const raw = seedDraft.trim();
+    setSeedDraft(null);
+    const current = options.seed ?? -1;
+    let next = -1;
+    if (raw) {
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed) && parsed >= 0) {
+        next = Math.min(2147483647, Math.floor(parsed));
+      }
+    }
+    if (next !== current) onOptionsChange({ seed: next });
+  };
+
+  const commitBudget = () => {
+    if (budgetDraft === null) return;
+    const raw = budgetDraft.trim();
+    setBudgetDraft(null);
+    const current = options.budgetMs ?? 0;
+    let next = 0;
+    if (raw) {
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        next = Math.min(300000, Math.floor(parsed));
+      }
+    }
+    if (next !== current) onOptionsChange({ budgetMs: next });
+  };
   const maxGridW = Math.max(defaults.guiMaxGridSize, liveGrid.width);
   const maxGridH = Math.max(defaults.guiMaxGridSize, liveGrid.height);
   const t = UI_MESSAGES[lang];
@@ -124,18 +163,18 @@ export function ControlsTab({
         <button
           type="button"
           className="btn"
-          disabled={optimizing}
+          disabled={optimizing || isRefining}
           onClick={() => fileInputRef.current?.click()}
         >
           {t.importJson}
         </button>
-        <button type="button" className="btn" disabled={optimizing} onClick={onExportJson}>
+        <button type="button" className="btn" disabled={optimizing || isRefining} onClick={onExportJson}>
           {t.exportJson}
         </button>
         <button
           type="button"
           className="btn btn-subtle"
-          disabled={optimizing}
+          disabled={optimizing || isRefining}
           onClick={onClearLayout}
           title={t.clearLayoutTooltip}
         >
@@ -143,17 +182,17 @@ export function ControlsTab({
         </button>
       </div>
       <div className="btn-row">
-        <button type="button" className="btn" disabled={optimizing} onClick={onExportPng}>
+        <button type="button" className="btn" disabled={optimizing || isRefining} onClick={onExportPng}>
           {t.exportPng}
         </button>
-        <button type="button" className="btn" disabled={optimizing} onClick={onShareLink}>
+        <button type="button" className="btn" disabled={optimizing || isRefining} onClick={onShareLink}>
           {t.shareLink}
         </button>
       </div>
       <select
         className="preset-select"
         aria-label={t.loadPresetPlaceholder}
-        disabled={optimizing}
+        disabled={optimizing || isRefining}
         value=""
         onChange={(e) => {
           const presetId = e.target.value as StarterPresetId | '';
@@ -183,6 +222,7 @@ export function ControlsTab({
           min={defaults.guiMinGridSize}
           max={maxGridW}
           step={1}
+          disabled={isRefining}
           value={Math.min(maxGridW, Math.max(defaults.guiMinGridSize, liveGrid.width))}
           onChange={(e) => onGridChange({ width: Number(e.target.value) })}
         />
@@ -197,6 +237,7 @@ export function ControlsTab({
           min={defaults.guiMinGridSize}
           max={maxGridH}
           step={1}
+          disabled={isRefining}
           value={Math.min(maxGridH, Math.max(defaults.guiMinGridSize, liveGrid.height))}
           onChange={(e) => onGridChange({ height: Number(e.target.value) })}
         />
@@ -214,7 +255,7 @@ export function ControlsTab({
           min={Math.round(defaults.minInitialTemp)}
           max={Math.round(defaults.maxInitialTemp)}
           step={1}
-          disabled={optimizing}
+          disabled={optimizing || isRefining}
           value={Math.round(options.initialTemp)}
           onChange={(e) => onOptionsChange({ initialTemp: Number(e.target.value) })}
         />
@@ -230,7 +271,7 @@ export function ControlsTab({
           min={Number(defaults.minCoolingRate.toFixed(5))}
           max={Number(defaults.maxCoolingRate.toFixed(5))}
           step={0.00001}
-          disabled={optimizing}
+          disabled={optimizing || isRefining}
           value={Number(options.coolingRate.toFixed(5))}
           onChange={(e) => onOptionsChange({ coolingRate: Number(e.target.value) })}
         />
@@ -262,12 +303,50 @@ export function ControlsTab({
             min={defaults.minThreads}
             max={maxThreads}
             step={1}
-            disabled={optimizing || maxThreads <= defaults.minThreads}
+            disabled={optimizing || isRefining || maxThreads <= defaults.minThreads}
             value={effectiveThreadCount}
             onChange={(e) => onThreadCountChange(Number(e.target.value))}
           />
         </label>
       )}
+
+      <label className="field-row">
+        <span>{t.seed}</span>
+        <input
+          type="number"
+          className="text-input mono"
+          min={0}
+          max={2147483647}
+          step={1}
+          disabled={optimizing || isRefining}
+          placeholder={t.seedRandomPlaceholder}
+          value={seedDraft !== null ? seedDraft : (options.seed ?? -1) >= 0 ? String(options.seed) : ''}
+          onChange={(e) => setSeedDraft(e.target.value)}
+          onBlur={commitSeed}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur();
+          }}
+        />
+      </label>
+
+      <label className="field-row">
+        <span>{t.budgetMs}</span>
+        <input
+          type="number"
+          className="text-input mono"
+          min={0}
+          max={300000}
+          step={500}
+          disabled={optimizing || isRefining}
+          placeholder={t.budgetUnlimitedPlaceholder}
+          value={budgetDraft !== null ? budgetDraft : (options.budgetMs ?? 0) > 0 ? String(options.budgetMs) : ''}
+          onChange={(e) => setBudgetDraft(e.target.value)}
+          onBlur={commitBudget}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur();
+          }}
+        />
+      </label>
 
       {/* Controls */}
       <div className="section-label">{t.sectionControls}</div>
@@ -275,6 +354,7 @@ export function ControlsTab({
         <label className="checkbox-row">
           <input
             type="checkbox"
+            disabled={isRefining}
             checked={options.autoShrink}
             onChange={(e) => onOptionsChange({ autoShrink: e.target.checked })}
           />
@@ -283,6 +363,7 @@ export function ControlsTab({
         <label className="checkbox-row">
           <input
             type="checkbox"
+            disabled={isRefining}
             checked={options.enableLP}
             onChange={(e) => onOptionsChange({ enableLP: e.target.checked })}
           />
@@ -291,7 +372,7 @@ export function ControlsTab({
         <label className="checkbox-row">
           <input
             type="checkbox"
-            disabled={optimizing}
+            disabled={optimizing || isRefining}
             checked={options.enableDynamicPorts}
             onChange={(e) => onOptionsChange({ enableDynamicPorts: e.target.checked })}
           />
@@ -300,6 +381,7 @@ export function ControlsTab({
         <label className="checkbox-row" title={t.autoManagePylonsTooltip}>
           <input
             type="checkbox"
+            disabled={isRefining}
             checked={options.autoManagePylons}
             onChange={(e) => onOptionsChange({ autoManagePylons: e.target.checked })}
           />
@@ -313,7 +395,7 @@ export function ControlsTab({
             <button
               type="button"
               className="btn btn-primary"
-              disabled={session.nodes.length === 0}
+              disabled={isRefining || session.nodes.length === 0}
               onClick={onStartSingleThread}
             >
               {t.startSTSA}
@@ -321,7 +403,7 @@ export function ControlsTab({
             <button
               type="button"
               className="btn"
-              disabled={!catalog.supportsParallel || session.nodes.length === 0}
+              disabled={isRefining || !catalog.supportsParallel || session.nodes.length === 0}
               onClick={onStartParallel}
               title={
                 catalog.supportsParallel
@@ -333,12 +415,12 @@ export function ControlsTab({
             </button>
           </div>
           {liveStats.canUndo && (
-            <button type="button" className="btn" onClick={onUndo}>
+            <button type="button" className="btn" disabled={isRefining} onClick={onUndo}>
               {t.undoOptimization}
             </button>
           )}
           {session.nodes.length > 0 && (
-            <button type="button" className="btn btn-subtle" onClick={onReset}>
+            <button type="button" className="btn btn-subtle" disabled={isRefining} onClick={onReset}>
               {t.resetPositions}
             </button>
           )}
@@ -350,11 +432,34 @@ export function ControlsTab({
       )}
 
       {liveStats.hasBestValid && !optimizing && (
-        <button type="button" className="btn btn-ok" onClick={onApplyBestValid}>
+        <button type="button" className="btn btn-ok" disabled={isRefining} onClick={onApplyBestValid}>
           {t.applyBestValid}
           {bestGridDiffers ? ` (${liveStats.bestValidGridW}x${liveStats.bestValidGridH})` : ''}
         </button>
       )}
+
+      {/* Remote Refine */}
+      <div className="section-label">{t.sectionRemoteRefine}</div>
+      <div className="btn-row refine-row">
+        <input
+          type="url"
+          className="text-input mono"
+          aria-label={t.sectionRemoteRefine}
+          placeholder={t.remoteRefineUrlPlaceholder}
+          disabled={optimizing || isRefining}
+          value={refineUrl}
+          onChange={(e) => setRefineUrl(e.target.value)}
+        />
+        <button
+          type="button"
+          className="btn"
+          disabled={optimizing || isRefining || session.nodes.length === 0 || !refineUrl.trim()}
+          onClick={() => onRemoteRefine(refineUrl.trim())}
+        >
+          {isRefining ? t.remoteRefiningButton : t.remoteRefineButton}
+        </button>
+      </div>
+      {remoteRefineError && <div className="status-note status-err">{remoteRefineError}</div>}
 
       {/* Stats */}
       <div className="section-label">{t.sectionStats}</div>
@@ -453,6 +558,36 @@ export function ControlsTab({
             {session.nodes.length} | {session.nets.length}
           </span>
         </div>
+        <div className="stat-row stat-sub">
+          <span>{t.statPhase}</span>
+          <span>{liveStats.phase ?? 'idle'}</span>
+        </div>
+        <div className="stat-row stat-sub">
+          <span>{t.statProgress}</span>
+          <span>{Math.round(liveStats.progressPercent ?? 0)}%</span>
+        </div>
+        {(session.paretoFrontier?.length ?? 0) > 0 && (
+          <>
+            <div className="stat-divider" />
+            <div className="stat-row stat-sub">
+              <span>{t.statPareto}</span>
+              <span>{session.paretoFrontier!.length}</span>
+            </div>
+            {session.paretoFrontier!.slice(0, 3).map((pt, idx) => (
+              <div
+                key={`${pt.gridW}x${pt.gridH}-${idx}`}
+                className="stat-row stat-sub"
+              >
+                <span>
+                  &nbsp;&nbsp;{pt.gridW}&times;{pt.gridH} ({pt.area})
+                </span>
+                <span>
+                  L={pt.routedLength} B={pt.bends}
+                </span>
+              </div>
+            ))}
+          </>
+        )}
       </div>
     </div>
   );

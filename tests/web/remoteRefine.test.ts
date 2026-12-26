@@ -151,4 +151,31 @@ describe('RemoteRefineClient', () => {
     await expect(client.refine(backend, { timeoutMs: 25 })).rejects.toThrow(/timed out/i);
     expect(backend.loadLayoutJson).not.toHaveBeenCalled();
   });
+
+  it('forwards options, seed, and budgetMs verbatim in POST body', async () => {
+    const refinedState = makeFakeState(8);
+    const backend = makeMockBackend('{"nodes":[]}', refinedState);
+    const options = {
+      initialTemp: 25,
+      coolingRate: 0.99935,
+      autoShrink: true,
+      enableLP: true,
+      enableDynamicPorts: true,
+      autoManagePylons: true,
+      maxIterations: 5000,
+    };
+    const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      expect(JSON.parse(String(init?.body))).toEqual({
+        layoutJson: '{"nodes":[]}',
+        budgetMs: 2000,
+        seed: 7,
+        options,
+      });
+      return new Response(JSON.stringify({ layoutJson: '{"nodes":[]}' }), { status: 200 });
+    }) as typeof fetch;
+
+    const client = new RemoteRefineClient('http://localhost:8787/refine', fetchImpl);
+    await client.refine(backend, { budgetMs: 2000, seed: 7, options });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
 });

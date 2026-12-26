@@ -45,6 +45,7 @@ export interface FactoryCanvasProps {
   subscribeLiveFrame: (listener: (frame: LiveFrame) => void) => () => void;
   draggingFacilityType: string | null;
   selectedNodeId: number | null;
+  isRefining?: boolean;
   onSelectNode: (nodeId: number | null) => void;
   onAddFacility: (typeId: string, gx: number, gy: number) => void;
   onMoveFacility: (nodeId: number, gx: number, gy: number) => void;
@@ -68,6 +69,7 @@ export function FactoryCanvas({
   subscribeLiveFrame,
   draggingFacilityType,
   selectedNodeId,
+  isRefining = false,
   onSelectNode,
   onAddFacility,
   onMoveFacility,
@@ -111,6 +113,7 @@ export function FactoryCanvas({
   // Mutable refs keep 60 FPS canvas interaction & live SA updates completely free of React re-renders
   const sessionRef = useRef<SessionState>(session);
   const langRef = useRef<Language>(lang);
+  const isRefiningRef = useRef<boolean>(isRefining);
   const cameraRef = useRef<Camera2D>({ targetX: 0, targetY: 0, zoom: 1 });
   const cameraInitializedRef = useRef(false);
   const sizeRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
@@ -214,6 +217,18 @@ export function FactoryCanvas({
     scheduleRender();
   }, [lang, scheduleRender]);
 
+  useEffect(() => {
+    isRefiningRef.current = isRefining;
+    if (isRefining) {
+      overlayRef.current.connectingFrom = null;
+      overlayRef.current.dragOverride = null;
+      overlayRef.current.dragPreview = null;
+      overlayRef.current.pointerGrid = null;
+      dragStateRef.current.mode = 'none';
+      scheduleRender();
+    }
+  }, [isRefining, scheduleRender]);
+
   // Repaint canvas automatically as facility PNG artwork finishes decoding
   useEffect(() => {
     return imageCache.subscribe(scheduleRender);
@@ -290,6 +305,8 @@ export function FactoryCanvas({
       if (event.code === 'Space') {
         event.preventDefault();
         fitCamera();
+      } else if (isRefiningRef.current) {
+        return;
       } else if ((event.key === 'r' || event.key === 'R') && overlayRef.current.selectedNodeId !== null) {
         event.preventDefault();
         onRotateFacility(overlayRef.current.selectedNodeId);
@@ -369,7 +386,7 @@ export function FactoryCanvas({
     if (event.button !== 0) return;
 
     const hit = hitTestTopmost(sessionRef.current.nodes, gx, gy, facilityMap, catalog.constants);
-    if (hit.port) {
+    if (hit.port && !isRefiningRef.current) {
       drag.mode = 'connect';
       overlayRef.current.connectingFrom = hit.port;
       overlayRef.current.pointerGrid = { gx, gy };
@@ -382,7 +399,7 @@ export function FactoryCanvas({
       const node = sessionRef.current.nodes.find((n) => n.id === hit.nodeId);
       if (node) {
         onSelectNode(node.id);
-        if (!sessionRef.current.stats.isOptimizing) {
+        if (!sessionRef.current.stats.isOptimizing && !isRefiningRef.current) {
           drag.mode = 'moveNode';
           drag.nodeId = node.id;
           drag.offsetGx = gx - node.x;
@@ -481,16 +498,18 @@ export function FactoryCanvas({
     const drag = dragStateRef.current;
 
     if (drag.button === 2 && !drag.moved) {
-      // Right-click tap: delete port/conduit connections or rotate facility
-      const hit = hitTestTopmost(sessionRef.current.nodes, gx, gy, facilityMap, catalog.constants);
-      if (hit.port) {
-        if (hit.port.kind === 'conduit') {
-          onRemoveConduitLinksForNode(hit.port.nodeId);
-        } else {
-          onRemoveConnectionsOnPort(hit.port.nodeId, hit.port.portIdx, hit.port.isOutput);
+      if (!isRefiningRef.current) {
+        // Right-click tap: delete port/conduit connections or rotate facility
+        const hit = hitTestTopmost(sessionRef.current.nodes, gx, gy, facilityMap, catalog.constants);
+        if (hit.port) {
+          if (hit.port.kind === 'conduit') {
+            onRemoveConduitLinksForNode(hit.port.nodeId);
+          } else {
+            onRemoveConnectionsOnPort(hit.port.nodeId, hit.port.portIdx, hit.port.isOutput);
+          }
+        } else if (hit.nodeId !== null) {
+          onRotateFacility(hit.nodeId);
         }
-      } else if (hit.nodeId !== null) {
-        onRotateFacility(hit.nodeId);
       }
     } else if (drag.mode === 'moveNode') {
       const movedNodeId = drag.nodeId;
@@ -549,6 +568,7 @@ export function FactoryCanvas({
   };
 
   const handleDragOver = (event: DragEvent<HTMLCanvasElement>) => {
+    if (isRefiningRef.current) return;
     const typeId = draggingFacilityType || event.dataTransfer.getData('text/plain');
     if (!typeId) return;
     event.preventDefault();
@@ -571,9 +591,13 @@ export function FactoryCanvas({
 
   const handleDrop = (event: DragEvent<HTMLCanvasElement>) => {
     event.preventDefault();
-    const typeId = event.dataTransfer.getData('text/plain') || draggingFacilityType;
     overlayRef.current.dragPreview = null;
     onClearPaletteDrag();
+    if (isRefiningRef.current) {
+      scheduleRender();
+      return;
+    }
+    const typeId = event.dataTransfer.getData('text/plain') || draggingFacilityType;
     if (!typeId) {
       scheduleRender();
       return;
@@ -719,7 +743,7 @@ export function FactoryCanvas({
         <button type="button" className="hud-btn" onClick={fitCamera} title={t.fitViewTooltip}>
           {t.fitView}
         </button>
-        {selectedNode && !session.stats.isOptimizing && (
+        {selectedNode && !session.stats.isOptimizing && !isRefining && (
           <button
             type="button"
             className={`hud-btn${selectedNode.pinned ? ' is-pinned' : ''}`}

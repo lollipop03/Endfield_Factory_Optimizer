@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { createOptimizerBackend, type OptimizerBackend } from '@/engine';
+import { createOptimizerBackend, RemoteRefineClient, type OptimizerBackend } from '@/engine';
 import { FactoryCanvas } from '@/features/canvas/FactoryCanvas';
 import { exportLayoutToPng } from '@/features/canvas/exportPng';
 import { isExternalFluidExtractorType } from '@/features/canvas/viewportGeometry';
@@ -48,6 +48,10 @@ export default function App() {
   const [selectedNodeId, setSelectedNodeId] = useState<number | null>(null);
   const [draggingFacilityType, setDraggingFacilityType] = useState<string | null>(null);
   const [statusNote, setStatusNote] = useState<StatusNoteState | null>(null);
+  const [isRefining, setIsRefining] = useState(false);
+  const isRefiningRef = useRef(false);
+  const refineAbortRef = useRef<AbortController | null>(null);
+  const [remoteRefineError, setRemoteRefineError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -144,6 +148,8 @@ export default function App() {
 
     return () => {
       disposed = true;
+      refineAbortRef.current?.abort();
+      refineAbortRef.current = null;
       unsubLive();
       unsubState();
       backend.dispose();
@@ -172,6 +178,7 @@ export default function App() {
 
   const handleAddFacility = useCallback(
     (typeId: string, gx: number, gy: number) => {
+      if (isRefiningRef.current) return;
       backendRef.current?.addFacility(typeId, gx, gy).then(({ id, state }) => {
         applyFullState(state, true);
         setSelectedNodeId(id);
@@ -182,7 +189,7 @@ export default function App() {
 
   const handleQuickAddFacility = useCallback(
     (typeId: string) => {
-      if (!session || !catalog) return;
+      if (isRefiningRef.current || !session || !catalog) return;
       const ft = catalog.facilities.find((f) => f.id === typeId);
       const w = ft ? ft.gridW : 3;
       const h = ft ? ft.gridH : 3;
@@ -212,6 +219,7 @@ export default function App() {
 
   const handleMoveFacility = useCallback(
     (nodeId: number, gx: number, gy: number) => {
+      if (isRefiningRef.current) return;
       backendRef.current?.moveFacility(nodeId, gx, gy).then((state) => applyFullState(state, true));
     },
     [applyFullState],
@@ -219,6 +227,7 @@ export default function App() {
 
   const handleRotateFacility = useCallback(
     (nodeId: number) => {
+      if (isRefiningRef.current) return;
       backendRef.current?.rotateFacility(nodeId).then((state) => applyFullState(state, true));
     },
     [applyFullState],
@@ -226,6 +235,7 @@ export default function App() {
 
   const handleRemoveFacility = useCallback(
     (nodeId: number) => {
+      if (isRefiningRef.current) return;
       backendRef.current?.removeFacility(nodeId).then((state) => applyFullState(state, true));
     },
     [applyFullState],
@@ -233,6 +243,7 @@ export default function App() {
 
   const handleTogglePinFacility = useCallback(
     (nodeId: number, pinned: boolean) => {
+      if (isRefiningRef.current) return;
       backendRef.current
         ?.setFacilityPinned(nodeId, pinned)
         .then((state) => applyFullState(state, true));
@@ -242,6 +253,7 @@ export default function App() {
 
   const handleAddConnection = useCallback(
     (srcNodeId: number, srcPortIdx: number, dstNodeId: number, dstPortIdx: number) => {
+      if (isRefiningRef.current) return;
       backendRef.current
         ?.addConnection(srcNodeId, srcPortIdx, dstNodeId, dstPortIdx)
         .then((state) => applyFullState(state, true));
@@ -251,6 +263,7 @@ export default function App() {
 
   const handleRemoveConnectionsOnPort = useCallback(
     (nodeId: number, portIdx: number, isOutput: boolean) => {
+      if (isRefiningRef.current) return;
       backendRef.current
         ?.removeConnectionsOnPort(nodeId, portIdx, isOutput)
         .then((state) => applyFullState(state, true));
@@ -260,6 +273,7 @@ export default function App() {
 
   const handleAddConduitLink = useCallback(
     (inletNodeId: number, outletNodeId: number) => {
+      if (isRefiningRef.current) return;
       backendRef.current
         ?.addConduitLink(inletNodeId, outletNodeId)
         .then((state) => applyFullState(state, true));
@@ -269,6 +283,7 @@ export default function App() {
 
   const handleRemoveConduitLinksForNode = useCallback(
     (nodeId: number) => {
+      if (isRefiningRef.current) return;
       backendRef.current
         ?.removeConduitLinksForNode(nodeId)
         .then((state) => applyFullState(state, true));
@@ -278,6 +293,7 @@ export default function App() {
 
   const handleRegionChange = useCallback(
     (region: RegionMode) => {
+      if (isRefiningRef.current) return;
       setSession((prev) =>
         prev ? { ...prev, ioLines: { ...prev.ioLines, region } } : prev,
       );
@@ -291,6 +307,7 @@ export default function App() {
 
   const handleWolongConfigChange = useCallback(
     (config: WolongConfigUpdate) => {
+      if (isRefiningRef.current) return;
       setSession((prev) =>
         prev
           ? {
@@ -314,6 +331,7 @@ export default function App() {
 
   const handleIOLinesChange = useCallback(
     (patch: { northLen?: number; westLen?: number }) => {
+      if (isRefiningRef.current) return;
       const nextNorth = patch.northLen ?? ioRef.current.northLen;
       const nextWest = patch.westLen ?? ioRef.current.westLen;
       ioRef.current = { northLen: nextNorth, westLen: nextWest };
@@ -337,6 +355,7 @@ export default function App() {
 
   const handleGridChange = useCallback(
     (patch: { width?: number; height?: number }) => {
+      if (isRefiningRef.current) return;
       const nextW = patch.width ?? gridRef.current.width;
       const nextH = patch.height ?? gridRef.current.height;
       gridRef.current = { width: nextW, height: nextH };
@@ -353,6 +372,7 @@ export default function App() {
 
   const handleOptionsChange = useCallback(
     (patch: Partial<OptimizerOptions>) => {
+      if (isRefiningRef.current) return;
       // Optimistic update keeps range sliders and checkboxes instantaneous
       setSession((prev) => (prev ? { ...prev, options: { ...prev.options, ...patch } } : prev));
       const markStale =
@@ -373,6 +393,7 @@ export default function App() {
 
   const handleImportJson = useCallback(
     (jsonText: string, filename: string) => {
+      if (isRefiningRef.current) return;
       backendRef.current?.loadLayoutJson(jsonText).then(({ ok, state }) => {
         if (ok) {
           setSelectedNodeId(null);
@@ -467,7 +488,7 @@ export default function App() {
   );
 
   const handleClearLayout = useCallback(() => {
-    if (!catalog) return;
+    if (isRefiningRef.current || !catalog) return;
     setSelectedNodeId(null);
     if (window.location.hash.startsWith(SHARE_HASH_PREFIX)) {
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
@@ -481,6 +502,7 @@ export default function App() {
   }, [applyFullState, catalog]);
 
   const handleStartSingleThread = useCallback(() => {
+    if (isRefiningRef.current) return;
     setIsStale(false);
     setStatusNote(null);
     setLiveStats((prev) =>
@@ -490,6 +512,7 @@ export default function App() {
   }, []);
 
   const handleStartParallel = useCallback(() => {
+    if (isRefiningRef.current) return;
     const minThreads = catalog?.defaults.minThreads ?? 1;
     const clampedThreads = Math.max(minThreads, Math.min(maxThreads, threadCount));
     setIsStale(false);
@@ -505,16 +528,56 @@ export default function App() {
   }, [applyFullState]);
 
   const handleUndo = useCallback(() => {
+    if (isRefiningRef.current) return;
     backendRef.current?.undo().then((state) => applyFullState(state, true));
   }, [applyFullState]);
 
   const handleReset = useCallback(() => {
+    if (isRefiningRef.current) return;
     backendRef.current?.reset().then((state) => applyFullState(state, true));
   }, [applyFullState]);
 
   const handleApplyBestValid = useCallback(() => {
+    if (isRefiningRef.current) return;
     backendRef.current?.applyBestValid().then((state) => applyFullState(state, false));
   }, [applyFullState]);
+
+  const handleRemoteRefine = useCallback(
+    async (url: string) => {
+      const backend = backendRef.current;
+      if (!backend || !session || liveStats?.isOptimizing || isRefiningRef.current) return;
+      const controller = new AbortController();
+      refineAbortRef.current = controller;
+      isRefiningRef.current = true;
+      setIsRefining(true);
+      setRemoteRefineError(null);
+      try {
+        const seed = (session.options.seed ?? -1) >= 0 ? session.options.seed : undefined;
+        const budgetMs = (session.options.budgetMs ?? 0) > 0 ? session.options.budgetMs! : 0;
+        const timeoutMs = Math.min(330_000, (budgetMs > 0 ? budgetMs : 120_000) + 30_000);
+        const client = new RemoteRefineClient(url);
+        const next = await client.refine(backend, {
+          seed,
+          budgetMs,
+          options: session.options,
+          timeoutMs,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        setSelectedNodeId(null);
+        applyFullState(next, false);
+        setFitTrigger((n) => n + 1);
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        setRemoteRefineError(err instanceof Error ? err.message : String(err));
+      } finally {
+        if (refineAbortRef.current === controller) refineAbortRef.current = null;
+        isRefiningRef.current = false;
+        if (!controller.signal.aborted) setIsRefining(false);
+      }
+    },
+    [applyFullState, liveStats?.isOptimizing, session],
+  );
 
   const t = UI_MESSAGES[lang];
 
@@ -550,6 +613,9 @@ export default function App() {
         threadCount={threadCount}
         maxThreads={maxThreads}
         statusNote={statusNote ? t.formatStatusNote(statusNote) : null}
+        isRefining={isRefining}
+        remoteRefineError={remoteRefineError}
+        onRemoteRefine={handleRemoteRefine}
         onStartFacilityDrag={setDraggingFacilityType}
         onEndFacilityDrag={() => setDraggingFacilityType(null)}
         onQuickAddFacility={handleQuickAddFacility}
@@ -581,6 +647,7 @@ export default function App() {
         subscribeLiveFrame={subscribeLiveFrame}
         draggingFacilityType={draggingFacilityType}
         selectedNodeId={selectedNodeId}
+        isRefining={isRefining}
         onSelectNode={setSelectedNodeId}
         onAddFacility={handleAddFacility}
         onMoveFacility={handleMoveFacility}

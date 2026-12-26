@@ -984,3 +984,25 @@ body,
   font-size: 12px;
   color: var(--text-muted);
 }
+
+.field-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.field-row .text-input {
+  width: 120px;
+}
+
+.refine-row .text-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.refine-row .btn {
+  flex: 0 0 auto;
+}
