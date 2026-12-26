@@ -10,6 +10,9 @@ Release tags use `v<GAME_MAJOR>.<GAME_MINOR>.<PATCH>` synced with the bundled *A
 ### Added
 - **Opt-in automatic Electric/Xiranite Pylon management (`autoManagePylons`, default `false`)**: Added `PylonManager` with pre-SA starvation bootstrap, post-SA starvation repair, and compaction-time excess pylon pruning & `2×2` set-cover consolidation (preserving pinned pylons, region legality, and Undo/Reset fidelity), wired across CLI (`--auto-pylons` / `--no-auto-pylons`), WASM, Web GUI (5 locales), and legacy native GUI.
 
+### Changed
+- **Headless CLI `--strict` export gate is now default-on (PR #84)**: Bare `--headless` runs refuse to save layouts violating hard constraints and exit `2`; pass `--allow-invalid` to opt out (last flag wins).
+
 ## [1.5.0] - 2026-12-06
 
 ### Added
