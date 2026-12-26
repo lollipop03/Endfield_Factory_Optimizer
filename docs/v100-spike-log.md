@@ -209,3 +209,45 @@ Single-component `75` nodes / `85` nets sharing **one** `SP_SUB_HUB` (`0`), **on
 
 - From `0682d3f` / `8e25b34` Phase 2 `Finalize` timings (upper bound on LP wall-clock share; percentages relative to SA+Finalize P50, `≤3.19%` vs total P50 wall): `v75` ST `17/7,252 ms (0.23%)`, `v75` MT-4 `21/5,080 ms (0.41%)`, `wuling_53` ST `41/3,877 ms (1.06%)`, `wuling_53` MT-4 `45/1,384 ms (3.25%)` (and `41/1,587 ms = 2.58%` on `ed84b43`).
 - **Decision outcome:** `0.2%–3.3%` is well below the `>10%` gate → **defer `Interval-sweep compact1D`**. `ortools` is not installed locally → keep **offline OR-Tools oracle** deferred.
+
+---
+
+## Stage 3 — Overlapping-Window LNS & Exit-Aware Proposals A/B (`2026-12-26`)
+
+- **Commit / Date:** baseline `c055f7e` (4-arm prototype matrix) · shipped opt-in exit-aware implementation in PR #85 (`incidentNets` optimization, LNS removed), `2026-12-26`.
+- **Fixtures:** `tests/benchmarks/scale-cases.json` (`wolong_aic_wuling_53`, `55×46`) and `tests/benchmarks/coupled-v75-case.json` (`wolong_tight_coupled_v75`, `55×57`).
+- **Host:** `8` CPUs, `4,106,444,800` bytes (`~3.82 GiB`) RAM.
+- **Independent seeds:** `12345, 12346, 12347` (`3` trials per arm/config; `60` runs in the 4-arm matrix + `9` post-optimization runs).
+- **Exact command shape:**
+  ```bash
+  ./build/headless/Endfield_Factory_Optimizer --headless --allow-invalid \
+    --input <fixture.json> --output <out.json> \
+    --width <W> --height <H> --iterations 22000 --temp 70 --cooling 0.99935 \
+    --threads <0|4> --auto-shrink --enable-lp --enable-dynamic-ports \
+    --port-exit-guard off --seed <12345|12346|12347> [--auto-pylons] [arm flags]
+  ```
+
+### 4-Arm Prototype Matrix (`c055f7e` + uncommitted prototype)
+
+| Arm | `wuling_53` ST (`55×46`) | `wuling_53` MT-4 (`55×46`) | `v75` ST (`55×57`) | `v75` MT-4 (`55×57`) | `v75` MT-4 `--auto-pylons` |
+|---|---|---|---|---|---|
+| `base` | 3/3, `3,148/3,669 ms`, `2,322/2,322`, w=679, b=135 | 3/3, `1,169/1,317 ms`, `2,150/2,193`, w=629, b=81 | 0/3, `5,633/7,428 ms`, w=1,934, b=209 | 0/3, `4,848/5,094 ms`, w=1,458, b=201 | 1/3, `4,148/5,565 ms`, `3,135/3,135`, w=1,617, b=214 (`55×56`) |
+| `lns` (`--lns-window`) | 3/3, `3,445/3,590 ms`, `2,322/2,322`, w=679, b=135 | 3/3, `1,032/1,089 ms`, `2,150/2,193`, w=628, b=94 | 0/3, `5,528/8,272 ms`, w=1,919, b=212 | 0/3, `4,433/5,452 ms`, w=1,451, b=213 | 1/3, `4,284/5,753 ms`, `3,135/3,135`, w=1,456, b=222 (`55×57`) |
+| `exit` (`--exit-aware-proposals`) | 3/3, `3,417/3,884 ms`, `2,322/2,322`, w=679, b=135 | 3/3, `1,282/1,301 ms`, `2,058/2,142`, w=633, b=72 | 0/3, `13,126/17,721 ms`, w=2,028, b=199 | 0/3, `6,808/7,138 ms`, w=1,449, b=181 | **3/3**, `5,351/5,681 ms`, `3,024/3,024`, w=1,346, b=176 |
+| `both` | 3/3, `3,444/4,271 ms`, `2,322/2,322`, w=679, b=135 | 3/3, `1,408/1,415 ms`, `2,107/2,193`, w=616, b=77 | 0/3, `16,692/18,069 ms`, w=1,994, b=188 | 0/3, `5,024/6,492 ms`, w=1,401, b=155 | **3/3**, `5,375/6,546 ms`, `3,021/3,078`, w=1,419, b=190 |
+
+(All `v75` failures without `--auto-pylons`, and `base`/`lns` failures with `--auto-pylons`, were `unr=11,pwr=6`; `wuling_53` ST was `54×43=2,322` across all 4 arms × 3 seeds.)
+
+### Post-`incidentNets` Optimization Re-Measurement (PR #85, `--exit-aware-proposals`)
+
+`OptimizerGeometry::countOpenPortExits` was updated to accept `const std::vector<int>* incidentNets = nullptr` (passing `&state.nodeIdxToNets[idxA]` from `CompactorSAPerturb.cpp`) instead of scanning all nets per candidate:
+
+| Config | Valid | P50 / P95 ms (vs raw `exit` / `base`) | P50 / P95 Area | P50 Wire | P50 Bends | Per-seed outcome |
+|---|---:|---:|---:|---:|---:|---|
+| `wuling_53` MT-4 | 3/3 | 1,061 / 1,145 (`1,282/1,301` raw, `1,169/1,317` base) | 2,193 / 2,193 | 654 | 78 | `ok(51×43=2,193)` / `ok(51×43=2,193)` / `ok(51×37=1,887)` |
+| `v75` ST | 0/3 | 11,670 / 15,482 (`13,126/17,721` raw, `5,633/7,428` base) | 3,135 / 3,135 | 2,028 | 199 | `unr=11,pwr=6` ×3 (exact ST parity vs raw `exit`) |
+| `v75` MT-4 `--auto-pylons` | **3/3** | 4,889 / 6,201 (`5,351/5,681` raw, `4,148/5,565` base) | 3,078 / 3,080 | 1,496 | 188 | `ok(55×56=3,080)` / `ok(53×57=3,021)` / `ok(54×57=3,078)` |
+
+- **Decision outcomes:**
+  1. **Cut / revert overlapping-window LNS (`tryWindowLnsMove`, `--lns-window`, window size `6–12` nodes):** falsified — zero valid-rate or area gain on any config, and bends worsened on MT-4 (`wuling_53` `81→94`, `v75 --auto-pylons` `214→222`). Removed cleanly before commit.
+  2. **Ship `--exit-aware-proposals` opt-in (`default false`, PR #85):** on `n=3` seeds, rescues `v75` MT-4 `--auto-pylons` from `1/3 → 3/3` valid in both raw and `incidentNets`-optimized runs (with lower P50 area, wire, and bends than `base`; `v75` ST remains `0/3`), while `incidentNets` cuts wall-clock vs raw `exit` by `-11.1%` (`v75` ST), `-17.2%` (`wuling_53` MT-4), and `-8.6%` (`v75` MT-4 `--auto-pylons`). Kept **off by default** because ST `v75` wall-clock remains `+107%` over `base` (`11.7 s` vs `5.6 s`, evaluating 3–4 candidate poses per ROTATE/MOVE) and MT-4 `wuling_53` area showed seed-scheduling variance (`2,193` vs `2,058` raw on 3 seeds).

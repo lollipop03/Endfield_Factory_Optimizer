@@ -661,4 +661,100 @@ bool placementExitGuardRejects(const std::vector<FacilityNode>& candidateNodes,
     return false;
 }
 
+int countOpenPortExits(const std::vector<FacilityNode>& nodes,
+                       const std::vector<LogicNet>& nets,
+                       int nodeIdx,
+                       int gridW,
+                       int gridH,
+                       bool enableDynamicPorts,
+                       const std::vector<int>* incidentNets) {
+    if (nodeIdx < 0 || nodeIdx >= static_cast<int>(nodes.size()) ||
+        gridW <= 0 || gridH <= 0 || nets.empty()) {
+        return 0;
+    }
+    if (incidentNets != nullptr && incidentNets->empty()) {
+        return 0;
+    }
+    const FacilityNode& node = nodes[static_cast<size_t>(nodeIdx)];
+    auto cellBlocked = [&](int ex, int ey, TransportKind kind) -> bool {
+        if (ex < 0 || ey < 0 || ex >= gridW || ey >= gridH) return true;
+        const bool isPipe = (kind == TransportKind::Pipe);
+        for (size_t j = 0; j < nodes.size(); ++j) {
+            if (static_cast<int>(j) == nodeIdx) continue;
+            const auto& other = nodes[j];
+            if (isPipe ? isPipeBridgeType(other.typeId) : isBeltBridgeType(other.typeId)) continue;
+            if (occupiesCell(other, ex, ey)) return true;
+        }
+        return false;
+    };
+
+    static_assert(RouterWorkspace::kMaxPortMaskBits <= 32, "per-port cache uses uint32_t bitmasks");
+    int openCount = 0;
+    uint32_t outChecked = 0;
+    uint32_t outOpen = 0;
+    uint32_t inChecked = 0;
+    uint32_t inOpen = 0;
+    const auto& outs = node.getWorldOutputs();
+    const auto& ins = node.getWorldInputs();
+    auto scoreNet = [&](const LogicNet& net) {
+        if (net.transport == TransportKind::UndergroundConduit) return;
+        if (net.srcId == node.id) {
+            bool found = false;
+            for (size_t i = 0; i < outs.size(); ++i) {
+                const auto& po = outs[i];
+                if (po.kind != net.transport) continue;
+                if (!enableDynamicPorts && net.srcPortIdx != -1 && net.srcPortIdx != static_cast<int>(i)) continue;
+                if (i >= RouterWorkspace::kMaxPortMaskBits) continue;
+                const uint32_t bit = static_cast<uint32_t>(1u) << i;
+                if ((outChecked & bit) == 0) {
+                    outChecked |= bit;
+                    if (RouterDetail::isSourcePortInBounds(node, po, gridW, gridH) &&
+                        !cellBlocked(po.x + po.dx, po.y + po.dy, po.kind)) {
+                        outOpen |= bit;
+                    }
+                }
+                if ((outOpen & bit) != 0) {
+                    found = true;
+                    break;
+                }
+            }
+            if (found) ++openCount;
+        }
+        if (net.dstId == node.id) {
+            bool found = false;
+            for (size_t j = 0; j < ins.size(); ++j) {
+                const auto& pi = ins[j];
+                if (pi.kind != net.transport) continue;
+                if (!enableDynamicPorts && net.dstPortIdx != -1 && net.dstPortIdx != static_cast<int>(j)) continue;
+                if (j >= RouterWorkspace::kMaxPortMaskBits) continue;
+                const uint32_t bit = static_cast<uint32_t>(1u) << j;
+                if ((inChecked & bit) == 0) {
+                    inChecked |= bit;
+                    if (pi.x >= 0 && pi.y >= 0 && pi.x < gridW && pi.y < gridH &&
+                        !cellBlocked(pi.x + pi.dx, pi.y + pi.dy, pi.kind)) {
+                        inOpen |= bit;
+                    }
+                }
+                if ((inOpen & bit) != 0) {
+                    found = true;
+                    break;
+                }
+            }
+            if (found) ++openCount;
+        }
+    };
+    if (incidentNets != nullptr) {
+        for (int netIdx : *incidentNets) {
+            if (netIdx >= 0 && netIdx < static_cast<int>(nets.size())) {
+                scoreNet(nets[static_cast<size_t>(netIdx)]);
+            }
+        }
+    } else {
+        for (const auto& net : nets) {
+            scoreNet(net);
+        }
+    }
+    return openCount;
+}
+
 } // namespace OptimizerGeometry

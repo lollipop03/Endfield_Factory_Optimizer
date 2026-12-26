@@ -66,6 +66,7 @@ public:
         bool enableDynamicPorts = true;      // allow routing port swaps
         bool useSimplifiedWireLength = true; // Use simplified (origin-to-origin) wire length during SA
         PortExitGuardMode portExitGuardMode = PortExitGuardMode::Off; // opt-in pre-routing placement guard
+        bool enableExitAwareProposals = false; // Opt-in pre-routing exit-aware MOVE/ROTATE proposal bias
     };
 
     struct ParetoPoint {
