@@ -75,9 +75,41 @@ export function ControlsTab({
 }: ControlsTabProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [refineUrl, setRefineUrl] = useState('http://127.0.0.1:8787/refine');
+  const [seedDraft, setSeedDraft] = useState<string | null>(null);
+  const [budgetDraft, setBudgetDraft] = useState<string | null>(null);
   const { defaults } = catalog;
   const { options } = session;
   const optimizing = liveStats.isOptimizing;
+
+  const commitSeed = () => {
+    if (seedDraft === null) return;
+    const raw = seedDraft.trim();
+    setSeedDraft(null);
+    const current = options.seed ?? -1;
+    let next = -1;
+    if (raw) {
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed) && parsed >= 0) {
+        next = Math.min(2147483647, Math.floor(parsed));
+      }
+    }
+    if (next !== current) onOptionsChange({ seed: next });
+  };
+
+  const commitBudget = () => {
+    if (budgetDraft === null) return;
+    const raw = budgetDraft.trim();
+    setBudgetDraft(null);
+    const current = options.budgetMs ?? 0;
+    let next = 0;
+    if (raw) {
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        next = Math.min(300000, Math.floor(parsed));
+      }
+    }
+    if (next !== current) onOptionsChange({ budgetMs: next });
+  };
   const maxGridW = Math.max(defaults.guiMaxGridSize, liveGrid.width);
   const maxGridH = Math.max(defaults.guiMaxGridSize, liveGrid.height);
   const t = UI_MESSAGES[lang];
@@ -190,6 +222,7 @@ export function ControlsTab({
           min={defaults.guiMinGridSize}
           max={maxGridW}
           step={1}
+          disabled={isRefining}
           value={Math.min(maxGridW, Math.max(defaults.guiMinGridSize, liveGrid.width))}
           onChange={(e) => onGridChange({ width: Number(e.target.value) })}
         />
@@ -204,6 +237,7 @@ export function ControlsTab({
           min={defaults.guiMinGridSize}
           max={maxGridH}
           step={1}
+          disabled={isRefining}
           value={Math.min(maxGridH, Math.max(defaults.guiMinGridSize, liveGrid.height))}
           onChange={(e) => onGridChange({ height: Number(e.target.value) })}
         />
@@ -221,7 +255,7 @@ export function ControlsTab({
           min={Math.round(defaults.minInitialTemp)}
           max={Math.round(defaults.maxInitialTemp)}
           step={1}
-          disabled={optimizing}
+          disabled={optimizing || isRefining}
           value={Math.round(options.initialTemp)}
           onChange={(e) => onOptionsChange({ initialTemp: Number(e.target.value) })}
         />
@@ -237,7 +271,7 @@ export function ControlsTab({
           min={Number(defaults.minCoolingRate.toFixed(5))}
           max={Number(defaults.maxCoolingRate.toFixed(5))}
           step={0.00001}
-          disabled={optimizing}
+          disabled={optimizing || isRefining}
           value={Number(options.coolingRate.toFixed(5))}
           onChange={(e) => onOptionsChange({ coolingRate: Number(e.target.value) })}
         />
@@ -269,7 +303,7 @@ export function ControlsTab({
             min={defaults.minThreads}
             max={maxThreads}
             step={1}
-            disabled={optimizing || maxThreads <= defaults.minThreads}
+            disabled={optimizing || isRefining || maxThreads <= defaults.minThreads}
             value={effectiveThreadCount}
             onChange={(e) => onThreadCountChange(Number(e.target.value))}
           />
@@ -286,19 +320,11 @@ export function ControlsTab({
           step={1}
           disabled={optimizing || isRefining}
           placeholder={t.seedRandomPlaceholder}
-          value={(options.seed ?? -1) >= 0 ? String(options.seed) : ''}
-          onChange={(e) => {
-            const raw = e.target.value.trim();
-            if (!raw) {
-              onOptionsChange({ seed: -1 });
-              return;
-            }
-            const parsed = Number(raw);
-            if (!Number.isFinite(parsed) || parsed < 0) {
-              onOptionsChange({ seed: -1 });
-              return;
-            }
-            onOptionsChange({ seed: Math.min(2147483647, Math.floor(parsed)) });
+          value={seedDraft !== null ? seedDraft : (options.seed ?? -1) >= 0 ? String(options.seed) : ''}
+          onChange={(e) => setSeedDraft(e.target.value)}
+          onBlur={commitSeed}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur();
           }}
         />
       </label>
@@ -313,19 +339,11 @@ export function ControlsTab({
           step={500}
           disabled={optimizing || isRefining}
           placeholder={t.budgetUnlimitedPlaceholder}
-          value={(options.budgetMs ?? 0) > 0 ? String(options.budgetMs) : ''}
-          onChange={(e) => {
-            const raw = e.target.value.trim();
-            if (!raw) {
-              onOptionsChange({ budgetMs: 0 });
-              return;
-            }
-            const parsed = Number(raw);
-            if (!Number.isFinite(parsed) || parsed <= 0) {
-              onOptionsChange({ budgetMs: 0 });
-              return;
-            }
-            onOptionsChange({ budgetMs: Math.min(300000, Math.floor(parsed)) });
+          value={budgetDraft !== null ? budgetDraft : (options.budgetMs ?? 0) > 0 ? String(options.budgetMs) : ''}
+          onChange={(e) => setBudgetDraft(e.target.value)}
+          onBlur={commitBudget}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur();
           }}
         />
       </label>
@@ -336,6 +354,7 @@ export function ControlsTab({
         <label className="checkbox-row">
           <input
             type="checkbox"
+            disabled={isRefining}
             checked={options.autoShrink}
             onChange={(e) => onOptionsChange({ autoShrink: e.target.checked })}
           />
@@ -344,6 +363,7 @@ export function ControlsTab({
         <label className="checkbox-row">
           <input
             type="checkbox"
+            disabled={isRefining}
             checked={options.enableLP}
             onChange={(e) => onOptionsChange({ enableLP: e.target.checked })}
           />
@@ -352,7 +372,7 @@ export function ControlsTab({
         <label className="checkbox-row">
           <input
             type="checkbox"
-            disabled={optimizing}
+            disabled={optimizing || isRefining}
             checked={options.enableDynamicPorts}
             onChange={(e) => onOptionsChange({ enableDynamicPorts: e.target.checked })}
           />
@@ -361,6 +381,7 @@ export function ControlsTab({
         <label className="checkbox-row" title={t.autoManagePylonsTooltip}>
           <input
             type="checkbox"
+            disabled={isRefining}
             checked={options.autoManagePylons}
             onChange={(e) => onOptionsChange({ autoManagePylons: e.target.checked })}
           />

@@ -1002,3 +1002,7 @@ body,
   flex: 1;
   min-width: 0;
 }
+
+.refine-row .btn {
+  flex: 0 0 auto;
+}
