@@ -931,16 +931,18 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
             break;
         }
         case 1: {
+            const std::vector<int>* incident =
+                (idxA >= 0 && idxA < static_cast<int>(state.nodeIdxToNets.size()))
+                    ? &state.nodeIdxToNets[idxA]
+                    : nullptr;
+            const bool hasIncidentNets = (incident == nullptr || !incident->empty());
             const bool useExitBias = config.enableExitAwareProposals && hasGrid && !state.nets.empty() &&
+                hasIncidentNets &&
                 !isLoaderOrUnloaderType(state.nodes[idxA].typeId) &&
                 !isDepotBusSectionType(state.nodes[idxA].typeId) &&
                 !isDepotBusPortType(state.nodes[idxA].typeId) &&
                 !isExternalFluidExtractorType(state.nodes[idxA].typeId);
             if (useExitBias) {
-                const std::vector<int>* incident =
-                    (idxA >= 0 && idxA < static_cast<int>(state.nodeIdxToNets.size()))
-                        ? &state.nodeIdxToNets[idxA]
-                        : nullptr;
                 int bestRot = (oldNodeA.rotation + 90) % 360;
                 bool bestFree = false;
                 int bestExits = -1;
@@ -949,7 +951,8 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
                     const int rot = (oldNodeA.rotation + step * 90) % 360;
                     state.nodes[idxA].rotation = rot;
                     state.nodes[idxA].invalidatePortCache();
-                    const bool free = (calcLocalOverlapForNode(state.nodes[idxA], idxA) == 0);
+                    const bool free = (calcLocalOverlapForNode(state.nodes[idxA], idxA) == 0) &&
+                                      (localGrid.calcOutOfBoundsPenalty(state.nodes[idxA]) == 0);
                     const int exits = OptimizerGeometry::countOpenPortExits(
                         state.nodes, state.nets, idxA, localGrid.width, localGrid.height,
                         config.enableDynamicPorts, incident);
@@ -1101,11 +1104,12 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
                             std::clamp(oldNodeA.y + moveDy(localRng), -2, localGrid.height + 4)
                         };
                     };
-                    if (config.enableExitAwareProposals && !state.nets.empty()) {
-                        const std::vector<int>* incident =
-                            (idxA >= 0 && idxA < static_cast<int>(state.nodeIdxToNets.size()))
-                                ? &state.nodeIdxToNets[idxA]
-                                : nullptr;
+                    const std::vector<int>* incident =
+                        (idxA >= 0 && idxA < static_cast<int>(state.nodeIdxToNets.size()))
+                            ? &state.nodeIdxToNets[idxA]
+                            : nullptr;
+                    const bool hasIncidentNets = (incident == nullptr || !incident->empty());
+                    if (config.enableExitAwareProposals && !state.nets.empty() && hasIncidentNets) {
                         int bestX = oldNodeA.x;
                         int bestY = oldNodeA.y;
                         bool bestFree = false;
@@ -1115,7 +1119,8 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
                             state.nodes[idxA].x = cx;
                             state.nodes[idxA].y = cy;
                             state.nodes[idxA].invalidatePortCache();
-                            const bool free = (calcLocalOverlapForNode(state.nodes[idxA], idxA) == 0);
+                            const bool free = (calcLocalOverlapForNode(state.nodes[idxA], idxA) == 0) &&
+                                              (localGrid.calcOutOfBoundsPenalty(state.nodes[idxA]) == 0);
                             const int exits = OptimizerGeometry::countOpenPortExits(
                                 state.nodes, state.nets, idxA, localGrid.width, localGrid.height,
                                 config.enableDynamicPorts, incident);
@@ -1128,7 +1133,6 @@ bool CompactorSA::perturbLocal(ThreadState& state, float T, std::mt19937& localR
                         }
                         state.nodes[idxA].x = bestX;
                         state.nodes[idxA].y = bestY;
-                        state.nodes[idxA].invalidatePortCache();
                     } else {
                         const auto [cx, cy] = sampleXY();
                         state.nodes[idxA].x = cx;
